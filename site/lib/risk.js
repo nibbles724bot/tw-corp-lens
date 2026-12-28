@@ -26,7 +26,7 @@ export const taxInfo = (t) => (t ? { name: t[0], address: t[1], capital: t[2], s
 export function ratios(f) {
   if (!f) return null;
   const div = (a, b) => (a != null && b ? a / b : null);
-  return { debt: div(f.liabilities, f.assets), current: div(f.currentAssets, f.currentLiabilities), equityToCapital: f.capital > 0 ? div(f.equity, f.capital) : null, margin: f.revenue > 0 ? div(f.net, f.revenue) : null };
+  return { debt: div(f.liabilities, f.assets), current: div(f.currentAssets, f.currentLiabilities), equityToCapital: f.capital > 0 ? div(f.equity, f.capital) : null, margin: f.revenue > 0 ? div(f.net, f.revenue) : null, gross: f.revenue > 0 ? div(f.gross, f.revenue) : null, operating: f.revenue > 0 ? div(f.operating, f.revenue) : null };
 }
 const pct = (x) => `${(x * 100).toFixed(1)}%`;
 

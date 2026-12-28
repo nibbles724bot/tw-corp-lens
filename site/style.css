@@ -238,7 +238,7 @@ footer{margin-top:40px;padding-block:20px calc(40px + env(safe-area-inset-bottom
  .brief .pt{order:1;font-size:18px}.brief .pt .nil{font-size:13px}
  .brief .in{order:2;flex:1 1 100%;color:var(--mute);font-size:13.5px}.brief .in div::before{content:"輸入："}
  .brief .num:not(.pt){order:3;font-size:14px}.brief .zero,.brief .same{display:none!important}
- .fine td:nth-child(1){flex:1 1 60%!important}.fine td:nth-child(3){order:1!important;flex:none!important}.fine td:nth-child(3) .mute{display:none}.fine td:nth-child(2),.fine td:nth-child(4){order:2}
+ .fine td:nth-child(1){flex:1 1 calc(100% - 104px)!important}.plain td:nth-child(4).empty{display:none!important}.fine td:nth-child(3){order:1!important;flex:none!important}.fine td:nth-child(3) .mute{display:none}.fine td:nth-child(2),.fine td:nth-child(4){order:2}
  .figures.pick button:last-child:nth-child(odd){grid-column:1/-1}
 }
 

@@ -59,6 +59,7 @@ export async function listed() {
       chair: pick(r, '董事長', 'Chairman'), paid: +pick(r, '實收資本額', 'Paidin.Capital.NTDollars') || null,
       since: isoDate(pick(r, '成立日期', 'DateOfIncorporation')),
       en: nfkc(pick(r, '英文簡稱', 'Symbol')).replace(/^[-－]$/, ''), web: webUrl(pick(r, '網址', 'WebAddress')),
+      tel: nfkc(pick(r, '總機電話', 'Telephone')).replace(/^[(\[](\d+)[)\]]-?/, '$1-').replace(/\s/g, ''), on: isoDate(pick(r, '上市日期', 'DateOfListing')),
     });
   }
   return out;

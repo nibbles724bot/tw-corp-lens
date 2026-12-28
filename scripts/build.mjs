@@ -31,7 +31,7 @@ for (const f of await readRaw('factory')) {
   if (!validBan(ban)) continue;
   const name = nfkc(f['工廠名稱']);
   const c = cos.get(ban) ?? add({ id: ban, ban, name: legalEntity(name) || name, short: '', code: '', market: '', industry: '', factories: [], penalties: [] });
-  c.factories.push({ name, no: f['工廠登記編號'], address: nfkc(f['工廠地址']), date: isoDate(f['工廠登記核准日期']), industry: digits(f['產業類別']), products: digits(f['主要產品']) });
+  c.factories.push({ name, no: f['工廠登記編號'], address: nfkc(f['工廠地址']), date: isoDate(f['工廠登記核准日期']), industry: digits(f['產業類別']), products: digits(f['主要產品']), boss: nfkc(f['工廠負責人姓名']).replace(/\s/g, '') });
 }
 
 // ── 稅籍：營業中 > 停業 > 非營業中，同一統編以前面的為準
@@ -79,6 +79,7 @@ function penalize(rawName, p, remark) {
 for (const [id, law] of Object.entries(LAWS)) for (const r of await readRaw(id)) penalize(pick(r, '事業單位名稱或負責人'), {
   group: 'labor', src: 'labor', date: isoDate(pick(r, '處分日期')) || isoDate(pick(r, '公告日期')), agency: pick(r, '主管機關'), no: pick(r, '處分字號'),
   law: cut(pick(r, '違法法規法條') || law, 120), fact: cut(pick(r, '違反法規內容').replace(/\s+/g, ' '), 160), fine: toInt(pick(r, '罰鍰金額', '處分金額或滯納金')),
+  hurt: +pick(r, '職業災害之罹災人數') || undefined, hurtOn: (+pick(r, '職業災害之罹災人數') && isoDate(pick(r, '職業災害之發生日期'))) || undefined,
   late: /未按時繳納.*滯納金/.test(pick(r, '違反法規內容')),
 }, r['備註說明']);
 console.log(`裁罰備註：已撤銷 ${revoked}，依備註更正金額 ${amended}`);
@@ -106,7 +107,7 @@ for (const m of ['L', 'O']) {
     const i = i0 && pick(i0, '年度', 'Year') === y && pick(i0, '季別', 'Season') === q ? i0 : {}; // 期別不同就不混用
     ex(c.id).finance = {
       year: +y, quarter: +q, assets: num(b['資產總計']), currentAssets: num(b['流動資產']), currentLiabilities: num(b['流動負債']), liabilities: num(b['負債總計']), equity: num(b['權益總計']), capital: num(b['股本']),
-      revenue: num(i['營業收入']), operating: num(i['營業利益（損失）']), net: num(i['本期淨利（淨損）']),
+      revenue: num(i['營業收入']), operating: num(i['營業利益（損失）']), net: num(i['本期淨利（淨損）']), gross: num(i['營業毛利（毛損）淨額'] ?? i['營業毛利（毛損）']), eps: /\d/.test(i['基本每股盈餘（元）'] ?? '') ? +i['基本每股盈餘（元）'] : null,
     };
   }
   for (const r of await readRaw(`pledge_${m}`)) for (const x of pick(r, '公司名稱', 'CompanyName').matchAll(/(\d{4,6})\s+\S+\s+([\d.]+)/g)) {
@@ -179,10 +180,16 @@ await mkdir(join(out, 'shard'), { recursive: true });
 const shards = Array.from({ length: 1000 }, () => ({}));
 const cols = ['id', 'ban', 'name', 'short', 'code', 'market', 'industry', 'factories', 'penalties', 'fines', 'alerts', 'watches', 'late', 'sameName', 'tax', 'score', 'cover', 'en', 'web', 'since', 'nofine'];
 const L = [], O = [];
+let bossDiff = 0;
 for (const c of cos.values()) {
   // 去重與計分都算完原文後，最後才整理標點。
   for (const p of c.penalties) { p.law = tidy(p.law); p.fact = tidy(p.fact); p.no = tidy(p.no); }
-  for (const x of c.factories) x.address = tidy(x.address);
+  // 工廠負責人和目前代表人不同時，可能是前任，只記「不同」不留姓名；查不到代表人的公司才列出姓名，獨資與合夥商號不列。
+  const br = biz.get(c.ban)?.rep, head = nfkc(extra.get(c.id)?.registry?.chair || c.chair || (Array.isArray(br) ? br[0] : br) || '').replace(/\s/g, '');
+  for (const x of c.factories) {
+    x.address = tidy(x.address);
+    if (!x.boss) delete x.boss; else if (head) { if (!head.includes(x.boss) && !x.boss.includes(head)) { x.alt = 1; bossDiff++; } delete x.boss; } else if (!/公司/.test(c.name)) delete x.boss;
+  }
   c.penalties.sort((a, b) => b.date.localeCompare(a.date));
   c.late?.sort((a, b) => b[0].localeCompare(a[0]));
   const x = extra.get(c.id) ?? {}, n = shardOf(c.id);
@@ -193,7 +200,7 @@ for (const c of cos.values()) {
   const cnt = (l) => sig.filter((s) => s.level === l).length;
   (c.code ? L : O).push([c.id, c.ban, c.name, c.short, c.code, c.market, c.industry, c.factories.length, c.penalties.length, c.penalties.reduce((s, p) => s + (p.void ? 0 : p.fine ?? 0), 0), cnt('alert'), cnt('watch'), c.late?.length ?? 0, same, tax.get(c.ban)?.[6] ?? null, hs.score, hs.cover.length, c.en ?? '', c.web ?? '', c.since ?? '', c.penalties.filter((p) => !p.void && !p.fine).length]);
   // 未上市櫃公司把名稱也放進明細檔，打開公司頁就不必先下載整份清單。
-  const rec = { ...(!c.code && { name: c.name, sameName: same }), ...x, ...(c.factories.length && { factories: c.factories }), ...(c.penalties.length && { penalties: c.penalties }), ...(c.late && { late: c.late }) };
+  const rec = { ...(!c.code && { name: c.name, sameName: same }), ...x, ...(c.code && { tel: c.tel, on: c.on }), ...(c.factories.length && { factories: c.factories }), ...(c.penalties.length && { penalties: c.penalties }), ...(c.late && { late: c.late }) };
   if (Object.keys(rec).length) shards[n][c.id] = rec;
 }
 for (const v of biz.values()) {
@@ -203,6 +210,7 @@ for (const v of biz.values()) {
 const write = (p, d) => writeFile(join(out, p), JSON.stringify(d));
 const each = async (fn) => { for (let i = 0; i < 1000; i += 50) await Promise.all(Array.from({ length: 50 }, (_, k) => fn(i + k))); };
 await each((i) => write(`shard/${i}.json`, shards[i]));
+console.log(`工廠負責人和公司代表人不同 ${bossDiff} 座`);
 await write('listed.json', { cols, rows: L });
 // 未上市櫃公司沒有簡稱、代號、市場與產業；整欄空白就不寫，手機少下載一些。
 const used = cols.map((_, i) => i).filter((i) => O.some((r) => r[i] !== ''));

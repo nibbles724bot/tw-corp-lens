@@ -49,6 +49,10 @@ export function reconcile(c) {
       ['該廠已歇業或遷廠（名錄只收生產中的工廠）', '裁罰用的是公司內部廠名，和登記廠名不同']);
   }
 
+  const alt = fac.filter((f) => f.alt);
+  if (alt.length) add('factory-head', '工廠登記的負責人和公司代表人不同', alt.slice(0, 5).map((f) => `${f.name}（登記編號 ${f.no}）`),
+    ['公司換了代表人，工廠登記還沒變更', '工廠登記的是廠長或其他負責人', '用字不同（異體字或外文譯名）']);
+
   const byName = pen.filter((p) => p.match === 'name');
   if (byName.length && c.sameName > 1) add('ambiguous', '有同名公司，裁罰可能不屬於這一家', [`同名公司共 ${c.sameName} 家`, `僅以名稱比對的裁罰：${byName.length} 筆`],
     ['裁罰公告沒有附統一編號，只能用名稱比對', '分公司有自己的統編，名稱與本公司相同', '解散後由他人用同名重新設立']);

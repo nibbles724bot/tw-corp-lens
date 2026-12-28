@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { penaltyRemark as r } from '../site/lib/normalize.js';
-import { healthScore } from '../site/lib/risk.js';
+import { reconcile } from '../site/lib/reconcile.js';
+import { ratios, healthScore } from '../site/lib/risk.js';
 
 test('備註的更正金額', () => {
   assert.equal(r('正確處分金額為300000元。').fixed, 300000);
@@ -27,4 +28,15 @@ test('已撤銷的裁罰不扣分', () => {
   const p = { group: 'labor', date: '2026-10-01', fine: 1e5 }, o = { today: '2026-12-28', ban: '1' };
   assert.ok(healthScore([], { ...o, penalties: [p] }).score < 100);
   assert.equal(healthScore([], { ...o, penalties: [{ ...p, void: 1 }] }).score, healthScore([], { ...o, penalties: [] }).score);
+});
+test('工廠負責人不同時提醒，且不帶出姓名', () => {
+  const c = { name: '甲有限公司', factories: [{ name: '甲有限公司一廠', no: '99000001', alt: 1 }, { name: '甲有限公司二廠', no: '99000002' }] };
+  const hit = reconcile(c).find((x) => x.type === 'factory-head');
+  assert.deepEqual(hit.evidence, ['甲有限公司一廠（登記編號 99000001）']);
+  assert.equal(reconcile({ ...c, factories: [c.factories[1]] }).some((x) => x.type === 'factory-head'), false);
+});
+test('毛利率與營業利益率', () => {
+  const r = ratios({ revenue: 200, gross: 50, operating: -20, net: 10 });
+  assert.deepEqual([r.gross, r.operating, r.margin], [0.25, -0.1, 0.05]);
+  assert.equal(ratios({ revenue: 0, gross: 5 }).gross, null);
 });
