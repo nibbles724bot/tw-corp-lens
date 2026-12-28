@@ -47,7 +47,8 @@ export function lifeSvg(d, w, money) {
   for (let k = y1; k > y0; k -= step) { const p = x(`${k}-01-01`); if (p > 24 && p < w - 20) ticks.push(`<line x1="${n(p)}" x2="${n(p)}" y1="${base}" y2="${base + 6}"/><text class="yr" x="${n(p)}" y="${base + 22}" text-anchor="middle">${k}</text>`); }
   const lanes = d.lanes.map(([name, dates], i) => {
     const cy = base + 58 + i * lane;
-    return `<line class="rail" x1="${L + 74}" x2="${w - R}" y1="${cy}" y2="${cy}"/><text class="lane" x="${L}" y="${cy + 5}">${name}</text>${dates.map((s) => { const p = Math.max(x(s), L + 82); return `<circle cx="${n(Math.min(p, w - R - 7))}" cy="${cy}" r="6" class="l${i}"><title>${s} ${name}</title></circle>`; }).join('')}`;
+    return `<line class="rail" x1="${L + 74}" x2="${w - R}" y1="${cy}" y2="${cy}"/><text class="lane" x="${L}" y="${cy + 5}">${name}</text>${dates.map((s) => { const p = Math.max(x(s), L + 82); if (dates.length > 6) return `<rect x="${n(Math.min(p, w - R - 3) - 1.5)}" y="${cy - 8}" width="3" height="16" rx="1.5" class="l${i}"><title>${s} ${name}</title></rect>`;
+      return `<circle cx="${n(Math.min(p, w - R - 7))}" cy="${cy}" r="6" class="l${i}"><title>${s} ${name}</title></circle>`; }).join('')}`;
   }).join('');
   const h = base + 30 + (d.lanes.length ? 14 + d.lanes.length * lane : 0);
   return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="資本額與重要變更的時間圖，明細見登記變更紀錄"><path class="mass" d="${path}"/><line class="base" x1="${L}" x2="${w - R}" y1="${base}" y2="${base}"/>${ticks.join('')}${labels.join('')}${lanes}</svg>`;

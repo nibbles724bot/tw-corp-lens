@@ -116,7 +116,7 @@ function bindSearch() {
 }
 
 // 公司名在「股份有限公司」前換行，不要從中間斷開。
-const coName = (s) => esc(s).replace(/(股份有限公司|有限公司)/, '<wbr>$1');
+const coName = (s) => esc(s).replace(/(股份有限公司|有限公司)/, '<wbr><span>$1</span>');
 const td = (label, html, cls = '') => `<td data-l="${label}" class="${cls}${html === '' ? ' empty' : ''}"><div>${html}</div></td>`;
 /** 只用顏色提示扣分多寡，不下好壞結論。 */
 const tone = (n) => (n < 60 ? 'bad' : n < 80 ? 'mid' : '');
@@ -138,10 +138,10 @@ async function home(q, alive = () => true) {
     if (!alive()) return;
     if (certain(r)) return location.replace(link(r.hits[0])); // 分享的查詢網址只對到一家時直接打開
     title(q);
-    const li = (c) => `<li><span class="mute">${esc(c.code || '未上市櫃')}</span><div><a href="${link(c)}">${esc(c.name)}</a>${statusTag(c.tax)}<p class="sub">${c.ban ? `統編 ${esc(c.ban)}` : '來源未附統編'}</p></div><span class="mute">健檢 <b class="${tone(c.score)}">${c.score}</b></span></li>`;
+    const li = (c) => `<li><div><a href="${link(c)}">${esc(c.name)}</a>${statusTag(c.tax)}<p class="sub">${c.code ? `${esc(c.code)}　` : ''}${c.ban ? `統編 ${esc(c.ban)}` : '來源未附統編'}</p></div><span class="mute">健檢 <b class="${tone(c.score)}">${c.score}</b></span></li>`;
     body = r.hits.length
-      ? `<h2>${r.how === 'partial' ? `名稱與「${esc(q)}」相近的公司${r.total > r.hits.length ? `（共 ${int(r.total)} 家，先列 ${r.hits.length} 家）` : ''}` : `「${esc(q)}」對到 ${int(r.total ?? r.hits.length)} 家，請選一家${r.total > r.hits.length ? `（先列 ${r.hits.length} 家）` : ''}`}</h2>
-        <ul class="rows">${r.hits.map(li).join('')}</ul>${r.more?.length ? `<h2>名稱開頭相同的其他公司（${r.more.length > 50 ? `共 ${int(r.more.length)} 家，先列 50 家` : `${r.more.length} 家`}）</h2><ul class="rows">${r.more.slice(0, 50).map(li).join('')}</ul>` : ''}`
+      ? `<h2>${r.how === 'partial' ? `名稱與「${esc(q)}」相近的公司` : `「${esc(q)}」對到 ${int(r.total ?? r.hits.length)} 家，請選一家${r.total > r.hits.length ? `（先列 ${r.hits.length} 家）` : ''}`}</h2>
+        ${r.how === 'partial' && r.total > r.hits.length ? `<p class="mute">共 ${int(r.total)} 家，先列 ${r.hits.length} 家。多打幾個字可以縮小範圍。</p>` : ''}<ul class="rows found">${r.hits.map(li).join('')}</ul>${r.more?.length ? `<h2 class="gapt">名稱開頭相同的其他公司（${r.more.length > 50 ? `共 ${int(r.more.length)} 家，先列 50 家` : `${r.more.length} 家`}）</h2><ul class="rows found">${r.more.slice(0, 50).map(li).join('')}</ul>` : ''}`
       : `<h2>找不到「${esc(q)}」</h2>${/^\d{8}$/.test(banIn(q)) && !validBan(banIn(q)) ? '<p class="note">這組統編的檢查碼不對，可能打錯了一個數字。</p>' : ''}<p>這裡收錄上市櫃與興櫃公司、有工廠登記或裁罰的公司，以及財政部稅籍資料裡的公司。獨資與合夥商號不在內。可以改用統編或名稱開頭的字查，或到 ${ext('https://findbiz.nat.gov.tw/', '經濟部商工登記公示資料')}確認正式名稱。</p>`;
   } else {
     const last = seen.get();
@@ -201,7 +201,8 @@ const evText = ([, k, a, b]) => [
   k & EV.rep && '代表人變更', k & EV.zone ? '登記地址遷到別的行政區' : k & EV.addr && '登記地址變更',
 ].filter(Boolean).join('；');
 const evRows = (r) => `<ul class="rows">${r.map((e) => `<li><time>${esc(e[0])}</time><div>${evText(e)}</div><span></span></li>`).join('')}</ul>`;
-const facts = (list) => `<dl class="facts">${list.filter((x) => x && x[1]).map(([k, v, sub]) => `<div><dt>${k}</dt><dd>${v}${sub ? `<span class="sub">${sub}</span>` : ''}</dd></div>`).join('')}</dl>`;
+const WIDE = ['營業項目', '進出口', '地址'];
+const facts = (list) => `<dl class="facts">${list.filter((x) => x && x[1]).map(([k, v, sub]) => `<div${WIDE.includes(k) ? ' class="wide"' : ''}><dt>${k}</dt><dd>${v}${sub ? `<span class="sub">${sub}</span>` : ''}</dd></div>`).join('')}</dl>`;
 const from = (...ids) => `<p class="sub">來源：${ids.filter((x) => src(x)).map((x) => ext(src(x).page, src(x).name.split('：')[0])).join('、')}</p>`;
 
 async function company(id, alive) {
@@ -303,9 +304,9 @@ async function company(id, alive) {
     tn.textContent = `${int(tenders.total)}`;
     if (tenders.length) t.innerHTML = `<p class="mute">共 ${int(tenders.total)} 筆相關公告${tenders.total > tenders.length ? `，先列最近 ${tenders.length} 筆` : ''}。含招標、決標與更正公告。</p>` + more(tenders, (r) => `<ul class="rows">${r.map((x) => `<li><time>${esc(x.date)}</time><div>${ext(x.url, x.title) || esc(x.title)}<p class="sub">${esc(x.unit)}　${esc(x.type)}</p></div><span>${x.role ? `<span class="tag${x.role === '得標' ? ' good' : ''}">${esc(x.role)}</span>` : ''}</span></li>`).join('')}</ul>`);
   };
-  view.innerHTML = `<section class="hero slim wrap"><h1>${coName(c.name)}</h1><p>${[c.code && `${esc(c.market)} ${esc(c.code)}`, c.ban ? `統編 ${esc(c.ban)}` : '來源未附統編', esc(c.industry)].filter(Boolean).join('　')}</p>${searchForm()}</section>
+  view.innerHTML = `<section class="hero slim wrap"><h1>${coName(c.name)}</h1><p class="id">${[c.code && `${esc(c.market)} ${esc(c.code)}`, c.ban ? `統編 ${esc(c.ban)}` : '來源未附統編', esc(c.industry)].filter(Boolean).map((x) => `<span>${x}</span>`).join('')}<span class="acts">${c.ban ? '<button class="link" id="copy">複製統編</button>' : ''}<button class="link" id="print">列印</button></span></p>${searchForm()}</section>
   <section class="body">
-    <div class="tools"><nav aria-label="本頁段落">${secs.filter((x) => x.tab).map((x) => `<button class="link" data-to="${x.hid}"${x.dyn ? ' hidden' : ''}>${x.tab}</button>`).join('')}</nav><span>${c.ban ? '<button class="link" id="copy">複製統編</button>' : ''}<button class="link" id="print">列印或存 PDF</button></span></div>
+    <div class="tools"><nav aria-label="本頁段落">${secs.filter((x) => x.tab).map((x) => `<button class="link" data-to="${x.hid}"${x.dyn ? ' hidden' : ''}>${x.tab}</button>`).join('')}</nav></div>
     <div class="co">${[0, 1].map((k) => `<div class="col${k ? ' side' : ''}">${secs.filter((x) => !!x.side === !!k).map((x) => `<div class="sec${x.o ? ` o${x.o}` : ''}"${x.dyn ? ' hidden' : ''}>${x.html}</div>`).join('')}</div>`).join('')}</div>
   </section>`;
   bindSearch();
@@ -314,7 +315,7 @@ async function company(id, alive) {
   view.querySelectorAll('[data-to]').forEach((b) => { b.onclick = () => { const h = document.getElementById(b.dataset.to); h.tabIndex = -1; h.scrollIntoView(); h.focus({ preventScroll: true }); }; });
   document.getElementById('print').onclick = () => print();
   const cp = document.getElementById('copy');
-  if (cp) cp.onclick = async () => { try { await navigator.clipboard.writeText(c.ban); cp.textContent = '已複製'; } catch { cp.textContent = `統編 ${c.ban}`; } setTimeout(() => { cp.textContent = '複製統編'; }, 2000); };
+  if (cp) cp.onclick = async () => { try { await navigator.clipboard.writeText(c.ban); cp.textContent = '已複製'; } catch { cp.textContent = '無法複製'; } setTimeout(() => { cp.textContent = '複製統編'; }, 2000); };
   function ask() {
     draw(null);
     fetchTenders(c).then((t) => alive() && draw(t), (e) => alive() && draw(null, e.message));
@@ -419,7 +420,7 @@ function check() {
 
 function sources() {
   const eq = db.ann.filter((a) => a.kind === 'equip'), n = (s) => eq.filter((a) => a.status === s).length;
-  view.innerHTML = `<section class="hero slim wrap"><h1>資料從哪裡來</h1><p>每個來源的取得時間、筆數與已知限制。</p></section><section class="body sheet"><div><h2>來源</h2><div class="scroll"><table class="stack"><thead><tr><th scope="col">資料</th><th scope="col">機關</th><th scope="col">狀態</th><th scope="col" class="num">筆數</th><th scope="col">限制</th></tr></thead><tbody>
+  view.innerHTML = `<section class="hero slim wrap"><h1>資料從哪裡來</h1><p>每個來源的取得時間、筆數與已知限制。</p></section><section class="body sheet"><div><h2>來源</h2><div class="scroll"><table class="stack plain"><thead><tr><th scope="col">資料</th><th scope="col">機關</th><th scope="col">狀態</th><th scope="col" class="num">筆數</th><th scope="col">限制</th></tr></thead><tbody>
     ${[...db.meta.sources].sort((a, b) => /ok|live/.test(a.status) - /ok|live/.test(b.status)).map((s) => `<tr>${td('資料', ext(s.page, s.name))}${td('機關', esc(s.agency))}${td('狀態', s.status === 'ok' ? `<span class="tag good">已取得</span> <span class="mute">${esc(/T/.test(s.fetchedAt ?? '') ? twTime(s.fetchedAt) : s.fetchedAt ?? '')}</span>` : s.status === 'live' ? '<span class="tag">即時連線</span>' : `<span class="tag ${s.status === 'partial' ? 'warn' : 'alert'}">${s.status === 'partial' ? '部分未更新' : '未取得'}</span><p class="sub">${(s.failed ?? []).map((x) => esc(`${x.part ? `${x.part}：` : ''}${x.error}${x.stale ? `，沿用 ${twDate(x.stale)} 的資料` : ''}`)).join('<br>')}</p>`)}${td('筆數', s.rows == null ? '' : int(s.rows), 'num')}${td('限制', esc(s.note))}</tr>`).join('')}</tbody></table></div></div>
     <div><h2 id="score">健檢分數怎麼算</h2>
     <p>滿分 100，從公開紀錄裡找到下列情況就扣分，最低 0 分。同一類只扣最重的一項，避免同一件事重複扣。</p>
