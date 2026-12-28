@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { FILES, GROUPS } from './sources.mjs';
 import { readRaw, listed, pick, codeOf, penaltyKey, readTax, isStale, partName, plainError } from './lib.mjs';
 import { readReg, readHistory } from './bulk.mjs';
-import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy } from '../site/lib/normalize.js';
+import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roomKey, roomBucket } from '../site/lib/normalize.js';
 import { nameBucket, shardOf, groupBy, monthsAgo } from '../site/lib/search.js';
 import { parseAnnouncement, markDuplicates } from '../site/lib/announce.js';
 import { riskSignals, healthScore, taxInfo, regOk, ORGS } from '../site/lib/risk.js';
@@ -158,7 +158,7 @@ const today = twDate();
 await rm(out, { recursive: true, force: true });
 await mkdir(join(out, 'shard'), { recursive: true });
 const shards = Array.from({ length: 1000 }, () => ({}));
-const cols = ['id', 'ban', 'name', 'short', 'code', 'market', 'industry', 'factories', 'penalties', 'fines', 'alerts', 'watches', 'late', 'sameName', 'tax', 'score', 'cover'];
+const cols = ['id', 'ban', 'name', 'short', 'code', 'market', 'industry', 'factories', 'penalties', 'fines', 'alerts', 'watches', 'late', 'sameName', 'tax', 'score', 'cover', 'en', 'web'];
 const L = [], O = [];
 for (const c of cos.values()) {
   // 去重與計分都算完原文後，最後才整理標點。
@@ -172,7 +172,7 @@ for (const c of cos.values()) {
   const same = c.code ? 1 : new Set(byName.get(nameKey(c.name))).size;
   const hs = h(sig);
   const cnt = (l) => sig.filter((s) => s.level === l).length;
-  (c.code ? L : O).push([c.id, c.ban, c.name, c.short, c.code, c.market, c.industry, c.factories.length, c.penalties.length, c.penalties.reduce((s, p) => s + (p.fine ?? 0), 0), cnt('alert'), cnt('watch'), c.late?.length ?? 0, same, tax.get(c.ban)?.[6] ?? null, hs.score, hs.cover.length]);
+  (c.code ? L : O).push([c.id, c.ban, c.name, c.short, c.code, c.market, c.industry, c.factories.length, c.penalties.length, c.penalties.reduce((s, p) => s + (p.fine ?? 0), 0), cnt('alert'), cnt('watch'), c.late?.length ?? 0, same, tax.get(c.ban)?.[6] ?? null, hs.score, hs.cover.length, c.en ?? '', c.web ?? '']);
   // 未上市櫃公司把名稱也放進明細檔，打開公司頁就不必先下載整份清單。
   const rec = { ...(!c.code && { name: c.name, sameName: same }), ...x, ...(c.factories.length && { factories: c.factories }), ...(c.penalties.length && { penalties: c.penalties }), ...(c.late && { late: c.late }) };
   if (Object.keys(rec).length) shards[n][c.id] = rec;
@@ -220,6 +220,15 @@ for (const [ban, t] of tax) {
   names[nameBucket(t[0])].push(s ? [ban, t[0], t[6], ...s] : [ban, t[0], t[6]]);
 }
 await each((i) => Promise.all([writeFile(join(out, `tax/${i}.json`), `{${taxShard[i].join(',')}}`), write(`names/${i}.json`, names[i])]));
+// 同一門牌與樓層的營業中公司（不含分公司）。只列兩家以上的，每處最多存 30 家。
+const rooms = new Map();
+for (const [ban, t] of tax) if (!t[6] && !/分公司|辦事處/.test(ORGS[t[4]] ?? t[4])) { const k = roomKey(t[1]); if (k) push(rooms, k, [ban, t[0], t[3] ?? '']); }
+const roomShard = Array.from({ length: 1000 }, () => ({}));
+let shared = 0;
+for (const [k, v] of rooms) if (v.length > 1) { shared += v.length; roomShard[roomBucket(k)][k] = [v.length, v.sort((a, b) => String(b[2]).localeCompare(String(a[2]))).slice(0, 31)]; }
+await mkdir(join(out, 'room'), { recursive: true });
+await each((i) => write(`room/${i}.json`, roomShard[i]));
+console.log(`和別家公司同一門牌樓層的公司 ${shared}`);
 const bizShard = Array.from({ length: 1000 }, () => []);
 for (const [ban, b] of biz) if (tax.has(ban) || cos.has(ban)) bizShard[+ban.slice(-3)].push(`${JSON.stringify(ban)}:${JSON.stringify(b)}`);
 await mkdir(join(out, 'biz'), { recursive: true });

@@ -6,11 +6,14 @@ export const nfkc = (s) => String(s ?? '').normalize('NFKC').replace(/臺/g, '�
 const VARIANTS = { 啓: '啟', 巿: '市', 晧: '皓', 峯: '峰', 献: '獻', 羣: '群', 裏: '裡', 舘: '館', 煇: '輝', 衆: '眾', 滙: '匯', 顕: '顯', 恒: '恆', 銹: '鏽', 産: '產', 户: '戶', 黄: '黃', 勲: '勳', 敍: '敘' };
 const VARIANT_RE = new RegExp(`[${Object.keys(VARIANTS).join('')}]`, 'g');
 
+const PLAIN = new RegExp(`^(?:(?![臺${Object.keys(VARIANTS).join('')}])[\\u4e00-\\u9fff])+$`);
+
 /** 外國公司登記名稱前面的國別，例如「英屬開曼群島商」。 */
 export const withoutOrigin = (s) => nfkc(s).replace(/^(?:英屬(?:開曼|維京|維爾京|百慕達)群島|百慕達|薩摩亞|開曼群島|模里西斯|香港|新加坡|美|日|荷蘭)商(?=.{3})/, '');
 
 /** 比對用的公司名：保留組織型態，因此「有限公司」與「股份有限公司」不會被當成同一家。 */
 export function nameKey(s) {
+  if (PLAIN.test(s)) return s; // 絕大多數名稱只有一般漢字，不必逐項取代
   return nfkc(s)
     .replace(/\(股\)(?:有限)?公司/g, '股份有限公司')
     .replace(/[\s,.、。·・'"「」]/g, '')
@@ -19,7 +22,8 @@ export function nameKey(s) {
 }
 
 /** 搜尋用的寬鬆名稱：去掉組織型態。只能用來找候選，不能用來認定同一家公司。 */
-export const looseKey = (s) => nameKey(s).replace(/(?:股份)?有限公司|公司$/g, '');
+export const looseOf = (key) => key.replace(/(?:股份)?有限公司|公司$/g, '');
+export const looseKey = (s) => looseOf(nameKey(s));
 
 /** 只拿到公司本體名稱：去掉分公司、廠別與括號內的負責人或註記。 */
 export function legalEntity(s) {
@@ -74,3 +78,31 @@ export const tidy = (s) => String(s ?? '')
   .replace(/ ?; ?/g, '；').replace(/([。；])[；]+/g, '$1')
   .replace(/(?<=[\u4e00-\u9fff）」]),(?=[\u4e00-\u9fff（「])/g, '，')
   .replace(/[；，、\s]+$/, '').trim();
+
+// 罕用字在部分來源會寫成 &#23791; 這種數字實體。
+export const unescapeNum = (s) => s.replace(/&#(\d{2,6});/g, (m, n) => (+n >= 0x80 && +n <= 0x10ffff ? String.fromCodePoint(+n) : m));
+
+/**
+ * 登記地址 → 「縣市區|道路門牌」。去掉里鄰、樓層與寫法差異，只用來判斷有沒有搬家。
+ */
+export function addrKey(s) {
+  const D = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
+  const t = nfkc(unescapeNum(s)).replace(/臺/g, '台').replace(/\s|\([^)]*\)/g, '').replace(/^桃園縣(.{2})[市鄉鎮]/, '桃園市$1區');
+  const m = t.match(/^(.{2}[縣市])(.{1,3}?[區鄉鎮市])(.*)$/);
+  if (!m) return '';
+  const road = m[3].replace(/^[^\d路街道段巷號]{1,4}[里村](?![路街段巷道])(?=.)/, '').replace(/^\d+鄰/, '').replace(/([一二三四五六七八九十])段/, (x, n) => `${D[n]}段`).replace(/(\d+)號之(\d+)/, '$1-$2號').replace(/(\d+)之(\d+)號/, '$1-$2號').replace(/號.*$/, '號');
+  return `${m[1]}${m[2]}|${road}`;
+}
+
+/**
+ * 同一間辦公室的鍵：門牌加樓層。沒有門牌號就回傳空字串，不拿來比對。
+ */
+export function roomKey(s) {
+  const k = addrKey(s);
+  if (!k.endsWith('號')) return '';
+  const D = '〇一二三四五六七八九', num = (x) => { const [a, b] = x.includes('十') ? x.split('十') : ['', x]; return String((x.includes('十') ? (a ? D.indexOf(a) : 1) * 10 : 0) + (b ? D.indexOf(b) : 0)); };
+  const t = nfkc(unescapeNum(s)).replace(/\s|\([^)]*\)/g, ''), rest = t.slice(t.indexOf('號') + 1).replace(/^之(\d+)(?!樓)/, '-$1');
+  return `${k}${rest.replace(/[一二三四五六七八九十]{1,3}(?=樓)/g, num).replace(/(\d+)F/gi, '$1樓')}`;
+}
+/** 同址檔的分檔。查詢與建置必須用同一個算法。 */
+export const roomBucket = (k) => [...k].reduce((h, ch) => (h * 31 + ch.codePointAt(0)) >>> 0, 7) % 1000;

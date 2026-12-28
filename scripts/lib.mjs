@@ -3,7 +3,7 @@ import { existsSync, createReadStream, createWriteStream } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { once } from 'node:events';
 import { join } from 'node:path';
-import { isoDate, validBan, nfkc } from '../site/lib/normalize.js';
+import { isoDate, validBan, nfkc, unescapeNum, addrKey } from '../site/lib/normalize.js';
 
 const raw = join(import.meta.dirname, '../.cache/raw');
 export const readRaw = async (id) => (existsSync(join(raw, `${id}.json`)) ? JSON.parse(await readFile(join(raw, `${id}.json`))) : []);
@@ -25,20 +25,7 @@ export function parseCsv(text) {
   return rows.filter((r) => r.length > 1).map((r) => Object.fromEntries(head.map((h, i) => [h, (r[i] ?? '').trim()])));
 }
 
-// 罕用字在部分來源會寫成 &#23791; 這種數字實體。
-export const unescapeNum = (s) => s.replace(/&#(\d{2,6});/g, (m, n) => (+n >= 0x80 && +n <= 0x10ffff ? String.fromCodePoint(+n) : m));
-
-/**
- * 登記地址 → 「縣市區|道路門牌」。去掉里鄰、樓層與寫法差異，只用來判斷有沒有搬家。
- */
-export function addrKey(s) {
-  const D = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
-  const t = nfkc(unescapeNum(s)).replace(/臺/g, '台').replace(/\s|\([^)]*\)/g, '').replace(/^桃園縣(.{2})[市鄉鎮]/, '桃園市$1區');
-  const m = t.match(/^(.{2}[縣市])(.{1,3}?[區鄉鎮市])(.*)$/);
-  if (!m) return '';
-  const road = m[3].replace(/^[^\d路街道段巷號]{1,4}[里村](?![路街段巷道])(?=.)/, '').replace(/^\d+鄰/, '').replace(/([一二三四五六七八九十])段/, (x, n) => `${D[n]}段`).replace(/(\d+)號之(\d+)/, '$1-$2號').replace(/(\d+)之(\d+)號/, '$1-$2號').replace(/號.*$/, '號');
-  return `${m[1]}${m[2]}|${road}`;
-}
+export { unescapeNum, addrKey };
 
 /** 證交所用中文欄名（有的帶尾端空白），櫃買用英文欄名；統一取值。 */
 export const pick = (r, ...names) => {
@@ -57,6 +44,11 @@ export function normalizeAnn(r, market, i = 0) {
 }
 
 const INDUSTRY = { '01': '水泥工業', '02': '食品工業', '03': '塑膠工業', '04': '紡織纖維', '05': '電機機械', '06': '電器電纜', '08': '玻璃陶瓷', '09': '造紙工業', 10: '鋼鐵工業', 11: '橡膠工業', 12: '汽車工業', 14: '建材營造業', 15: '航運業', 16: '觀光餐旅', 17: '金融保險業', 18: '貿易百貨業', 20: '其他業', 21: '化學工業', 22: '生技醫療業', 23: '油電燃氣業', 24: '半導體業', 25: '電腦及週邊設備業', 26: '光電業', 27: '通信網路業', 28: '電子零組件業', 29: '電子通路業', 30: '資訊服務業', 31: '其他電子業', 32: '文化創意業', 33: '農業科技業', 35: '綠能環保', 36: '數位雲端', 37: '運動休閒', 38: '居家生活', 80: '管理股票', 91: '存託憑證' };
+/** 公司自己填的網址，寫法很亂；看不出是網址就不用。 */
+export function webUrl(s) {
+  const t = nfkc(s).replace(/\s/g, ''), m = t.match(/^(?:(https?):\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[\w./~%-]*)?)$/i);
+  return m ? `${(m[1] ?? 'https').toLowerCase()}://${m[2]}` : '';
+}
 export async function listed() {
   const out = [];
   for (const [id, market] of [['co_L', '上市'], ['co_O', '上櫃'], ['co_R', '興櫃']]) for (const r of await readRaw(id)) {
@@ -65,6 +57,7 @@ export async function listed() {
       code: codeOf(r), market, name: nfkc(pick(r, '公司名稱', 'CompanyName')), short: nfkc(pick(r, '公司簡稱', 'CompanyAbbreviation')),
       ban: validBan(ban) ? ban : '', industry: INDUSTRY[pick(r, '產業別', 'SecuritiesIndustryCode')] ?? '',
       chair: pick(r, '董事長', 'Chairman'), paid: +pick(r, '實收資本額', 'Paidin.Capital.NTDollars') || null,
+      en: nfkc(pick(r, '英文簡稱', 'Symbol')).replace(/^[-－]$/, ''), web: webUrl(pick(r, '網址', 'WebAddress')),
     });
   }
   return out;

@@ -54,6 +54,8 @@ jobs:
           # 執行期間 main 可能有新提交；先接上再推，否則整次發布會失敗。
           git pull --rebase origin "$GITHUB_REF_NAME"
           git push origin "HEAD:$GITHUB_REF_NAME"
+      # 要在存回資料之後才做，版本號不會進到 main。
+      - run: node scripts/stamp.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
