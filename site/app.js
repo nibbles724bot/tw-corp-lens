@@ -8,7 +8,8 @@ import { xlsx } from './lib/xlsx.js';
 import { fetchTenders } from './lib/tenders.js';
 
 const view = document.getElementById('view');
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]).replace(/[\ue000-\uf8ff]/g, '〓'); // 戶政造字沒有字型可顯示，用缺字符號代替，不留空白
+const map = (a) => ext(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(a)}`, '看地圖');
 const href = (u) => (/^https?:\/\//.test(u ?? '') ? esc(u) : '#');
 const ext = (u, t) => (/^https?:\/\//.test(u ?? '') ? `<a href="${href(u)}" target="_blank" rel="noopener" class="ext">${esc(t)}</a>` : '');
 const today = () => twDate();
@@ -26,9 +27,11 @@ const sumText = (list) => {
 };
 
 const get = async (p) => { const r = await fetch(`data/${p}`); if (!r.ok) throw new Error(`${p}：HTTP ${r.status}`); return r.json(); };
+/** 瀏覽器的英文錯誤訊息改成看得懂的原因。 */
+const why = (e) => (e instanceof TypeError || /fetch|network|load failed/i.test(e.message) ? (navigator.onLine === false ? '目前沒有網路' : '網路連線中斷') : e instanceof SyntaxError ? '資料檔不完整' : e.message);
 let db;
 async function load() {
-  const obj = (co) => co.rows.map((r) => Object.fromEntries(co.cols.map((c, i) => [c, r[i]])));
+  const obj = (co) => co.rows.map((r) => { const o = { short: '', code: '', market: '', industry: '' }; co.cols.forEach((c, i) => { o[c] = r[i]; }); return o; });
   const [meta, listed, ann] = await Promise.all([get('meta.json'), get('listed.json').then(obj), get('announcements.json')]);
   const annByCode = groupBy(ann, (a) => a.code);
   const annById = new Map(ann.map((a) => [a.id, a]));
@@ -36,7 +39,7 @@ async function load() {
   const old = Date.now() - Date.parse(meta.builtAt) > 36 * 3600e3;
   document.getElementById('stamp').innerHTML = `資料更新：${twTime(meta.builtAt)}。${esc(annSpan())}${old ? ' <b class="bad">已超過一天半沒有更新，請留意時效。</b>' : ''}`;
 }
-/** 十多萬家未上市櫃公司的清單約 4 MB，只有用名稱查或整批比對時才下載。 */
+/** 十多萬家未上市櫃公司的清單約 3 MB（壓縮後），只有用名稱查或整批比對時才下載。 */
 async function full() {
   if (db.full) return;
   const rest = db.obj(await lazy('others.json'));
@@ -74,7 +77,14 @@ async function find(q, limit = 12) {
   if (['ban', 'code'].includes(r.how)) return r;
   const ban = banIn(q);
   if (ban) { const c = await byId(ban); if (c) return { how: 'ban', hits: [c] }; }
-  if (!db.full) { await full(); r = db.resolve(q, limit); }
+  if (!db.full) {
+    // 全名只對到一家時直接用，不必下載整份清單。
+    if (r.how === 'none' && /公司/.test(q)) {
+      const x = matchNames(await lazy(`names/${nameBucket(q)}.json`), q);
+      if (x.how === 'name' && x.rows.length === 1) { const c = await byId(x.rows[0][0]); if (c) return { how: 'name', hits: [c] }; }
+    }
+    await full(); r = db.resolve(q, limit);
+  }
   if (r.how === 'name' || (r.how === 'short' && r.hits[0].code)) return r;
   const m = matchNames(await lazy(`names/${nameBucket(q)}.json`), q);
   if (m.how === 'none') return r;
@@ -95,16 +105,48 @@ const okSrc = (...ids) => ids.every((id) => ['ok', 'partial'].includes(src(id)?.
 const missing = (...ids) => ids.map(src).filter((s) => s && s.status !== 'ok');
 const gap = (...ids) => missing(...ids).map((s) => `<p class="note">「${esc(s.name)}」${s.status === 'partial' ? '有部分檔案這次沒有更新' : '這次沒有取得資料'}，這裡的空白不代表沒有紀錄。${ext(s.page, '到原網站查')}</p>`).join('');
 
+/** 打字時的建議：上市櫃依簡稱、名稱或代號，其他公司依名稱開頭。 */
+async function suggest(v) {
+  const q = v.normalize('NFKC').toUpperCase(), isNum = /^\d+$/.test(q);
+  const l = db.listed.filter((c) => (isNum ? c.code.startsWith(q) || c.ban.startsWith(q) : c.short.toUpperCase().includes(q) || c.name.includes(q))).sort((a, b) => (isNum ? b.code.startsWith(q) - a.code.startsWith(q) : 0) || a.code.length - b.code.length || a.code.localeCompare(b.code)).slice(0, isNum ? 6 : 3);
+  if (isNum) return l;
+  const m = matchNames(await lazy(`names/${nameBucket(v)}.json`), v), ids = new Set(l.map((c) => c.ban));
+  return [...l, ...[...m.rows, ...(m.more ?? [])].filter((r) => !ids.has(r[0])).slice(0, 7 - l.length).map(([ban, name, tax]) => ({ id: ban, ban, name, code: '', tax }))];
+}
+
 function searchForm(q = '') {
-  return `<form id="search"><input id="q" type="search" name="q" value="${esc(q)}" placeholder="公司名、統編或股票代號" aria-label="公司名、統編或股票代號" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button>查詢</button><p id="serr" role="alert" hidden></p></form>`;
+  return `<form id="search"><input id="q" type="search" name="q" value="${esc(q)}" placeholder="公司名、統編或股票代號" aria-label="公司名、統編或股票代號" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button>查詢</button><p id="serr" role="alert" hidden></p><ul id="sug" aria-label="建議公司" hidden></ul></form>`;
 }
 function bindSearch() {
-  // 開始打字就先準備名稱清單，按下查詢時多半已經好了。
-  document.getElementById('q').oninput = (e) => { if (/[^\d０-９\s]/.test(e.target.value)) full().catch(() => {}); };
+  const box = document.getElementById('q'), sug = document.getElementById('sug');
+  let timer, seq = 0;
+  const hide = () => { seq++; sug.hidden = true; };
+  // 邊打邊列出名稱開頭相同的公司；只抓一個小檔，同時在背景準備完整清單。
+  box.oninput = () => {
+    clearTimeout(timer); const v = box.value.trim(), my = ++seq;
+    if (v.length < 2) return hide();
+    timer = setTimeout(async () => {
+      try {
+        const l = await suggest(v);
+        if (my !== seq || !sug.isConnected) return;
+        sug.innerHTML = l.map((c) => `<li><a href="${link(c)}">${esc(c.name)}<span>${c.tax ? `${c.tax === 1 ? '列停業名單' : '非營業中'}　` : ''}${esc(c.code || c.ban)}</span></a></li>`).join('');
+        sug.hidden = !l.length;
+      } catch { hide(); }
+      if (/[^\d０-９\s]/.test(v)) full().catch(() => {});
+    }, 180);
+  };
+  const form = document.getElementById('search');
+  form.onkeydown = (e) => {
+    if (e.key === 'Escape' && !sug.hidden) { e.preventDefault(); hide(); box.focus(); return; }
+    if (sug.hidden || !/^Arrow(Up|Down)$/.test(e.key)) return;
+    const a = [...sug.querySelectorAll('a')], i = a.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : -1);
+    e.preventDefault(); (a[i] ?? (i < 0 ? box : a.at(-1))).focus();
+  };
+  form.addEventListener('focusout', (e) => { if (!form.contains(e.relatedTarget)) setTimeout(() => { if (!form.contains(document.activeElement)) hide(); }, 200); });
   document.getElementById('search').onsubmit = async (e) => {
-    e.preventDefault();
+    e.preventDefault(); clearTimeout(timer); hide();
     const q = new FormData(e.target).get('q').trim();
-    if (!q) return;
+    if (!q) { box.focus(); return; }
     const b = e.target.querySelector('button'); b.disabled = true; b.textContent = '查詢中…';
     let r;
     const err = document.getElementById('serr'); err.hidden = true;
@@ -129,6 +171,7 @@ const seen = {
 };
 const certain = (r) => r.hits.length === 1 && r.how !== 'partial';
 const statusTag = (n) => (n ? ` <span class="tag alert">稅籍${['', '列停業名單', '非營業中'][n]}</span>` : '');
+const big = (n) => (n >= 1e4 ? `${int(+(n / 1e4).toFixed(n >= 1e6 ? 0 : 1))} 萬` : int(n));
 const SEAL = '<svg class="seal" viewBox="0 0 200 200" aria-hidden="true"><rect x="7" y="7" width="186" height="186" rx="9" fill="none" stroke="#fff" stroke-width="11"/><g fill="#fff" font-size="80" font-weight="900" font-family="Songti TC,Noto Serif TC,PMingLiU,serif" text-anchor="middle"><text x="145" y="92">公</text><text x="145" y="176">開</text><text x="56" y="92">紀</text><text x="56" y="176">錄</text></g></svg>';
 async function home(q, alive = () => true) {
   const recent = db.ann.filter((a) => a.kind === 'equip' && a.status !== 'superseded').sort(newest).slice(0, 8);
@@ -147,9 +190,10 @@ async function home(q, alive = () => true) {
     const last = seen.get();
     body = `<div class="bare ways"><a href="#/check"><b>名單健檢</b><span>貼上一串公司，一次比對分數與風險</span></a><a href="#/buyers"><b>找設備買方</b><span>看哪些上市櫃公司公告採購設備</span></a><a href="#/sources"><b>資料來源</b><span>更新時間、筆數與已知限制</span></a></div>
       ${last.length ? `<div><h2>最近看過</h2><div class="chips">${last.map((c) => `<a href="${link(c)}">${esc(c.name)}</a>`).join('')}<button class="link" id="forget">清除</button></div></div>` : ''}
-      <div><h2>最近的設備採購公告</h2>${gap('mops')}${annRows(recent, true) || '<p class="mute">收集期間內還沒有上市櫃公司發布設備採購公告。</p>'}${shortSpan()}</div>`;
+      <div><h2>收錄了什麼</h2><div class="figures">${[['tax', '家公司的稅籍資料'], ['history', '筆公司登記變更'], ['labor', '筆勞動裁罰與滯納'], ['factory', '座生產中工廠'], ['trade', '家進出口廠商'], ['listed', '家上市櫃、興櫃']].filter(([id]) => src(id)?.rows).map(([id, t]) => `<div><b>${big(src(id).rows)}</b><span>${t}</span></div>`).join('')}</div>${missing('moenv', 'tax', 'reg', 'history').filter((s) => s.status === 'missing').map((s) => gap(s.id)).join('')}</div>
+      ${recent.length ? `<div><h2>最近的設備採購公告</h2>${gap('mops')}${annRows(recent, true)}${shortSpan()}</div>` : ''}`;
   }
-  view.innerHTML = `<section class="wrap ${q ? 'hero slim' : 'front'}">${q ? '' : SEAL}<h1>${q ? '搜尋公司' : '<span>一家公司，</span><span>一頁看完公開紀錄</span>'}</h1>${q ? '' : '<p>上市櫃與未上市櫃公司都查得到：登記狀態與變更、裁罰、停權、工廠、標案，以及風險訊號。每一筆都附來源。</p>'}${searchForm(q)}${q ? '' : '<p class="eg">例如 <a href="#/c/22099131">2330</a>、<a href="#/s/%E5%8F%B0%E7%A9%8D%E9%9B%BB">台積電</a>、<a href="#/c/82872427">82872427</a></p>'}</section><section class="body sheet">${q ? `<div>${body}</div>` : body}</section>`;
+  view.innerHTML = `<section class="wrap ${q ? 'hero slim' : 'front'}">${q ? '' : `<div class="stamp">${SEAL}</div>`}<h1>${q ? '搜尋公司' : '<span>一家公司，</span><span>一頁看完公開紀錄</span>'}</h1>${q ? '' : '<p>上市櫃與未上市櫃公司都查得到：登記狀態與變更、裁罰、停權、工廠、標案，以及風險訊號。每一筆都附來源。</p>'}${searchForm(q)}${q ? '' : '<p class="eg">例如 <a href="#/c/22099131">2330</a>、<a href="#/s/%E5%8F%B0%E7%A9%8D%E9%9B%BB">台積電</a>、<a href="#/c/82872427">82872427</a></p>'}</section><section class="body sheet">${q ? `<div>${body}</div>` : body}</section>`;
   bindSearch();
   const fg = document.getElementById('forget'); if (fg) fg.onclick = () => { seen.clear(); home(); };
 }
@@ -172,7 +216,7 @@ function annRows(list, showCo) {
 }
 const more = (rows, render, n = 10) => (rows.length <= n ? render(rows) : `${render(rows.slice(0, n))}<details><summary>再看 ${int(rows.length - n)} 筆</summary>${render(rows.slice(n))}</details>`);
 
-const lawOf = (p) => (p.src === 'sfb' ? '證券法令與資訊申報' : p.law.match(/^[^第\d\s;；、,，]*?(?:法|條例|規則|標準|辦法)/)?.[0].replace(/^勞基法$/, '勞動基準法') ?? '其他');
+const lawOf = (p) => (p.src === 'sfb' ? '證券法令與資訊申報' : p.law.replace(/^\d+[.、]\s*/, '').match(/^[^第\d\s;；、,，]*?(?:法|條例|規則|標準|辦法)/)?.[0].replace(/^勞基法$/, '勞動基準法') ?? '其他');
 const penRows = (r) => `<ul class="rows">${r.map((p) => `<li><time>${esc(p.date)}</time><div>${esc(p.fact || p.law)}<p class="sub">${p.fact ? `${esc(p.law)}　` : ''}${esc(p.agency)}${p.no ? `　${esc(p.no)}` : ''}</p><p class="sub">處分對象：${esc(p.name)}</p></div><span class="num bad">${p.fine ? money(p.fine) : ''}</span></li>`).join('')}</ul>`;
 /** 歷程圖依寬度重畫。 */
 let drawLife = () => {}, lifeW = 0;
@@ -207,6 +251,8 @@ const from = (...ids) => `<p class="sub">來源：${ids.filter((x) => src(x)).ma
 
 async function company(id, alive) {
   let tax = null, biz = {}, bizOk = true;
+  // 三個檔一起開始下載，後面依序取用時不必再等。
+  if (isBan(id)) { recOf(id).catch(() => {}); bizOf(id).catch(() => {}); }
   try { tax = await taxOf(id); } catch { /* 稅籍檔沒載到時，其他資料照常顯示 */ }
   const c = await byId(id);
   if (!alive()) return;
@@ -250,7 +296,7 @@ async function company(id, alive) {
     ['營業項目', tax?.industry && esc(tax.industry)],
     ['統一發票', tax?.noInvoice && '免用統一發票', '多半是每月營業額很小的營業人'],
     ['進出口', trade && esc(trade), biz.trade?.[0] ? `${esc(biz.trade[0])} 首次登記` : ''],
-    ['地址', tax?.address && esc(tax.address)],
+    ['地址', tax?.address && esc(tax.address), tax?.address && map(tax.address)],
   ])}${tax?.parent ? `<p>這是分支機構，總機構統編 <a href="#/c/${esc(tax.parent)}">${esc(tax.parent)}</a>。裁罰與公告多半記在總機構名下。</p>` : ''}
     ${c.code || !c.ban ? '' : `<p>負責人與停復業註記沒有收進本站，請到${ext(findbiz, '商工登記公示資料')}用統編查。</p>`}${from(...(tax ? ['tax'] : []), ...(g?.status ? ['gcis'] : reg ? ['reg'] : []), ...(trade ? ['trade'] : []))}`;
   const fin = f ? `<div class="figures small">${[['營業收入', k(f.revenue)], ['本期淨利', k(f.net), f.net < 0], ['負債比', p1(rt.debt), rt.debt > LIMITS.debtRatio], ['流動比率', p1(rt.current), rt.current != null && rt.current < LIMITS.currentRatio], ['淨值／股本', p1(rt.equityToCapital), rt.equityToCapital != null && rt.equityToCapital < 0.5], ['淨利率', p1(rt.margin)]].map(([a, b, bad]) => `<div><span>${a}</span><b${bad ? ' class="bad"' : ''}>${b}</b>${bad ? '<span>觸及提醒線</span>' : ''}</div>`).join('')}</div>` : '';
@@ -280,7 +326,7 @@ async function company(id, alive) {
     sec('h-late', '勞退滯納', `勞工退休金滯納紀錄${n(rec.late?.length)}`, rec.late && `<p class="mute">以公司名稱比對。這是遲繳加徵的滯納金，不計入裁罰。</p>${more(rec.late, (r) => `<ul class="rows">${r.map(([d, m]) => `<li><time>${esc(d)}</time><div>未按時繳納勞工退休金</div><span class="num">${m ? `${int(m)}元` : ''}</span></li>`).join('')}</ul>`, 6)}`, '沒有列名'),
     sec('h-osha', '職災', `重大職業災害${n(biz.osha?.length)}`, biz.osha && `<ul class="rows">${biz.osha.map(([d, t, m, w]) => `<li><time>${esc(d)}</time><div>${esc(t)}<p class="sub">${esc(w)}</p></div><span class="num">${m ? `罹災 ${int(m)} 人` : ''}</span></li>`).join('')}</ul>${from('osha')}`, '沒有列名', ['osha']),
     sec('h-bad', '停權', '政府採購停權紀錄', biz.bad && `<ul class="rows">${biz.bad.map(([a, b, why, org, cs]) => `<li><time>${esc(a)}</time><div>${esc(why)}<p class="sub">${esc(cs)}</p><p class="sub">${esc(org)}刊登，停權到 ${esc(b)}</p></div><span></span></li>`).join('')}</ul>${from('pccbad')}`, '目前沒有被停權', ['pccbad']),
-    sec('h-fac', '工廠', `工廠登記${n(factories.length)}`, factories.length && more(factories, (r) => `<ul class="rows">${r.map((x) => `<li><time>${esc(x.date || '')}</time><div>${esc(x.name)}<p class="sub">${esc(x.address)}</p><p class="sub">${[x.no && `登記編號 ${esc(x.no)}`, esc(x.products || x.industry)].filter(Boolean).join('　')}</p></div><span></span></li>`).join('')}</ul>`, 6) + from('factory'), '沒有生產中的工廠', ['factory']),
+    sec('h-fac', '工廠', `工廠登記${n(factories.length)}`, factories.length && more(factories, (r) => `<ul class="rows">${r.map((x) => `<li><time>${esc(x.date || '')}</time><div>${esc(x.name)}<p class="sub">${esc(x.address)}　${x.address ? map(x.address) : ''}</p><p class="sub">${[x.no && `登記編號 ${esc(x.no)}`, esc(x.products || x.industry)].filter(Boolean).join('　')}</p></div><span></span></li>`).join('')}</ul>`, 6) + from('factory'), '沒有生產中的工廠', ['factory']),
     { hid: 'h-ten', tab: '標案', dyn: 1, html: '<h2 id="h-ten">政府標案</h2><div id="tenders"></div>' },
     sec('h-good', '補助獎勵', `政府補助與獎勵${n(good.length)}`, good.length && more(good, (r) => `<ul class="rows">${r.map(([d, t, w, m]) => `<li><time>${esc(d)}</time><div>${esc(t)}<p class="sub">${esc(w)}</p></div><span class="num">${m ? money(m) : ''}</span></li>`).join('')}</ul>`, 6) + from(...(biz.sub ? ['subsidy'] : []), ...(biz.good ? ['award'] : [])), '沒有列名（SBIR 未納入）', ['subsidy', 'award']),
   ].filter(Boolean);
@@ -304,7 +350,7 @@ async function company(id, alive) {
     tn.textContent = `${int(tenders.total)}`;
     if (tenders.length) t.innerHTML = `<p class="mute">共 ${int(tenders.total)} 筆相關公告${tenders.total > tenders.length ? `，先列最近 ${tenders.length} 筆` : ''}。含招標、決標與更正公告。</p>` + more(tenders, (r) => `<ul class="rows">${r.map((x) => `<li><time>${esc(x.date)}</time><div>${ext(x.url, x.title) || esc(x.title)}<p class="sub">${esc(x.unit)}　${esc(x.type)}</p></div><span>${x.role ? `<span class="tag${x.role === '得標' ? ' good' : ''}">${esc(x.role)}</span>` : ''}</span></li>`).join('')}</ul>`);
   };
-  view.innerHTML = `<section class="hero slim wrap"><h1>${coName(c.name)}</h1><p class="id">${[c.code && `${esc(c.market)} ${esc(c.code)}`, c.ban ? `統編 ${esc(c.ban)}` : '來源未附統編', esc(c.industry)].filter(Boolean).map((x) => `<span>${x}</span>`).join('')}<span class="acts">${c.ban ? '<button class="link" id="copy">複製統編</button>' : ''}<button class="link" id="print">列印</button></span></p>${searchForm()}</section>
+  view.innerHTML = `<section class="hero slim wrap"><h1>${coName(c.name)}</h1><p class="id">${[c.code && `${esc(c.market)} ${esc(c.code)}`, c.ban ? `統編 ${esc(c.ban)}` : '來源未附統編', esc(c.industry)].filter(Boolean).map((x) => `<span>${x}</span>`).join('')}<span class="acts">${c.ban ? '<button class="link" id="copy">複製統編</button>' : ''}<button class="link" id="share">分享</button><button class="link" id="print">列印</button></span></p><p class="paper">列印日期 ${today()}　${esc(location.href)}</p>${searchForm()}</section>
   <section class="body">
     <div class="tools"><nav aria-label="本頁段落">${secs.filter((x) => x.tab).map((x) => `<button class="link" data-to="${x.hid}"${x.dyn ? ' hidden' : ''}>${x.tab}</button>`).join('')}</nav></div>
     <div class="co">${[0, 1].map((k) => `<div class="col${k ? ' side' : ''}">${secs.filter((x) => !!x.side === !!k).map((x) => `<div class="sec${x.o ? ` o${x.o}` : ''}"${x.dyn ? ' hidden' : ''}>${x.html}</div>`).join('')}</div>`).join('')}</div>
@@ -312,13 +358,19 @@ async function company(id, alive) {
   bindSearch();
   drawLife = () => { const el = document.getElementById('life'); if (life && el) el.innerHTML = lifeSvg(life, el.clientWidth, money); };
   drawLife();
-  view.querySelectorAll('[data-to]').forEach((b) => { b.onclick = () => { const h = document.getElementById(b.dataset.to); h.tabIndex = -1; h.scrollIntoView(); h.focus({ preventScroll: true }); }; });
+  view.querySelectorAll('[data-to]').forEach((b) => { b.onclick = () => { const h = document.getElementById(b.dataset.to); h.tabIndex = -1; h.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); h.focus({ preventScroll: true }); }; });
   document.getElementById('print').onclick = () => print();
+  document.getElementById('share').onclick = async (e) => {
+    const b = e.target, text = `${c.name}${c.ban ? `（統編 ${c.ban}）` : ''}\n健檢 ${hs.score} 分，用到 ${hs.cover.length}／${hs.total} 類資料${sig.length || fines ? `\n${[...sig, ...(fines ? [fines] : [])].map((s) => `・${s.level === 'alert' ? '警示' : '留意'}：${s.title}`).join('\n')}` : '，公開紀錄裡沒有風險訊號'}`;
+    if (navigator.share) { try { await navigator.share({ title: c.name, text, url: location.href }); } catch { /* 使用者取消 */ } return; }
+    try { await navigator.clipboard.writeText(`${text}\n${location.href}`); b.textContent = '已複製摘要'; } catch { b.textContent = '無法複製'; }
+    setTimeout(() => { b.textContent = '分享'; }, 2000);
+  };
   const cp = document.getElementById('copy');
   if (cp) cp.onclick = async () => { try { await navigator.clipboard.writeText(c.ban); cp.textContent = '已複製'; } catch { cp.textContent = '無法複製'; } setTimeout(() => { cp.textContent = '複製統編'; }, 2000); };
   function ask() {
     draw(null);
-    fetchTenders(c).then((t) => alive() && draw(t), (e) => alive() && draw(null, e.message));
+    fetchTenders(c).then((t) => alive() && draw(t), (e) => alive() && draw(null, why(e)));
   }
   const pl = document.getElementById('pl');
   const showPen = (law) => {
@@ -351,10 +403,12 @@ function buyers(q = '') {
 
 const pool = async (items, n, fn) => { const out = []; let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) { const k = i++; out[k] = await fn(items[k]); } })); return out; };
 const MAX_LIST = 1000;
-let listText = '';
+/** 名單留在這個分頁裡，重新整理不會不見；關掉分頁就清除。 */
+const keep = { get() { try { return sessionStorage.getItem('list') ?? ''; } catch { return ''; } }, set(v) { try { v ? sessionStorage.setItem('list', v) : sessionStorage.removeItem('list'); } catch { /* 無痕模式 */ } } };
+let listText = keep.get();
 function check() {
   view.innerHTML = `<section class="hero slim wrap"><h1>整批比對公司名單</h1><p>一行一家，公司名、統編、股票代號都可以混著貼。名單只在你的瀏覽器裡比對，不會上傳。</p>
-    <form id="cf"><textarea id="ct" aria-label="公司名單" spellcheck="false" placeholder="台積電&#10;2317&#10;82872427">${esc(listText)}</textarea><button>開始比對</button></form></section><section class="body sheet" id="cr" aria-live="polite"></section>`;
+    <form id="cf"><textarea id="ct" aria-label="公司名單" spellcheck="false" placeholder="台積電&#10;2317&#10;82872427">${esc(listText)}</textarea><button>開始比對</button><button type="button" class="link" id="demo">填入範例</button><button type="button" class="link" id="wipe">清空</button><span class="mute" id="cn" aria-live="polite"></span></form></section><section class="body sheet" id="cr" aria-live="polite"></section>`;
   const run = async (tick) => {
     const box = () => document.getElementById('cr'), list = parseList(listText), cut = list.length - MAX_LIST;
     if (!list.length) { box().innerHTML = '<p class="note">請先貼上公司名單。</p>'; return; }
@@ -413,14 +467,18 @@ function check() {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
   };
-  document.getElementById('cf').onsubmit = (e) => { e.preventDefault(); listText = document.getElementById('ct').value; go(); };
-  const go = async () => { const b = document.querySelector('#cf button'); b.disabled = true; b.textContent = '比對中…'; try { await run((n, all) => { if (n % 20 === 0) b.textContent = `比對中 ${n}／${all}`; }); } catch (e) { const x = document.getElementById('cr'); if (x) x.innerHTML = `<p class="note">比對沒有完成（${esc(e.message)}），請再試一次。</p>`; } b.disabled = false; b.textContent = '開始比對'; };
-  if (listText) go();
+  document.getElementById('cf').onsubmit = (e) => { e.preventDefault(); listText = document.getElementById('ct').value; keep.set(listText); go().then(() => { const r = document.getElementById('cr'); if (r?.firstElementChild && r.getBoundingClientRect().top > innerHeight * 0.6) r.scrollIntoView({ block: 'start' }); }); };
+  const ct = document.getElementById('ct'), count = () => { const n = parseList(ct.value).length; document.getElementById('cn').textContent = n ? `${int(n)} 家${n > MAX_LIST ? `，一次最多 ${int(MAX_LIST)} 家` : ''}` : ''; };
+  ct.oninput = count; count();
+  document.getElementById('demo').onclick = () => { ct.value = '台積電\n2317\n82872427'; count(); ct.focus(); };
+  document.getElementById('wipe').onclick = () => { ct.value = listText = ''; keep.set(''); count(); document.getElementById('cr').innerHTML = ''; ct.focus(); };
+  const go = async () => { const b = document.querySelector('#cf button'); b.disabled = true; b.textContent = '比對中…'; try { await run((n, all) => { if (n % 20 === 0) b.textContent = `比對中 ${n}／${all}`; }); } catch (e) { const x = document.getElementById('cr'); if (x) x.innerHTML = `<p class="note">比對沒有完成（${esc(why(e))}），請再試一次。</p>`; } b.disabled = false; b.textContent = '開始比對'; };
+  if (listText) return go();
 }
 
 function sources() {
   const eq = db.ann.filter((a) => a.kind === 'equip'), n = (s) => eq.filter((a) => a.status === s).length;
-  view.innerHTML = `<section class="hero slim wrap"><h1>資料從哪裡來</h1><p>每個來源的取得時間、筆數與已知限制。</p></section><section class="body sheet"><div><h2>來源</h2><div class="scroll"><table class="stack plain"><thead><tr><th scope="col">資料</th><th scope="col">機關</th><th scope="col">狀態</th><th scope="col" class="num">筆數</th><th scope="col">限制</th></tr></thead><tbody>
+  view.innerHTML = `<section class="hero slim wrap"><h1>資料從哪裡來</h1><p>${db.meta.sources.length} 個來源，這次有 ${db.meta.sources.filter((s) => s.status !== 'ok' && s.status !== 'live').length} 個沒有完整取得，排在最前面。</p></section><section class="body sheet"><div><h2>來源</h2><div class="scroll"><table class="stack plain"><thead><tr><th scope="col">資料</th><th scope="col">機關</th><th scope="col">狀態</th><th scope="col" class="num">筆數</th><th scope="col">限制</th></tr></thead><tbody>
     ${[...db.meta.sources].sort((a, b) => /ok|live/.test(a.status) - /ok|live/.test(b.status)).map((s) => `<tr>${td('資料', ext(s.page, s.name))}${td('機關', esc(s.agency))}${td('狀態', s.status === 'ok' ? `<span class="tag good">已取得</span> <span class="mute">${esc(/T/.test(s.fetchedAt ?? '') ? twTime(s.fetchedAt) : s.fetchedAt ?? '')}</span>` : s.status === 'live' ? '<span class="tag">即時連線</span>' : `<span class="tag ${s.status === 'partial' ? 'warn' : 'alert'}">${s.status === 'partial' ? '部分未更新' : '未取得'}</span><p class="sub">${(s.failed ?? []).map((x) => esc(`${x.part ? `${x.part}：` : ''}${x.error}${x.stale ? `，沿用 ${twDate(x.stale)} 的資料` : ''}`)).join('<br>')}</p>`)}${td('筆數', s.rows == null ? '' : int(s.rows), 'num')}${td('限制', esc(s.note))}</tr>`).join('')}</tbody></table></div></div>
     <div><h2 id="score">健檢分數怎麼算</h2>
     <p>滿分 100，從公開紀錄裡找到下列情況就扣分，最低 0 分。同一類只扣最重的一項，避免同一件事重複扣。</p>
@@ -446,7 +504,11 @@ async function render() {
   const { page, arg } = route();
   const tab = ['buyers', 'check', 'sources'].includes(page) ? page : 'home';
   document.querySelectorAll('nav a').forEach((a) => (a.dataset.tab === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
-  document.body.dataset.page = page === '' || page == null || page === 'home' ? 'home' : 'in';
+  const front = page === '' || page === 'home';
+  document.body.dataset.page = front ? 'home' : 'in';
+  // 手機瀏覽器的狀態列跟著頁面底色
+  const dark = matchMedia('(prefers-color-scheme:dark)').matches;
+  document.querySelector('meta[name=theme-color]').content = front ? (dark ? '#bd331c' : '#bf2f1b') : dark ? '#151210' : '#e9e5de';
   try {
     if (!db) await load();
     if (!alive()) return;
@@ -454,12 +516,12 @@ async function render() {
     if (page === 'c') await company(arg, alive);
     else if (page === 's') await home(arg, alive);
     else if (page === 'buyers') buyers(arg);
-    else if (page === 'check') check();
+    else if (page === 'check') await check();
     else if (page === 'sources') { sources(); if (arg === 'score') document.getElementById('score').scrollIntoView(); }
     else await home();
   } catch (e) {
     if (!alive()) return;
-    view.innerHTML = `<section class="wrap hero"><h1>資料載入失敗</h1><p>${esc(e.message)}</p><p><button id="again">再試一次</button></p><p>若是在自己的電腦上執行，請先跑 <code>npm run fetch</code> 與 <code>npm run build</code>。</p></section>`;
+    view.innerHTML = `<section class="wrap hero"><h1>資料載入失敗</h1><p>${esc(why(e))}</p><p><button id="again">再試一次</button></p>${/^(localhost|127\.)/.test(location.hostname) ? '<p>在自己的電腦上執行時，請先跑 <code>npm run fetch</code> 與 <code>npm run build</code>。</p>' : ''}</section>`;
     document.getElementById('again').onclick = render;
   }
 }
@@ -469,5 +531,17 @@ addEventListener('afterprint', () => view.querySelectorAll('details[data-auto]')
 document.querySelector('.skip').onclick = (e) => { e.preventDefault(); view.focus(); }; // 網址的 # 用來換頁，不能真的跳過去
 // 按「/」直接跳到搜尋框
 addEventListener('keydown', (e) => { if (e.key === '/' && !e.ctrlKey && !e.metaKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) { const q = view.querySelector('input[type=search],textarea'); if (q) { e.preventDefault(); q.focus(); } } });
-addEventListener('hashchange', () => { scrollTo(0, 0); render(); view.focus({ preventScroll: true }); });
+// 按上一頁回到搜尋結果或名單時，回到原本的位置；點連結進新頁才從頂端開始。
+const spots = new Map();
+let here = location.hash, back = false;
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+addEventListener('scroll', () => { if (location.hash === here) spots.set(here, scrollY); }, { passive: true });
+addEventListener('popstate', () => { back = !!history.state?.seen; });
+addEventListener('hashchange', async () => {
+  const y = back ? spots.get(location.hash) ?? 0 : 0;
+  here = location.hash; back = false; history.replaceState({ seen: 1 }, '');
+  scrollTo(0, 0); await render();
+  if (y && location.hash === here) scrollTo(0, y); else view.focus({ preventScroll: true });
+});
+history.replaceState({ seen: 1 }, '');
 render();

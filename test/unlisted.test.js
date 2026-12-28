@@ -4,6 +4,7 @@ import { addrKey } from '../scripts/lib.mjs';
 import { diff, slimReg, slimMonth } from '../scripts/bulk.mjs';
 import { odsRows, slimNhi, slimBad } from '../scripts/slim.mjs';
 import { riskSignals, healthScore, regOk, EV, POINTS } from '../site/lib/risk.js';
+import { tidy } from '../site/lib/normalize.js';
 import { reconcile } from '../site/lib/reconcile.js';
 const today = '2026-12-28', keys = (x) => riskSignals({ today, tax: { status: 0 }, ...x }).map((s) => s.key);
 
@@ -59,4 +60,13 @@ test('未上市櫃公司的資料類別不把重大訊息算成缺漏', () => {
 test('來源核對：股份有限公司用實收資本額和稅籍比', () => {
   const c = (paid, cap) => reconcile({ name: '甲股份有限公司', tax: { name: '甲股份有限公司', capital: 5e6, status: 0 }, reg: { capital: cap, paid } }).map((x) => x.type);
   assert.deepEqual(c(5e6, 1e8), []); assert.deepEqual(c(9e6, 1e8), ['capital-tax']);
+});
+test('標點整理只動標點與空白，文字與數字不變', () => {
+  assert.equal(tidy('未達基本工資;'), '未達基本工資');
+  assert.equal(tidy('1.甲法第2條。;2.乙法第3條'), '1.甲法第2條。2.乙法第3條');
+  assert.equal(tidy('出勤情形至 分鐘為止;\n延長工時'), '出勤情形至分鐘為止；延長工時');
+  assert.equal(tidy('Sophie HONG 2006-7'), 'Sophie HONG 2006-7');
+  assert.equal(tidy('罰鍰1,200,000元'), '罰鍰1,200,000元');
+  const raw = '營造安全衛生設施標準第19條第1項 \n暨職業安全衛生法第6條第1項;罰30,000元', strip = (x) => x.replace(/[\s;；,，]/g, '');
+  assert.equal(strip(tidy(raw)), strip(raw));
 });

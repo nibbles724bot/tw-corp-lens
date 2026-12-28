@@ -66,3 +66,11 @@ export function validBan(s) {
   const sum = [...s].reduce((a, c, i) => { const p = +c * w[i]; return a + Math.floor(p / 10) + (p % 10); }, 0);
   return sum % 5 === 0 || (s[6] === '7' && (sum + 1) % 5 === 0);
 }
+
+/** 顯示用的標點整理：半形分號、換行、中文字間空白、結尾多餘標點。只動標點與空白，不動文字與數字。 */
+export const tidy = (s) => String(s ?? '')
+  .replace(/\s+/g, ' ')
+  .replace(/(?<=[\u4e00-\u9fff、，；。）」]) (?=[\u4e00-\u9fff（「第])/g, '')
+  .replace(/ ?; ?/g, '；').replace(/([。；])[；]+/g, '$1')
+  .replace(/(?<=[\u4e00-\u9fff）」]),(?=[\u4e00-\u9fff（「])/g, '，')
+  .replace(/[；，、\s]+$/, '').trim();

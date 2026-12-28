@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { FILES, GROUPS } from './sources.mjs';
 import { readRaw, listed, pick, codeOf, penaltyKey, readTax, isStale, partName, plainError } from './lib.mjs';
 import { readReg, readHistory } from './bulk.mjs';
-import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate } from '../site/lib/normalize.js';
+import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy } from '../site/lib/normalize.js';
 import { nameBucket, shardOf, groupBy, monthsAgo } from '../site/lib/search.js';
 import { parseAnnouncement, markDuplicates } from '../site/lib/announce.js';
 import { riskSignals, healthScore, taxInfo, regOk, ORGS } from '../site/lib/risk.js';
@@ -161,6 +161,9 @@ const shards = Array.from({ length: 1000 }, () => ({}));
 const cols = ['id', 'ban', 'name', 'short', 'code', 'market', 'industry', 'factories', 'penalties', 'fines', 'alerts', 'watches', 'late', 'sameName', 'tax', 'score', 'cover'];
 const L = [], O = [];
 for (const c of cos.values()) {
+  // 去重與計分都算完原文後，最後才整理標點。
+  for (const p of c.penalties) { p.law = tidy(p.law); p.fact = tidy(p.fact); p.no = tidy(p.no); }
+  for (const x of c.factories) x.address = tidy(x.address);
   c.penalties.sort((a, b) => b.date.localeCompare(a.date));
   c.late?.sort((a, b) => b[0].localeCompare(a[0]));
   const x = extra.get(c.id) ?? {}, n = shardOf(c.id);
@@ -174,11 +177,17 @@ for (const c of cos.values()) {
   const rec = { ...(!c.code && { name: c.name, sameName: same }), ...x, ...(c.factories.length && { factories: c.factories }), ...(c.penalties.length && { penalties: c.penalties }), ...(c.late && { late: c.late }) };
   if (Object.keys(rec).length) shards[n][c.id] = rec;
 }
+for (const v of biz.values()) {
+  for (const r of v.bad ?? []) { r[2] = tidy(r[2]).replace(/；\d+ ?/g, '；'); r[4] = tidy(r[4]); }
+  for (const r of v.osha ?? []) r[3] = tidy(r[3]);
+}
 const write = (p, d) => writeFile(join(out, p), JSON.stringify(d));
 const each = async (fn) => { for (let i = 0; i < 1000; i += 50) await Promise.all(Array.from({ length: 50 }, (_, k) => fn(i + k))); };
 await each((i) => write(`shard/${i}.json`, shards[i]));
 await write('listed.json', { cols, rows: L });
-await write('others.json', { cols, rows: O });
+// 未上市櫃公司沒有簡稱、代號、市場與產業；整欄空白就不寫，手機少下載一些。
+const used = cols.map((_, i) => i).filter((i) => O.some((r) => r[i] !== ''));
+await write('others.json', { cols: used.map((i) => cols[i]), rows: O.map((r) => used.map((i) => r[i])) });
 await write('announcements.json', ann);
 
 const cov = await json('data/coverage.json', {});
