@@ -189,7 +189,7 @@ th{font-size:13.5px;color:var(--mute);border-top:0;vertical-align:middle;font-we
 td.num,th.num{text-align:right;white-space:nowrap}td.in{color:var(--mute);max-width:14em}td a{font-weight:500}
 th button{min-height:44px;padding:0;border:0;background:none;color:inherit;font-weight:inherit;text-decoration:underline dotted;text-underline-offset:4px}
 th[aria-sort] button{color:var(--ink);font-weight:650}th[aria-sort] button::after{content:" \2193"}th[aria-sort=ascending] button::after{content:" \2191"}
-table.pts{max-width:640px}
+table.pts{max-width:640px}.pts td:first-child{white-space:nowrap}
 footer{margin-top:40px;padding-block:20px calc(40px + env(safe-area-inset-bottom,0px));color:var(--mute);font-size:13.5px}footer p{margin:3px 0;max-width:60em}
 
 @media(min-width:981px){
@@ -232,6 +232,15 @@ footer{margin-top:40px;padding-block:20px calc(40px + env(safe-area-inset-bottom
  .plain tr{display:flex;flex-wrap:wrap;gap:2px 14px}.plain td,.plain td:not(.num),.plain td:not(.num)+.num:not(:has(+.num)){display:block}.plain td::before{display:none}
  .plain td:nth-child(2),.plain td:nth-child(4),.plain td:nth-child(5){color:var(--mute);font-size:13.5px}.plain td:nth-child(1),.plain td:nth-child(3),.plain td:nth-child(5){flex:1 1 100%}
  .plain td:nth-child(4)::before{display:inline;content:"筆數 "}.plain td:nth-child(4) div{display:inline}.plain td:nth-child(3){order:3}.plain td:nth-child(5){order:4}.plain td.empty{display:none}
+ /* 名單健檢：公司與分數一列，下面只列有紀錄的項目 */
+ .brief tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 14px}
+ .brief td,.brief td:not(.num),.brief td:not(.num)+.num:not(:has(+.num)){display:flex;gap:5px}
+ .brief td:not(.num):not(.in){order:0;flex:1 1 60%}.brief td:not(.num)::before,.brief .pt::before{display:none}
+ .brief .pt{order:1;font-size:18px}.brief .pt .nil{font-size:13px}
+ .brief .in{order:2;flex:1 1 100%;color:var(--mute);font-size:13.5px}.brief .in div::before{content:"輸入："}
+ .brief .num:not(.pt){order:3;font-size:14px}.brief .zero,.brief .same{display:none!important}
+ .fine td:nth-child(1){flex:1 1 60%!important}.fine td:nth-child(3){order:1!important;flex:none!important}.fine td:nth-child(3) .mute{display:none}.fine td:nth-child(2),.fine td:nth-child(4){order:2}
+ .figures.pick button:last-child:nth-child(odd){grid-column:1/-1}
 }
 
 @media print{

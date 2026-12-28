@@ -28,3 +28,8 @@ test('沒有稅籍資料時，稅籍狀態回傳空字串，不能讓整頁打�
   const { taxText } = await import('../site/lib/risk.js');
   assert.equal(taxText(null), ''); assert.equal(taxText({ status: 0 }), '營業中');
 });
+test('歷程圖：小幅減資時，最新金額的標籤不能被前一段的線穿過', () => {
+  const svg = lifeSvg({ start: '2013-02-01', end: '2026-12-28', steps: [['2013-02-01', 23395], ['2025-08-01', 21508]], lanes: [] }, 340, (v) => `${v} 萬元`);
+  const y = +svg.match(/y="([\d.]+)">21508/)[1], line = +svg.match(/class="ln" d="M[\d.]+ ([\d.]+)/)[1];
+  assert.ok(y - 12 > line || y + 2 < line, `${y} ${line}`);
+});

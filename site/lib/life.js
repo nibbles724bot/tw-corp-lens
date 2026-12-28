@@ -41,7 +41,9 @@ export function lifeSvg(d, w, money) {
   const used = [], labels = [];
   for (let i = d.steps.length - 1; i >= 0; i--) {
     const [s, v] = d.steps[i], text = money(v), tw = [...text].reduce((a, c) => a + (c.charCodeAt(0) > 255 ? 15 : 9), 0) + 6;
-    const isLast = i === d.steps.length - 1, a = Math.min(Math.max(isLast ? Math.max(x(s), x(d.end) - Math.max(tw, x(d.end) - x(s))) : x(s) + (i && v < d.steps[i - 1][1] ? 7 : 0), L), w - R - tw), ly = y(v) - 9;
+    const isLast = i === d.steps.length - 1, a = Math.min(Math.max(isLast ? Math.max(x(s), x(d.end) - Math.max(tw, x(d.end) - x(s))) : x(s) + (i && v < d.steps[i - 1][1] ? 7 : 0), L), w - R - tw), top0 = y(v) - 9;
+    // 前一段比較高、又在標籤旁邊時，線會穿過文字；改標在線下。
+    const ly = isLast && d.steps.some(([, v2], j) => j < i && xs[j][1] > a - 4 && y(v2) < top0 + 4 && y(v2) > top0 - 16) ? y(v) + 18 : top0;
     // 右邊有更高的階梯時，標籤會壓在色塊上，就不標（明細仍在變更紀錄裡）。
     if (!isLast && d.steps.some(([s2, v2], j) => j > i && x(s2) < a + tw && y(v2) < ly + 4)) continue;
     if (used.some(([p, q]) => a < q + 8 && p < a + tw + 8)) continue;

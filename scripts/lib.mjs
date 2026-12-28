@@ -57,6 +57,7 @@ export async function listed() {
       code: codeOf(r), market, name: nfkc(pick(r, '公司名稱', 'CompanyName')), short: nfkc(pick(r, '公司簡稱', 'CompanyAbbreviation')),
       ban: validBan(ban) ? ban : '', industry: INDUSTRY[pick(r, '產業別', 'SecuritiesIndustryCode')] ?? '',
       chair: pick(r, '董事長', 'Chairman'), paid: +pick(r, '實收資本額', 'Paidin.Capital.NTDollars') || null,
+      since: isoDate(pick(r, '成立日期', 'DateOfIncorporation')),
       en: nfkc(pick(r, '英文簡稱', 'Symbol')).replace(/^[-－]$/, ''), web: webUrl(pick(r, '網址', 'WebAddress')),
     });
   }

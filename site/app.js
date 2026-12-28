@@ -1,4 +1,4 @@
-import { isoDate, validBan, twDate, twTime, looseKey, roomKey, roomBucket } from './lib/normalize.js';
+import { isoDate, nameKey, validBan, twDate, twTime, looseKey, roomKey, roomBucket } from './lib/normalize.js';
 import { createResolver, nameBucket, matchNames, shardOf, banIn, groupBy, findBuyers, parseList, monthsAgo } from './lib/search.js';
 import { totals } from './lib/announce.js';
 import { riskSignals, healthScore, POINTS, COVER, coverOf, EV, regInfo, regOk, taxInfo, taxText, ratios, ASK_FOR, MANUAL_CHECKS, LIMITS } from './lib/risk.js';
@@ -36,7 +36,7 @@ async function load() {
   // 直接寫出每個欄位，比逐欄指定快很多；十多萬家時手機感受得到。
   const obj = ({ cols, rows }) => {
     const i = Object.fromEntries(cols.map((c, n) => [c, n])), t = (r, n) => (n === undefined ? '' : r[n]);
-    return rows.map((r) => ({ id: r[i.id], ban: r[i.ban], name: r[i.name], short: t(r, i.short), code: t(r, i.code), market: t(r, i.market), industry: t(r, i.industry), factories: r[i.factories], penalties: r[i.penalties], fines: r[i.fines], alerts: r[i.alerts], watches: r[i.watches], late: r[i.late], sameName: r[i.sameName], tax: r[i.tax], score: r[i.score], cover: r[i.cover], en: t(r, i.en), web: t(r, i.web) }));
+    return rows.map((r) => ({ id: r[i.id], ban: r[i.ban], name: r[i.name], short: t(r, i.short), code: t(r, i.code), market: t(r, i.market), industry: t(r, i.industry), factories: r[i.factories], penalties: r[i.penalties], fines: r[i.fines], alerts: r[i.alerts], watches: r[i.watches], late: r[i.late], sameName: r[i.sameName], tax: r[i.tax], score: r[i.score], cover: r[i.cover], en: t(r, i.en), web: t(r, i.web), since: t(r, i.since) }));
   };
   const [meta, listed, ann] = await Promise.all([get('meta.json'), get('listed.json').then(obj), get('announcements.json')]);
   const annByCode = groupBy(ann, (a) => a.code);
@@ -285,7 +285,7 @@ async function company(id, alive) {
   const sig = riskSignals({ ...facts0, announcements: ann });
   const hs = healthScore(sig, { ...facts0, history: bizOk && db.meta.histFrom }), pts = (key) => hs.items.find((x) => x.key === key)?.points;
   const f = rec.finance, rt = ratios(f), p1 = (x) => (x == null ? '—' : `${(x * 100).toFixed(1)}%`), k = (x) => (x == null ? '—' : x < 0 ? `-${money(-x * 1000)}` : money(x * 1000));
-  const g = rec.registry, reg = regInfo(biz.reg), since = reg?.since || tax?.since, ev = biz.ev ?? [];
+  const g = rec.registry, reg = regInfo(biz.reg), since = c.since || reg?.since || tax?.since, taxSince = !c.since && !reg?.since && !(biz.ev ?? []).some((e) => e[1] & EV.start), ev = biz.ev ?? [];
   const noted = new Set(hs.items.map((x) => x.key)), fines = hs.items.find((x) => /^fines/.test(x.key));
 
   const alertN = sig.filter((x) => x.level === 'alert').length;
@@ -301,7 +301,7 @@ async function company(id, alive) {
   const tiles = `<div class="kpis">
     ${kp(`main ${hs.score < 60 ? 'no' : hs.score < 80 ? 'hm' : 'ok'}`, '健檢分數', `<span class="${tone(hs.score)}">${hs.score}</span><small>／100</small>`, `用到 ${hs.cover.length}／${hs.total} 類資料`)}
     ${kp('in', '資本額', cap ? money(cap) : '—', lastCap ? `<span class="${pct > 0 ? 'up' : 'down'}">${pct > 0 ? '▲' : '▼'} ${Math.abs(pct) >= 1 ? int(Math.abs(pct)) : '不到 1'}%</span>　${esc(lastCap[0].slice(0, 7))}` : cap && c.ban && db.meta.histFrom && bizOk ? '沒有 1% 以上的增減資' : '')}
-    ${kp(regNow === '查無' ? '' : facts0.dissolved || tax?.status || ((g?.status || reg?.status) && !regOk(regNow)) ? 'no' : 'ok', '登記狀態', !facts0.dissolved && tax?.status ? esc(taxText(tax)) : esc(regNow), since ? (years(since) ? `設立滿 ${years(since)} 年` : '設立未滿 1 年') : '')}
+    ${kp(regNow === '查無' ? '' : facts0.dissolved || tax?.status || ((g?.status || reg?.status) && !regOk(regNow)) ? 'no' : 'ok', '登記狀態', !facts0.dissolved && tax?.status ? esc(taxText(tax)) : esc(regNow), since ? `${taxSince ? '稅籍登記' : '設立'}${years(since) ? `滿 ${years(since)} 年` : '未滿 1 年'}` : '')}
     ${kp(penYear ? 'no' : penalties.length ? 'hm' : okSrc('labor') && okSrc('moenv') ? 'ok' : '', '裁罰', okSrc('labor') || okSrc('moenv') ? `${int(penalties.length)}<small>筆</small>` : '—', penalties.length ? `${fine ? `合計 ${money(fine)}<br>` : ''}近 12 個月 ${penYear ? `${int(penYear)} 筆` : '沒有'}` : okSrc('moenv') ? '' : '環境部這次未取得')}
     ${kp(factories.length ? (facts0.dissolved || tax?.status ? 'hm' : 'ok') : '', '生產中工廠', okSrc('factory') ? `${int(factories.length)}<small>座</small>` : '—', factories.length && (facts0.dissolved || tax?.status) ? '工廠登記還沒註銷' : '')}
     ${c.code ? kp(eq.length ? 'ok' : '', '設備採購', eq.length ? sumText(eqYear) : '—', eq.length ? span() : `${span()}未收到公告`) : ''}
@@ -311,7 +311,7 @@ async function company(id, alive) {
   const about = `${facts([
     ['稅籍', taxS ?? '查無'],
     ['公司登記', regS && `<span class="${regOk(regS) ? '' : 'bad'}">${esc(regS)}</span>`, g?.changed ? `最近核准變更 ${esc(isoDate(g.changed))}` : ''],
-    ['設立', since && `${esc(since)}`, since && (years(since) ? `滿 ${years(since)} 年` : '未滿 1 年')],
+    [taxSince ? '稅籍登記日' : '設立', since && `${esc(since)}`, since && `${years(since) ? `滿 ${years(since)} 年` : '未滿 1 年'}${taxSince ? '，公司可能更早就成立' : ''}`],
     [g?.paid || reg?.paid ? '資本總額' : reg?.capital ? '登記資本額' : '稅籍資本額', (reg?.capital || tax?.capital) && money(reg?.capital || tax.capital)],
     ['實收資本額', (g?.paid || reg?.paid) && money(g?.paid || reg.paid)],
     ['代表人', g?.chair && esc(g.chair)],
@@ -471,13 +471,13 @@ function check() {
       <div class="bare figures pick" role="group" aria-label="篩選結果">${FILTERS.map(([t, f], i) => `<button data-f="${i}"><span>${t}</span><b>${int(rows.filter(f).length)}</b></button>`).join('')}</div>
       <div><div class="bar"><p class="mute" id="shown"></p><button class="plain" id="xls">下載 Excel</button></div>
       <p class="mute">健檢分數滿分 100，後面是用到幾類資料；未上市櫃公司沒有財報，分數高不代表財務健全。<a href="#/sources/score">扣分標準</a></p>
-      <div class="scroll"><table class="stack"><thead><tr><th scope="col">輸入</th><th scope="col">對到的公司</th>${COLS.map(([t], i) => `<th scope="col" class="num"><button data-s="${i}">${t}</button></th>`).join('')}</tr></thead><tbody></tbody></table></div>
+      <div class="scroll"><table class="stack brief"><thead><tr><th scope="col">輸入</th><th scope="col">對到的公司</th>${COLS.map(([t], i) => `<th scope="col" class="num"><button data-s="${i}">${t}</button></th>`).join('')}</tr></thead><tbody></tbody></table></div>
       ${gap('mops', 'tax', 'reg', 'history', 'factory', 'labor', 'moenv', 'sfb')}${shortSpan()}</div>`;
     const paint = () => {
       let list = rows.filter(FILTERS[filter][1]);
       // 沒對到的公司沒有數字可比，排序時一律放最後。
       if (sort >= 0) list = list.filter((r) => r.c).sort((a, b) => COLS[sort][2](b) - COLS[sort][2](a)).concat(list.filter((r) => !r.c));
-      const tr = (r) => `<tr>${td('輸入', esc(r.input), 'in')}${r.c ? td('公司', `<a href="${link(r.c)}">${coName(r.c.name)}</a>${statusTag(r.c.tax)}`) + COLS.map(([, l, , f]) => td(l, f(r), 'num')).join('')
+      const tr = (r) => `<tr>${td('輸入', esc(r.input), `in${r.c && nameKey(r.input) === nameKey(r.c.name) ? ' same' : ''}`)}${r.c ? td('公司', `<a href="${link(r.c)}">${coName(r.c.name)}</a>${statusTag(r.c.tax)}`) + COLS.map(([, l, v, f], i) => td(l, f(r), `num${i ? (v(r) ? '' : ' zero') : ' pt'}`)).join('')
         : `<td data-l="公司" colspan="${COLS.length + 1}"><div>${r.hits.length ? `可能是：${r.hits.slice(0, 5).map((c) => `<a href="${link(c)}">${esc(c.name)}（${esc(c.code || c.ban || '未附統編')}）</a>`).join('、')}` : '<span class="bad">查無此公司</span>'}</div></td>`}</tr>`;
       // 一次畫幾百列會讓手機停住；先畫看得到的，其餘分批補上。
       const tb = box().querySelector('tbody'), my = ++turn, put = (i) => { if (my !== turn || !tb.isConnected) return; tb.insertAdjacentHTML('beforeend', list.slice(i, i + 40).map(tr).join('')); if (i + 40 < list.length) setTimeout(put, 16, i + 40); };
@@ -499,7 +499,7 @@ function check() {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
   };
-  document.getElementById('cf').onsubmit = (e) => { e.preventDefault(); listText = document.getElementById('ct').value; keep.set(listText); go().then(() => { const r = document.getElementById('cr'); if (r?.firstElementChild && r.getBoundingClientRect().top > innerHeight * 0.6) r.scrollIntoView({ block: 'start' }); }); };
+  document.getElementById('cf').onsubmit = (e) => { e.preventDefault(); const box = document.getElementById('ct'); listText = box.value; box.scrollTop = 0; keep.set(listText); go().then(() => { const r = document.getElementById('cr'); if (r?.firstElementChild && r.getBoundingClientRect().top > innerHeight * 0.6) r.scrollIntoView({ block: 'start' }); }); };
   const ct = document.getElementById('ct'), count = () => { const n = parseList(ct.value).length; document.getElementById('cn').textContent = n ? `${int(n)} 家${n > MAX_LIST ? `，一次最多 ${int(MAX_LIST)} 家` : ''}` : ''; };
   ct.oninput = count; count();
   document.getElementById('demo').onclick = () => { ct.value = '台積電\n2317\n82872427'; count(); ct.focus(); };
@@ -511,7 +511,7 @@ function check() {
 function sources() {
   const eq = db.ann.filter((a) => a.kind === 'equip'), n = (s) => eq.filter((a) => a.status === s).length;
   view.innerHTML = `<section class="head wrap"><h1>資料從哪裡來</h1><p>${db.meta.sources.length} 個來源，這次有 ${db.meta.sources.filter((s) => s.status !== 'ok' && s.status !== 'live').length} 個沒有完整取得，排在最前面。</p></section><section class="body sheet"><div><h2>來源</h2><div class="scroll"><table class="stack plain"><thead><tr><th scope="col">資料</th><th scope="col">機關</th><th scope="col">狀態</th><th scope="col" class="num">筆數</th><th scope="col">限制</th></tr></thead><tbody>
-    ${[...db.meta.sources].sort((a, b) => /ok|live/.test(a.status) - /ok|live/.test(b.status)).map((s) => `<tr>${td('資料', ext(s.page, s.name))}${td('機關', esc(s.agency))}${td('狀態', s.status === 'ok' ? `<span class="tag good">已取得</span> <span class="mute">${esc(/T/.test(s.fetchedAt ?? '') ? twTime(s.fetchedAt) : s.fetchedAt ?? '')}</span>` : s.status === 'live' ? '<span class="tag">即時連線</span>' : `<span class="tag ${s.status === 'partial' ? 'warn' : 'alert'}">${s.status === 'partial' ? '部分未更新' : '未取得'}</span><p class="sub">${(s.failed ?? []).map((x) => esc(`${x.part ? `${x.part}：` : ''}${x.error}${x.stale ? `，沿用 ${twDate(x.stale)} 的資料` : ''}`)).join('<br>')}</p>`)}${td('筆數', s.rows == null ? '' : int(s.rows), 'num')}${td('限制', esc(s.note))}</tr>`).join('')}</tbody></table></div></div>
+    ${[...db.meta.sources].sort((a, b) => /ok|live/.test(a.status) - /ok|live/.test(b.status)).map((s) => `<tr${/ok|live/.test(s.status) ? ' class="fine"' : ''}>${td('資料', ext(s.page, s.name))}${td('機關', esc(s.agency))}${td('狀態', s.status === 'ok' ? `<span class="tag good">已取得</span> <span class="mute">${esc(/T/.test(s.fetchedAt ?? '') ? twTime(s.fetchedAt) : s.fetchedAt ?? '')}</span>` : s.status === 'live' ? '<span class="tag">即時連線</span>' : `<span class="tag ${s.status === 'partial' ? 'warn' : 'alert'}">${s.status === 'partial' ? '部分未更新' : '未取得'}</span><p class="sub">${(s.failed ?? []).map((x) => esc(`${x.part ? `${x.part}：` : ''}${x.error}${x.stale ? `，沿用 ${twDate(x.stale)} 的資料` : ''}`)).join('<br>')}</p>`)}${td('筆數', s.rows == null ? '' : int(s.rows), 'num')}${td('限制', esc(s.note))}</tr>`).join('')}</tbody></table></div></div>
     <div><h2 id="score">健檢分數怎麼算</h2>
     <p>滿分 100，從公開紀錄裡找到下列情況就扣分，最低 0 分。同一類只扣最重的一項，避免同一件事重複扣。</p>
     <p>這些分數由本站設定，沒有用實際違約資料驗證過。沒取得的資料不扣分，所以每個分數都會標明用了幾類資料：${COVER.join('、')}（最後一類只有上市櫃公司才有）。負債比提醒線 ${LIMITS.debtRatio * 100}%、流動比率 ${LIMITS.currentRatio * 100}%、董監設質 ${LIMITS.pledge}%。</p>
