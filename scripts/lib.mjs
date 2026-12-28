@@ -80,6 +80,7 @@ export const penaltyKey = (name, p) => JSON.stringify([nfkc(name), p.src, p.date
  */
 export function isStale(f, st, now = Date.now()) {
   if (st?.ok) return false;
+  if (f.type === 'bulk') return true; // 分多個檔下載，缺任何一個都要標出來
   return !st?.fetchedAt || ['mops', 'trading'].includes(f.group) || now - Date.parse(st.fetchedAt) > 24 * 3600e3;
 }
 const PART = { L: '上市', O: '上櫃', R: '興櫃', A: '營業中', X: '停業', Y: '非營業中' };

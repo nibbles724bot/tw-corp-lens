@@ -307,7 +307,8 @@ async function company(id, alive) {
   const sec = (hid, tab, head, html, empty, srcs = []) => {
     const bad = missing(...srcs);
     if (html) return { hid, tab, html: `<h2 id="${hid}">${head}</h2>${bad.map((s) => gap(s.id)).join('')}${html}` };
-    if (empty) none.push([tab, empty, bad]);
+    // 來源全都沒抓到時，不能說「沒有」
+    if (empty) none.push([tab, srcs.length && srcs.every((id) => src(id)?.status === 'missing') ? '沒有資料可查' : empty, bad]);
     return null;
   };
   const n = (x) => (x ? `（${int(x)}）` : '');

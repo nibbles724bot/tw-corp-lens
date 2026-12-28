@@ -1,3 +1,4 @@
+import { isStale } from '../scripts/lib.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { twDate, twTime } from '../site/lib/normalize.js';
@@ -58,4 +59,9 @@ test('核對：台灣分公司的全名不算名稱不同', () => {
 test('搜簡稱：同簡稱之外，也列出開頭相同的公司', () => {
   const m = matchNames([['1', '奇岩有限公司', 2], ['2', '奇岩實業有限公司', 0]], '奇岩');
   assert.equal(m.how, 'short'); assert.deepEqual(m.more.map((r) => r[0]), ['2']);
+});
+test('來源狀態：分批下載的檔案沒抓完，一定標成部分未更新', () => {
+  const f = { type: 'bulk', group: 'history' }, at = new Date().toISOString();
+  assert.equal(isStale(f, { ok: false, rows: 9, fetchedAt: at }), true);
+  assert.equal(isStale(f, { ok: true, rows: 9, fetchedAt: at }), false);
 });
