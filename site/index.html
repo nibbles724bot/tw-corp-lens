@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<title>台灣公司公開紀錄</title>
+<meta name="viewport" content="width=device-width">
+<meta name="description" content="輸入公司名、統編或股票代號，在同一頁查設備採購公告、工廠登記、裁罰與政府標案，每筆都連回政府原始來源。">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23ffd84a'/><path d='M7 25V13l6 4v-4l6 4V7h6v18z' fill='%23101418'/></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="#/">台灣公司公開紀錄</a>
+  <nav aria-label="主要功能">
+    <a href="#/" data-tab="home">查公司</a>
+    <a href="#/buyers" data-tab="buyers">找設備買方</a>
+    <a href="#/check" data-tab="check">名單健檢</a>
+    <a href="#/sources" data-tab="sources">資料來源</a>
+  </nav>
+</header>
+<main id="view" tabindex="-1"><p class="wrap">載入資料中…</p></main>
+<footer>
+  <p id="stamp"></p>
+  <p>資料整理自政府公開資訊，可能有遺漏或時間差。金額與日期請以連結的原文為準；查無紀錄不代表沒有發生。</p>
+</footer>
+<noscript>這個網站需要 JavaScript 才能查詢。</noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>

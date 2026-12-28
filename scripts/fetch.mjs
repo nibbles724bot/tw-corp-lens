@@ -1,0 +1,130 @@
+// 下載官方資料到 .cache/raw，並把需要逐日累積的部分寫進 data/。
+// 用法：npm run fetch            全部
+//       npm run fetch -- ann_L   只抓指定來源
+import { mkdir, readFile, writeFile, rename, rm, mkdtemp, readdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { FILES } from './sources.mjs';
+import { parseCsv, normalizeAnn, listedBans, readRaw } from './lib.mjs';
+import { parseAnnouncement } from '../site/lib/announce.js';
+
+const root = join(import.meta.dirname, '..'), raw = join(root, '.cache/raw');
+const only = process.argv.slice(2);
+await mkdir(raw, { recursive: true });
+const statusFile = join(raw, 'status.json');
+const status = existsSync(statusFile) ? JSON.parse(await readFile(statusFile)) : {};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function download(url, timeout) {
+  const r = await fetch(url, { signal: AbortSignal.timeout(timeout) });
+  const buf = Buffer.from(await r.arrayBuffer());
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  // 有些網站擋下請求時仍回 200，內容卻是 HTML 說明頁。
+  if (/^\s*<(?:!doctype|html)/i.test(buf.subarray(0, 200).toString())) throw new Error('回傳的是網頁，不是資料（可能被網站防護擋下）');
+  return buf;
+}
+
+async function load(s) {
+  const url = typeof s.url === 'function' ? await s.url() : s.url;
+  let buf = await download(url.replace(/ /g, '%20'), 600e3);
+  if (s.type === 'factoryzip') {
+    const link = parseCsv(buf.toString('utf8'))[0]?.['下載連結'];
+    if (!link || !/^https:\/\/[\w.-]+\.gov\.tw\//.test(link)) throw new Error('名錄索引裡沒有官方下載連結');
+    const dir = await mkdtemp(join(tmpdir(), 'factory-'));
+    try {
+      await writeFile(join(dir, 'a.zip'), await download(link, 300e3));
+      buf = (await promisify(execFile)('unzip', ['-p', join(dir, 'a.zip'), '*.csv'], { encoding: 'buffer', maxBuffer: 300e6 })).stdout;
+    } finally { await rm(dir, { recursive: true, force: true }); }
+  }
+  const text = buf.toString('utf8').replace(/^\ufeff/, '');
+  let rows;
+  if (s.type === 'json') {
+    let j; try { j = JSON.parse(text); } catch { throw new Error(`不是 JSON：${text.slice(0, 80)}`); }
+    rows = Array.isArray(j) ? j : j.records;
+  } else rows = parseCsv(text);
+  if (!Array.isArray(rows) || !rows.length) throw new Error('沒有任何資料列');
+  return rows;
+}
+
+const saveStatus = () => writeFile(statusFile, JSON.stringify(status, null, 1));
+async function run(s) {
+  const t = Date.now();
+  let err;
+  for (let i = 0; i < 2; i++) {
+    try {
+      const rows = await load(s);
+      // 筆數突然少掉一半以上，多半是來源出錯；保留舊檔。每日公告筆數本來就會變動，不檢查。
+      const prev = status[s.id]?.rows;
+      if (s.group !== 'mops' && prev > 200 && rows.length < prev / 2) throw new Error(`筆數從 ${prev} 掉到 ${rows.length}`);
+      await writeFile(join(raw, `${s.id}.tmp`), JSON.stringify(rows));
+      await rename(join(raw, `${s.id}.tmp`), join(raw, `${s.id}.json`));
+      status[s.id] = { ok: true, rows: rows.length, fetchedAt: new Date().toISOString() };
+      console.log(`ok   ${s.id} ${rows.length} 筆 ${((Date.now() - t) / 1000).toFixed(1)}s`);
+      return;
+    } catch (e) { err = e; if (/防護|不是 JSON|HTTP 4/.test(e.message)) break; await sleep(3000); }
+  }
+  status[s.id] = { ...status[s.id], ok: false, error: String(err.message) };
+  console.log(`FAIL ${s.id} ${err.message}`);
+}
+
+// 同一主機依序抓、不同主機並行，避免造成對方負擔。
+const lanes = Map.groupBy(FILES.filter((s) => !only.length || only.includes(s.id)), (s) => (typeof s.url === 'string' ? new URL(s.url).host : s.group));
+await Promise.all([...lanes.values()].map(async (l) => { for (const s of l) { await run(s); await saveStatus(); await sleep(800); } }));
+
+// ── 累積：重大訊息（只留設備、擴產、信用事件，保存官方全文）
+await mkdir(join(root, 'data/announcements'), { recursive: true });
+for (const [id, market] of [['ann_L', '上市'], ['ann_O', '上櫃']]) {
+  if (!status[id]?.ok || (only.length && !only.includes(id))) continue;
+  const rows = (await readRaw(id)).map((r, i) => normalizeAnn(r, market, i));
+  const byMonth = Map.groupBy(rows.filter((r) => r.date && parseAnnouncement(r)), (r) => r.date.slice(0, 7));
+  for (const [m, list] of byMonth) {
+    const f = join(root, `data/announcements/${m}.json`);
+    const all = new Map((existsSync(f) ? JSON.parse(await readFile(f)) : []).map((r) => [`${r.code}|${r.date}|${r.time}|${r.subject}`, r]));
+    for (const r of list) all.set(`${r.code}|${r.date}|${r.time}|${r.subject}`, r);
+    const out = [...all.values()].sort((a, b) => `${a.date}${a.time}${a.code}`.localeCompare(`${b.date}${b.time}${b.code}`));
+    await writeFile(f, JSON.stringify(out, null, 1) + '\n');
+  }
+  // 記下實際收到哪幾天的公告，畫面才能誠實顯示涵蓋範圍。
+  const cf = join(root, 'data/coverage.json');
+  const cov = existsSync(cf) ? JSON.parse(await readFile(cf)) : {};
+  cov[market] = [...new Set([...(cov[market] ?? []), ...rows.map((r) => r.date).filter(Boolean)])].sort();
+  await writeFile(cf, JSON.stringify(cov) + '\n');
+}
+
+// ── 累積：公司解散清冊
+if (!only.length || only.some((x) => x.startsWith('diss'))) {
+  const f = join(root, 'data/dissolved.json');
+  const all = existsSync(f) ? JSON.parse(await readFile(f)) : {};
+  for (const id of ['diss_0', 'diss_1']) if (status[id]?.ok) for (const r of await readRaw(id)) all[r['統一編號']] = [r['公司名稱'], r['核准解散日期']];
+  await writeFile(f, '{\n' + Object.entries(all).sort().map(([k, v]) => `${JSON.stringify(k)}:${JSON.stringify(v)}`).join(',\n') + '\n}\n');
+}
+
+// ── 累積：上市櫃公司登記現況，每次更新最舊的一批
+if (!only.length || only.includes('gcis')) {
+  const f = join(root, 'data/gcis.json');
+  const all = existsSync(f) ? JSON.parse(await readFile(f)) : {};
+  const limit = +(process.env.GCIS_LIMIT ?? 250);
+  const todo = (await listedBans()).sort((a, b) => (all[a]?.at ?? '').localeCompare(all[b]?.at ?? '')).slice(0, limit);
+  let done = 0, bad = 0;
+  const save = () => writeFile(f, '{\n' + Object.keys(all).sort().map((k) => `${JSON.stringify(k)}:${JSON.stringify(all[k])}`).join(',\n') + '\n}\n');
+  await Promise.all([0, 1, 2].map(async () => {
+    for (let ban; (ban = todo.pop()) && bad < 15;) {
+      try {
+        const u = `https://data.gcis.nat.gov.tw/od/data/api/5F64D864-61CB-4D0D-8AD9-492047CC1EA6?$format=json&$filter=Business_Accounting_NO%20eq%20${ban}&$skip=0&$top=1`;
+        const t = (await download(u, 20e3)).toString();
+        const r = t.trim() ? JSON.parse(t)[0] : null;
+        all[ban] = { at: new Date().toISOString().slice(0, 10), ...(r && { name: r.Company_Name, status: r.Company_Status_Desc, capital: r.Capital_Stock_Amount, paid: r.Paid_In_Capital_Amount, chair: r.Responsible_Name, changed: r.Change_Of_Approval_Data, suspended: r.Sus_App_Date || undefined }) };
+        if (++done % 100 === 0) await save(); // 中斷時不必全部重來
+      } catch { bad++; }
+      await sleep(150);
+    }
+  }));
+  await save();
+  const keys = Object.keys(all);
+  status.gcis = { ok: bad < 15 && done > 0, rows: keys.length, fetchedAt: new Date().toISOString() };
+  await writeFile(statusFile, JSON.stringify(status, null, 1));
+  console.log(`gcis 更新 ${done} 家，失敗 ${bad} 次`);
+}

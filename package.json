@@ -1,0 +1,14 @@
+{
+  "name": "tw-corp-lens",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "查台灣公司公開紀錄：設備採購公告、工廠登記、裁罰、政府標案",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "fetch": "node scripts/fetch.mjs",
+    "build": "node scripts/build.mjs",
+    "start": "node scripts/serve.mjs"
+  }
+}

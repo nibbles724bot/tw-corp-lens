@@ -1,0 +1,55 @@
+name: 更新資料並發布
+
+on:
+  schedule:
+    # 台灣時間 07:10、19:10、23:40。重大訊息的開放資料只給當日內容，一天多抓幾次才不會漏。
+    - cron: '10 23,11 * * *'
+    - cron: '40 15 * * *'
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+      # 保留上次的原始檔：某個來源這次失敗時，沿用舊資料並在網站上標明。
+      - uses: actions/cache@v4
+        with:
+          path: .cache/raw
+          key: raw-${{ github.run_id }}
+          restore-keys: raw-
+      - run: npm run fetch
+      - run: npm run build
+      - name: 存回逐日累積的資料
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data
+          git diff --cached --quiet && exit 0
+          git commit -m "資料更新 $(TZ=Asia/Taipei date +%F)"
+          git push
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

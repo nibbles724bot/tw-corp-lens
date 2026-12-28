@@ -1,0 +1,145 @@
+// 把 .cache/raw 與 data/ 整理成 site/data/*.json。不連網，可重複執行。
+import { mkdir, readFile, writeFile, readdir, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { FILES, GROUPS } from './sources.mjs';
+import { readRaw, listed, pick, codeOf, penaltyKey } from './lib.mjs';
+import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt } from '../site/lib/normalize.js';
+import { parseAnnouncement, markDuplicates } from '../site/lib/announce.js';
+import { riskSignals } from '../site/lib/risk.js';
+
+const root = join(import.meta.dirname, '..'), out = join(root, 'site/data');
+const json = async (p, d) => (existsSync(join(root, p)) ? JSON.parse(await readFile(join(root, p))) : d);
+const status = await json('.cache/raw/status.json', {});
+const push = (m, k, v) => (m.get(k) ?? m.set(k, []).get(k)).push(v);
+const cut = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
+const num = (s) => (s === '' || s == null || !Number.isFinite(+s) ? null : Math.round(+s));
+
+// ── 公司主檔：上市櫃 → 工廠登記的統編 → 只有名稱的裁罰對象
+const cos = new Map(), byCode = new Map(), byName = new Map();
+const add = (c) => { cos.set(c.id, c); push(byName, nameKey(c.name), c); return c; };
+for (const c of await listed()) byCode.set(c.code, add({ ...c, id: c.ban || `c${c.code}`, factories: [], penalties: [] }));
+
+for (const f of await readRaw('factory')) {
+  const ban = f['統一編號'];
+  if (!validBan(ban)) continue;
+  const name = nfkc(f['工廠名稱']);
+  const c = cos.get(ban) ?? add({ id: ban, ban, name: legalEntity(name) || name, short: '', code: '', market: '', industry: '', factories: [], penalties: [] });
+  c.factories.push({ name, no: f['工廠登記編號'], address: nfkc(f['工廠地址']), date: isoDate(f['工廠登記核准日期']), industry: f['產業類別'].replace(/\d+/g, '').trim(), products: f['主要產品'].replace(/\d+/g, '').trim() });
+}
+
+const LAWS = { lab_lsa: '勞動基準法', lab_osh: '職業安全衛生法', lab_gender: '性別平等工作法', lab_pension: '勞工退休金條例', lab_job: '就業服務法', lab_accident: '勞工職業災害保險及保護法', lab_age: '中高齡者及高齡者就業促進法', lab_union: '工會法' };
+const seen = new Set();
+let dropped = 0;
+function penalize(rawName, p) {
+  const name = legalEntity(rawName);
+  if (!/公司$/.test(name)) return; // 個人與商號不收
+  const site = nfkc(rawName).replace(/\([^)]*\)/g, '').trim(); // 去掉負責人姓名
+  const dup = penaltyKey(rawName, p);
+  if (seen.has(dup)) { dropped++; return; }
+  seen.add(dup);
+  const same = byName.get(nameKey(name)), co = same?.filter((c) => c.code);
+  // 公司名稱依法不得相同；同名不同統編多半是分公司，因此有上市櫃公司時歸給本公司。
+  const hits = co?.length === 1 ? co : same ?? [add({ id: `n:${nameKey(name)}`, ban: '', name, short: '', code: '', market: '', industry: '', factories: [], penalties: [] })];
+  // 勞退金滯納是遲繳，不是裁罰；分開放，才不會灌大裁罰數。
+  for (const c of hits) if (p.late) (c.late ??= []).push([p.date, p.fine]); else c.penalties.push({ ...p, name: site, match: 'name' });
+}
+for (const [id, law] of Object.entries(LAWS)) for (const r of await readRaw(id)) penalize(pick(r, '事業單位名稱或負責人'), {
+  group: 'labor', src: 'labor', date: isoDate(pick(r, '處分日期')) || isoDate(pick(r, '公告日期')), agency: pick(r, '主管機關'), no: pick(r, '處分字號'),
+  law: cut(pick(r, '違法法規法條') || law, 120), fact: cut(pick(r, '違反法規內容').replace(/\s+/g, ' '), 160), fine: toInt(pick(r, '罰鍰金額', '處分金額或滯納金')),
+  late: /未按時繳納.*滯納金/.test(pick(r, '違反法規內容')),
+});
+for (const r of await readRaw('moenv')) penalize(pick(r, 'name'), {
+  group: 'moenv', src: 'moenv', date: isoDate(pick(r, 'date')), agency: '環境部', no: pick(r, 'no'), law: cut(pick(r, 'low'), 120), fact: cut(pick(r, 'fact') || pick(r, 'case'), 160), fine: toInt(pick(r, 'fine')),
+});
+for (const id of ['sfb_L', 'sfb_O', 'disc_L', 'disc_O']) for (const r of await readRaw(id)) {
+  const c = byCode.get(codeOf(r));
+  if (!c) continue;
+  const wan = pick(r, '裁罰金額(萬)', '裁罰金額');
+  c.penalties.push({
+    group: 'sfb', src: 'sfb', match: 'code', name: c.name, date: isoDate(pick(r, '發函日期')), agency: id.startsWith('sfb') ? '金管會證期局' : c.market === '上市' ? '證交所' : '櫃買中心', no: '',
+    law: cut(pick(r, '違反法規') || [pick(r, '違反資訊申報作業辦法條款'), pick(r, '違反重大訊息之查證暨公開處理程序條款')].filter(Boolean).join('；'), 160),
+    fact: cut(`${pick(r, '違規事由')}${pick(r, '裁處情形') ? ` 裁處：${pick(r, '裁處情形')}` : ''}`.replace(/\s+/g, ' '), 400), fine: id.startsWith('disc') && +wan ? Math.round(+wan * 1e4) : null,
+  });
+}
+
+// ── 授信相關
+const extra = new Map(), ex = (id) => extra.get(id) ?? extra.set(id, {}).get(id);
+for (const m of ['L', 'O']) {
+  const inc = new Map((await readRaw(`is_${m}`)).map((r) => [codeOf(r), r]));
+  for (const b of await readRaw(`bs_${m}`)) {
+    const c = byCode.get(codeOf(b)); if (!c) continue;
+    const y = pick(b, '年度', 'Year'), q = pick(b, '季別', 'Season'), i0 = inc.get(c.code);
+    const i = i0 && pick(i0, '年度', 'Year') === y && pick(i0, '季別', 'Season') === q ? i0 : {}; // 期別不同就不混用
+    ex(c.id).finance = {
+      year: +y, quarter: +q, assets: num(b['資產總計']), currentAssets: num(b['流動資產']), currentLiabilities: num(b['流動負債']), liabilities: num(b['負債總計']), equity: num(b['權益總計']), capital: num(b['股本']),
+      revenue: num(i['營業收入']), operating: num(i['營業利益（損失）']), net: num(i['本期淨利（淨損）']),
+    };
+  }
+  for (const r of await readRaw(`pledge_${m}`)) for (const x of pick(r, '公司名稱', 'CompanyName').matchAll(/(\d{4,6})\s+\S+\s+([\d.]+)/g)) {
+    const c = byCode.get(x[1]); if (c) ex(c.id).pledge = { pct: +x[2], date: isoDate(pick(r, '出表日期', 'Date')) };
+  }
+  for (const r of await readRaw(`control_${m}`)) { const c = byCode.get(codeOf(r)); if (c) ex(c.id).control = { date: isoDate(pick(r, '經營權異動日期')), detail: cut(pick(r, '經營權異動說明').replace(/\s+/g, ' '), 240) }; }
+}
+const trade = (code, t) => { const c = byCode.get(code); if (c) (ex(c.id).trading ??= []).push(t); };
+const altDate = (status.alter_L?.fetchedAt ?? '').slice(0, 10);
+for (const r of await readRaw('alter_L')) if (codeOf(r)) trade(codeOf(r), { title: '列為變更交易方法股票', detail: '財務或資訊揭露未達交易所標準時會被列入', date: altDate });
+for (const r of await readRaw('alter_O')) {
+  const yes = (k) => /[YＹ]/i.test(pick(r, k)), date = isoDate(pick(r, 'Date'));
+  if (yes('SuspensionOfTrading')) trade(codeOf(r), { title: '停止買賣', date });
+  if (yes('AlteredTrading')) trade(codeOf(r), { title: '列為變更交易方法股票', detail: '財務或資訊揭露未達櫃買中心標準時會被列入', date });
+  if (yes('ManagedStock')) trade(codeOf(r), { title: '列為管理股票', date });
+}
+const gcis = await json('data/gcis.json', {}), dissolved = await json('data/dissolved.json', {});
+for (const c of cos.values()) {
+  if (gcis[c.ban]?.name) ex(c.id).registry = gcis[c.ban];
+  if (c.chair || c.paid) ex(c.id).filing = { chair: c.chair, paid: c.paid };
+  if (c.ban && dissolved[c.ban]) ex(c.id).dissolved = isoDate(dissolved[c.ban][1]);
+}
+
+// ── 重大訊息
+const dir = join(root, 'data/announcements'), rows = [];
+for (const f of existsSync(dir) ? (await readdir(dir)).sort() : []) rows.push(...JSON.parse(await readFile(join(dir, f))));
+const ann = markDuplicates(rows.map((r) => parseAnnouncement(r)).filter(Boolean));
+const annBy = Map.groupBy(ann, (a) => a.code);
+
+// ── 輸出
+const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+await rm(out, { recursive: true, force: true });
+await mkdir(join(out, 'shard'), { recursive: true });
+const shardOf = (id) => (/^\d{8}$/.test(id) ? +id.slice(-3) : [...id].reduce((h, ch) => (h * 31 + ch.codePointAt(0)) >>> 0, 7) % 1000);
+const shards = Array.from({ length: 1000 }, () => ({}));
+const cols = ['id', 'ban', 'name', 'short', 'code', 'market', 'industry', 'factories', 'penalties', 'fines', 'alerts', 'watches', 'late', 'sameName', 'shard'];
+const L = [], O = [];
+for (const c of cos.values()) {
+  c.penalties.sort((a, b) => b.date.localeCompare(a.date));
+  c.late?.sort((a, b) => b[0].localeCompare(a[0]));
+  const x = extra.get(c.id) ?? {}, n = shardOf(c.id);
+  const sig = riskSignals({ ...x, today, late: c.late, penalties: c.penalties, announcements: annBy.get(c.code) ?? [] });
+  const cnt = (l) => sig.filter((s) => s.level === l).length;
+  (c.code ? L : O).push([c.id, c.ban, c.name, c.short, c.code, c.market, c.industry, c.factories.length, c.penalties.length, c.penalties.reduce((s, p) => s + (p.fine ?? 0), 0), cnt('alert'), cnt('watch'), c.late?.length ?? 0, c.code ? 1 : byName.get(nameKey(c.name)).length, n]);
+  const rec = { ...x, ...(c.factories.length && { factories: c.factories }), ...(c.penalties.length && { penalties: c.penalties }), ...(c.late && { late: c.late }) };
+  if (Object.keys(rec).length) shards[n][c.id] = rec;
+}
+const write = (p, d) => writeFile(join(out, p), JSON.stringify(d));
+await Promise.all(shards.map((s, i) => write(`shard/${i}.json`, s)));
+await write('listed.json', { cols, rows: L });
+await write('others.json', { cols, rows: O });
+await write('announcements.json', ann);
+
+const cov = await json('data/coverage.json', {});
+const days = [...new Set(Object.values(cov).flat())].sort();
+const sources = GROUPS.map((g) => {
+  if (g.id === 'gcis') { const v = Object.values(gcis); return { ...g, status: v.length ? 'ok' : 'missing', rows: v.length, fetchedAt: v.map((x) => x.at).sort().at(-1) }; }
+  const fs = FILES.filter((f) => f.group === g.id), got = fs.filter((f) => status[f.id]?.rows), bad = fs.filter((f) => !status[f.id]?.ok);
+  return {
+    ...g, status: !got.length ? 'missing' : bad.length ? 'partial' : 'ok', rows: g.id === 'mops' ? ann.length : got.reduce((s, f) => s + status[f.id].rows, 0),
+    fetchedAt: got.map((f) => status[f.id].fetchedAt).sort()[0], failed: bad.map((f) => ({ id: f.id, error: status[f.id]?.error ?? '尚未抓取', stale: status[f.id]?.fetchedAt ?? null })),
+  };
+});
+sources.push({ id: 'tender', name: '政府標案', agency: '公共工程委員會（經 OpenFun 標案 API）', page: 'https://pcc-api.openfun.app/', status: 'live', rows: null, note: '民間整理的電子採購網資料，查公司時由瀏覽器即時連線。訪客查太頻繁會被暫時拒絕。' });
+await write('meta.json', { builtAt: new Date().toISOString(), annFrom: days[0] ?? null, annTo: days.at(-1) ?? null, annDays: days.length, sources });
+const alertN = L.filter((r) => r[10]).length;
+console.log(`裁罰完全相同而略過 ${dropped} 筆`);
+console.log(`公司 ${L.length} 上市櫃興櫃 + ${O.length} 其他；公告 ${ann.length}；有警示的上市櫃公司 ${alertN}`);
+for (const s of sources) console.log(`${s.status.padEnd(8)} ${s.id} ${s.rows ?? ''} ${(s.failed ?? []).map((f) => `${f.id}: ${f.error}`).join('；')}`);
