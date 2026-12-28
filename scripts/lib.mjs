@@ -87,7 +87,7 @@ export async function parseTax(stream, file) {
     if (!head) { head = Object.fromEntries(v.map((h, i) => [h, i])); if (head['統一編號'] == null || head['組織別名稱'] == null) throw new Error('稅籍檔欄位與預期不同'); continue; }
     const g = (k) => v[head[k]] ?? '', ban = g('統一編號').padStart(8, '0');
     if (!/公司/.test(g('組織別名稱')) || !validBan(ban)) continue;
-    const rec = [ban, nfkc(unescapeNum(g('營業人名稱'))), nfkc(unescapeNum(g('營業地址'))), +g('資本額') || 0, isoDate(g('設立日期')), g('組織別名稱'), g('名稱'), g('總機構統一編號'), isoDate(g('停業日期'))];
+    const rec = [ban, nfkc(unescapeNum(g('營業人名稱'))), nfkc(unescapeNum(g('營業地址'))).replace(/(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])/g, ''), +g('資本額') || 0, isoDate(g('設立日期')), g('組織別名稱'), g('名稱'), g('總機構統一編號'), isoDate(g('停業日期'))];
     n++;
     if (!out.write(JSON.stringify(rec) + '\n')) await once(out, 'drain');
   }

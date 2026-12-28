@@ -7,7 +7,7 @@ import { readRaw, listed, pick, codeOf, penaltyKey, readTax, isStale, partName, 
 import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate } from '../site/lib/normalize.js';
 import { nameBucket, shardOf, groupBy } from '../site/lib/search.js';
 import { parseAnnouncement, markDuplicates } from '../site/lib/announce.js';
-import { riskSignals, taxInfo, ORGS } from '../site/lib/risk.js';
+import { riskSignals, healthScore, taxInfo, ORGS } from '../site/lib/risk.js';
 
 const root = join(import.meta.dirname, '..'), out = join(root, 'site/data');
 const json = async (p, d) => (existsSync(join(root, p)) ? JSON.parse(await readFile(join(root, p))) : d);
@@ -136,16 +136,18 @@ const today = twDate();
 await rm(out, { recursive: true, force: true });
 await mkdir(join(out, 'shard'), { recursive: true });
 const shards = Array.from({ length: 1000 }, () => ({}));
-const cols = ['id', 'ban', 'name', 'short', 'code', 'market', 'industry', 'factories', 'penalties', 'fines', 'alerts', 'watches', 'late', 'sameName', 'tax'];
+const cols = ['id', 'ban', 'name', 'short', 'code', 'market', 'industry', 'factories', 'penalties', 'fines', 'alerts', 'watches', 'late', 'sameName', 'tax', 'score', 'cover'];
 const L = [], O = [];
 for (const c of cos.values()) {
   c.penalties.sort((a, b) => b.date.localeCompare(a.date));
   c.late?.sort((a, b) => b[0].localeCompare(a[0]));
   const x = extra.get(c.id) ?? {}, n = shardOf(c.id);
-  const sig = riskSignals({ ...x, tax: taxInfo(tax.get(c.ban)), today, late: c.late, penalties: c.penalties, announcements: annBy.get(c.code) ?? [] });
+  const tx = taxInfo(tax.get(c.ban)), h = (sig) => healthScore(sig, { ...x, tax: tx, code: c.code, penalties: c.penalties, today });
+  const sig = riskSignals({ ...x, tax: tx, today, late: c.late, penalties: c.penalties, announcements: annBy.get(c.code) ?? [] });
   const same = c.code ? 1 : new Set(byName.get(nameKey(c.name))).size;
+  const hs = h(sig);
   const cnt = (l) => sig.filter((s) => s.level === l).length;
-  (c.code ? L : O).push([c.id, c.ban, c.name, c.short, c.code, c.market, c.industry, c.factories.length, c.penalties.length, c.penalties.reduce((s, p) => s + (p.fine ?? 0), 0), cnt('alert'), cnt('watch'), c.late?.length ?? 0, same, tax.get(c.ban)?.[6] ?? null]);
+  (c.code ? L : O).push([c.id, c.ban, c.name, c.short, c.code, c.market, c.industry, c.factories.length, c.penalties.length, c.penalties.reduce((s, p) => s + (p.fine ?? 0), 0), cnt('alert'), cnt('watch'), c.late?.length ?? 0, same, tax.get(c.ban)?.[6] ?? null, hs.score, hs.cover.length]);
   // 未上市櫃公司把名稱也放進明細檔，打開公司頁就不必先下載整份清單。
   const rec = { ...(!c.code && { name: c.name, sameName: same }), ...x, ...(c.factories.length && { factories: c.factories }), ...(c.penalties.length && { penalties: c.penalties }), ...(c.late && { late: c.late }) };
   if (Object.keys(rec).length) shards[n][c.id] = rec;

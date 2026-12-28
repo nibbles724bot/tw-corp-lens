@@ -106,10 +106,3 @@ export function monthsAgo(iso, n) {
   const last = new Date(Date.UTC(y, m - n, 0)).getUTCDate();
   return new Date(Date.UTC(y, m - 1 - n, Math.min(d, last))).toISOString().slice(0, 10);
 }
-
-/** CSV 欄位；開頭是公式字元時加單引號，避免試算表執行。 */
-export const csvCell = (v) => {
-  let s = String(v ?? '');
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-};

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { nameKey, legalEntity, siteSuffix, isoDate, validBan } from '../site/lib/normalize.js';
-import { createResolver, findBuyers, parseList, monthsAgo, csvCell } from '../site/lib/search.js';
+import { createResolver, findBuyers, parseList, monthsAgo } from '../site/lib/search.js';
 import { reconcile } from '../site/lib/reconcile.js';
 
 const cos = [
@@ -54,7 +54,6 @@ test('找買方：原文符合與賣方推測分開標示', () => {
 });
 test('名單解析', () => {
   assert.deepEqual(parseList('1. 甲公司\n2、乙公司\n甲公司\n\nFake Co., Ltd.\n0001'), ['甲公司', '乙公司', 'Fake Co., Ltd.', '0001']);
-  assert.equal(csvCell('=1+1'), "'=1+1");
 });
 test('來源核對', () => {
   const base = { name: '虛構電子股份有限公司', factories: [], penalties: [], announcements: [], sameName: 1 };

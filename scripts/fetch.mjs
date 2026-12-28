@@ -87,9 +87,9 @@ async function run(s) {
         return console.log(`ok   ${s.id} ${n} 家 ${((Date.now() - t) / 1000).toFixed(1)}s`);
       }
       const rows = await load(s);
-      // 筆數突然少掉一半以上，多半是來源出錯；保留舊檔。每日公告筆數本來就會變動，不檢查。
+      // 筆數突然少掉一半以上，多半是來源出錯；保留舊檔。每日公告與逐月清冊的筆數本來就會變動，不檢查。
       const prev = status[s.id]?.rows;
-      if (s.group !== 'mops' && prev > 200 && rows.length < prev / 2) throw new Error(`筆數從 ${prev} 掉到 ${rows.length}`);
+      if (!['mops', 'registry'].includes(s.group) && prev > 200 && rows.length < prev / 2) throw new Error(`筆數從 ${prev} 掉到 ${rows.length}`);
       await writeFile(join(raw, `${s.id}.tmp`), JSON.stringify(rows));
       await rename(join(raw, `${s.id}.tmp`), join(raw, `${s.id}.json`));
       status[s.id] = { ok: true, rows: rows.length, fetchedAt: new Date().toISOString() };

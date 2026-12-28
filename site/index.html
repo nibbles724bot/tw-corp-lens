@@ -18,6 +18,7 @@
 <link rel="modulepreload" href="lib/risk.js">
 <link rel="modulepreload" href="lib/reconcile.js">
 <link rel="modulepreload" href="lib/tenders.js">
+<link rel="modulepreload" href="lib/xlsx.js">
 </head>
 <body>
 <a class="skip" href="#view">跳到主要內容</a>
@@ -30,10 +31,11 @@
     <a href="#/sources" data-tab="sources">資料來源</a>
   </nav>
 </header>
-<main id="view" tabindex="-1"><p class="wrap">載入資料中…</p></main>
+<main id="view" tabindex="-1"><p class="wrap loading">載入資料中…</p></main>
 <footer>
   <p id="stamp"></p>
   <p>資料整理自政府公開資訊，可能有遺漏或時間差。金額與日期請以連結的原文為準；查無紀錄不代表沒有發生。</p>
+  <p><a href="#/sources">資料來源與限制</a></p>
 </footer>
 <noscript><p class="wrap">這個網站需要 JavaScript 才能查詢。</p></noscript>
 <script type="module" src="app.js"></script>

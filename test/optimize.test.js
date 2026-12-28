@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { twDate, twTime } from '../site/lib/normalize.js';
+import { latestMonth } from '../scripts/sources.mjs';
 import { banIn, shardOf, groupBy, createResolver, matchNames } from '../site/lib/search.js';
 import { riskSignals, taxInfo, taxText } from '../site/lib/risk.js';
 import { reconcile } from '../site/lib/reconcile.js';
@@ -58,4 +59,9 @@ test('核對：台灣分公司的全名不算名稱不同', () => {
 test('搜簡稱：同簡稱之外，也列出開頭相同的公司', () => {
   const m = matchNames([['1', '奇岩有限公司', 2], ['2', '奇岩實業有限公司', 0]], '奇岩');
   assert.equal(m.how, 'short'); assert.deepEqual(m.more.map((r) => r[0]), ['2']);
+});
+test('解散清冊：依年月挑最新的檔，不受目錄排列影響', () => {
+  const f = (d) => ({ resourceFormat: 'CSV', resourceDescription: d, resourceDownloadUrl: d });
+  assert.equal(latestMonth([f('2013年02月'), f('2026年11月'), f('2026年10月')], 0), '2026年11月');
+  assert.equal(latestMonth([f('2013年02月'), f('2026年11月'), f('2026年10月')], 1), '2026年10月');
 });
