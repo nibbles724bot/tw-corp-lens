@@ -27,19 +27,23 @@ export function lifeData({ ev = [], since, from, capital, today, penalties = [] 
 
 /** w：畫面寬度（px）；money：金額格式。 */
 export function lifeSvg(d, w, money) {
-  const L = 4, R = 4, top = 34, H = d.steps.length > 1 ? 150 : 74, lane = 34, x0 = t(d.start), x1 = t(d.end), W = w - L - R;
+  const L = 4, R = 4, top = 34, H = d.steps.length > 1 ? 176 : 100, lane = 34, x0 = t(d.start), x1 = t(d.end), W = w - L - R;
   const x = (s) => L + ((t(s) - x0) / (x1 - x0)) * W, max = Math.max(...d.steps.map((s) => s[1])), y = (v) => top + (H - top) * (1 - v / max * 0.92), base = H;
   const n = (v) => +v.toFixed(1);
-  let path = `M${n(x(d.steps[0][0]))} ${base}`;
-  d.steps.forEach(([s, v], i) => { path += `V${n(y(v))}H${n(i + 1 < d.steps.length ? x(d.steps[i + 1][0]) : x(d.end))}`; });
-  path += `V${base}Z`;
+  // 每一段依「增資、減資」上色；第一段是起始資本額，用中性色。
+  const cls = (i) => (!i ? '' : d.steps[i][1] > d.steps[i - 1][1] ? ' up' : ' down'), last = cls(d.steps.length - 1);
+  const xs = d.steps.map(([s], i) => [x(s), i + 1 < d.steps.length ? x(d.steps[i + 1][0]) : x(d.end)]);
+  const area = d.steps.map(([, v], i) => `<path class="ar${cls(i)}" d="M${n(xs[i][0])} ${base}V${n(y(v))}H${n(xs[i][1])}V${base}Z"/>`).join('');
+  const line = d.steps.map(([, v], i) => `<path class="ln${cls(i)}" d="M${n(xs[i][0])} ${n(y(i ? d.steps[i - 1][1] : v))}V${n(y(v))}H${n(xs[i][1])}"/>`).join('');
+  const grid = [0.25, 0.5, 0.75, 1].map((k) => `<line class="grid" x1="${L}" x2="${w - R}" y1="${n(y(max * k))}" y2="${n(y(max * k))}"/>`).join('');
+  const dot = `<circle class="now${last}" cx="${n(x(d.end) - 3)}" cy="${n(y(d.steps.at(-1)[1]))}" r="4.5"/>`;
   // 資本額標籤：最新一筆一定標，其餘由新到舊，會疊到就不標。
   const used = [], labels = [];
   for (let i = d.steps.length - 1; i >= 0; i--) {
     const [s, v] = d.steps[i], text = money(v), tw = [...text].reduce((a, c) => a + (c.charCodeAt(0) > 255 ? 15 : 9), 0) + 6;
-    const last = i === d.steps.length - 1, a = Math.min(Math.max(last ? Math.max(x(s), x(d.end) - Math.max(tw, x(d.end) - x(s))) : x(s), L), w - R - tw), ly = y(v) - 9;
+    const isLast = i === d.steps.length - 1, a = Math.min(Math.max(isLast ? Math.max(x(s), x(d.end) - Math.max(tw, x(d.end) - x(s))) : x(s), L), w - R - tw), ly = y(v) - 9;
     // 右邊有更高的階梯時，標籤會壓在色塊上，就不標（明細仍在變更紀錄裡）。
-    if (!last && d.steps.some(([s2, v2], j) => j > i && x(s2) < a + tw && y(v2) < ly + 4)) continue;
+    if (!isLast && d.steps.some(([s2, v2], j) => j > i && x(s2) < a + tw && y(v2) < ly + 4)) continue;
     if (used.some(([p, q]) => a < q + 8 && p < a + tw + 8)) continue;
     used.push([a, a + tw]); labels.push(`<text class="cap" x="${n(a)}" y="${n(ly)}">${text}</text>`);
   }
@@ -51,5 +55,5 @@ export function lifeSvg(d, w, money) {
       return `<circle cx="${n(Math.min(p, w - R - 7))}" cy="${cy}" r="6" class="l${i}"><title>${s} ${name}</title></circle>`; }).join('')}`;
   }).join('');
   const h = base + 30 + (d.lanes.length ? 14 + d.lanes.length * lane : 0);
-  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="資本額與重要變更的時間圖，明細見登記變更紀錄"><path class="mass" d="${path}"/><line class="base" x1="${L}" x2="${w - R}" y1="${base}" y2="${base}"/>${ticks.join('')}${labels.join('')}${lanes}</svg>`;
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="資本額與重要變更的時間圖，明細見登記變更紀錄">${grid}${area}${line}<line class="base" x1="${L}" x2="${w - R}" y1="${base}" y2="${base}"/>${ticks.join('')}${dot}${labels.join('')}${lanes}</svg>`;
 }
