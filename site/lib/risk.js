@@ -128,21 +128,23 @@ export function healthScore(signals, { biz, history, ban, tax, registry, finance
 
 /** 未上市櫃公司沒有公開財報，可請對方提供的文件。 */
 export const ASK_FOR = [
-  ['近三年財報或 401／403 營業稅申報書', '看營收是否真實、有沒有持續下滑'],
-  ['近一年公司存摺內頁或往來明細', '看現金流與主要往來對象'],
-  ['無違章欠稅證明', '到國稅局或線上申請，確認沒有欠稅'],
-  ['票據信用查覆單', '確認公司與負責人沒有退票或拒絕往來'],
-  ['聯徵中心信用報告（公司與負責人）', '看負債、保證與遲繳紀錄'],
-  ['股東名冊與最新變更登記表', '確認實際經營者'],
+  { key: 'tax', name: '近三年財報或 401／403 營業稅申報書', why: '看營收是否真實、有沒有持續下滑' },
+  { key: 'bank', name: '近一年公司存摺內頁或往來明細', why: '看現金流與主要往來對象' },
+  { key: 'clear', name: '無違章欠稅證明', why: '確認沒有欠稅；一般欠稅依法不公開', url: 'https://www.etax.nat.gov.tw/' },
+  { key: 'note', name: '票據信用查覆單', why: '確認公司與負責人沒有退票或拒絕往來', url: 'https://www.twnch.org.tw/' },
+  { key: 'debt', name: '聯徵中心信用報告（公司與負責人）', why: '看負債、保證與遲繳紀錄', url: 'https://www.jcic.org.tw/' },
+  { key: 'reg', name: '股東名冊與最新變更登記表', why: '確認實際經營者' },
 ];
+/** 可以直接傳給對方的索取訊息。 */
+export const askText = (name, ban) => `您好，為了評估往來，麻煩提供${name}${ban ? `（統編 ${ban}）` : ''}的以下資料：\n${ASK_FOR.map((a, i) => `${i + 1}. ${a.name}`).join('\n')}\n謝謝。`;
 /** 目前無法自動取得，必須自行查詢的項目。 */
 export const MANUAL_CHECKS = [
-  { byBan: true, name: '董監事、股東出資與停復業註記', why: '未上市櫃公司的董監事、出資額，以及是否曾停業或復業，用統編查。', url: 'https://findbiz.nat.gov.tw/' },
-  { byBan: true, name: '動產擔保（設備抵押、附條件買賣）', why: '本站只收得到台北、新北、台南的公開清冊。其他縣市、科學園區，以及最新狀態，要用統編查。', url: 'https://ppstrq.nat.gov.tw/' },
-  { name: '退票與拒絕往來戶', why: '票據信用資料須向票據交換所申請查詢。', url: 'https://www.twnch.org.tw/' },
-  { name: '聯徵中心信用紀錄', why: '聯徵中心資料須取得當事人同意。', url: 'https://www.jcic.org.tw/' },
-  { name: '欠稅', why: '一般欠稅依法保密，可請對方提供無違章欠稅證明。只有累計超過 5,000 萬元且已確定的公司，國稅局每年 7 月 1 日會公告。', url: 'https://www.mof.gov.tw/singlehtml/384fb3077bb349ea973e7fc6f13b6974?cntId=eb7a8fd6b01b48f4ba29264359c6cc00' },
-  { name: '不動產抵押', why: '需以地號或建號申請土地、建物登記謄本。', url: 'https://ep.land.nat.gov.tw/' },
+  { byBan: true, name: '董監事、股東出資與停復業註記', why: '商工登記公示資料', url: 'https://findbiz.nat.gov.tw/' },
+  { byBan: true, name: '動產擔保（設備抵押、附條件買賣）', why: '本站只收台北、新北、台南，其他縣市到這裡查', url: 'https://ppstrq.nat.gov.tw/' },
+  { asked: true, name: '退票與拒絕往來戶', why: '向票據交換所申請', url: 'https://www.twnch.org.tw/' },
+  { asked: true, name: '聯徵中心信用紀錄', why: '須取得當事人同意', url: 'https://www.jcic.org.tw/' },
+  { asked: true, name: '欠稅', why: '一般欠稅不公開；欠稅超過 5,000 萬元的，每年 7 月 1 日公告', url: 'https://www.mof.gov.tw/singlehtml/384fb3077bb349ea973e7fc6f13b6974?cntId=eb7a8fd6b01b48f4ba29264359c6cc00' },
+  { name: '不動產抵押', why: '用地號或建號申請登記謄本', url: 'https://ep.land.nat.gov.tw/' },
 ];
 
 /** 司法院裁判書查詢：網址直接帶公司全名，可再加一個案由關鍵字。 */

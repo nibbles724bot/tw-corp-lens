@@ -42,3 +42,9 @@ test('判決查詢網址：公司全名與關鍵字都正確編碼', async () =>
   assert.equal(q.get('kw'), '甲&乙股份有限公司&本票');
   assert.equal(q.get('judtype'), 'JUDBOOK');
 });
+test('索取訊息：有公司名、統編與每一項文件；沒有統編時不留空括號', async () => {
+  const { askText, ASK_FOR } = await import('../site/lib/risk.js');
+  const t = askText('甲有限公司', '82872427');
+  assert.ok(t.includes('甲有限公司（統編 82872427）') && ASK_FOR.every((a) => t.includes(a.name)));
+  assert.ok(!askText('甲有限公司', '').includes('統編'));
+});

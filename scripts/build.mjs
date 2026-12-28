@@ -240,10 +240,18 @@ const rooms = new Map();
 for (const [ban, t] of tax) if (!t[6] && !/分公司|辦事處/.test(ORGS[t[4]] ?? t[4])) { const k = roomKey(t[1]); if (k) push(rooms, k, [ban, t[0], t[3] ?? '']); }
 const roomShard = Array.from({ length: 1000 }, () => ({}));
 let shared = 0;
-for (const [k, v] of rooms) if (v.length > 1) { shared += v.length; roomShard[roomBucket(k)][k] = [v.length, v.sort((a, b) => String(b[2]).localeCompare(String(a[2]))).slice(0, 31)]; }
+let kin = 0;
+for (const [k, v] of rooms) if (v.length > 1) {
+  shared += v.length;
+  v.sort((a, b) => String(b[2]).localeCompare(String(a[2])));
+  // 同一處有兩家以上代表人同名時才存姓名；這些公司就算不是最近設立的也列入。
+  const by = groupBy(v.filter((x) => hist.rep.has(x[0])), (x) => hist.rep.get(x[0])[0]);
+  for (const [name, l] of by) if (l.length > 1) { kin += l.length; for (const x of l) x[3] = name; }
+  roomShard[roomBucket(k)][k] = [v.length, [...v.slice(0, 31), ...v.slice(31).filter((x) => x[3]).slice(0, 60)]];
+}
 await mkdir(join(out, 'room'), { recursive: true });
 await each((i) => write(`room/${i}.json`, roomShard[i]));
-console.log(`和別家公司同一門牌樓層的公司 ${shared}`);
+console.log(`和別家公司同一門牌樓層的公司 ${shared}，其中代表人也同名 ${kin}`);
 const bizShard = Array.from({ length: 1000 }, () => []);
 for (const [ban, b] of biz) if (tax.has(ban) || cos.has(ban)) bizShard[+ban.slice(-3)].push(`${JSON.stringify(ban)}:${JSON.stringify(b)}`);
 await mkdir(join(out, 'biz'), { recursive: true });

@@ -156,7 +156,7 @@ button.link{min-height:44px;padding:0 4px;border:0;background:none;color:var(--l
 .bar{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;justify-content:space-between;margin:0 0 6px}.bar p{margin:0}
 
 /* 清單 */
-ul.rows,ul.grid{list-style:none;margin:0;padding:0}
+ul.rows{list-style:none;margin:0;padding:0}
 ul.rows>li{border-top:1px solid var(--line);padding:12px 0;display:grid;grid-template-columns:88px minmax(0,1fr) auto;gap:2px 16px}
 details>ul.rows>li:first-child{border-top:1px solid var(--line)}
 ul.rows>li>.mute{white-space:nowrap;margin:0}
@@ -165,7 +165,6 @@ ul.rows .num{text-align:right;font-weight:600;white-space:nowrap}
 ul.rows .title{font-weight:500}
 ul.rows.found>li{grid-template-columns:minmax(0,1fr) auto;align-items:center}ul.rows.found>li>div{grid-column:1;grid-row:1}ul.rows.found a{font-weight:500}
 .found .mute b{font-size:19px;font-weight:600;margin-left:4px;color:var(--ink)}.found .mute b.bad{color:var(--bad)}.found .mute b.mid{color:var(--mid)}
-ul.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px 24px}ul.grid b{font-weight:500}
 .off .num,.off .title{text-decoration:line-through;color:var(--mute);font-weight:400}
 .tag{display:inline-block;font-size:13px;font-weight:500;line-height:1.5;padding:1px 8px;border-radius:6px;background:var(--soft);color:var(--ink);margin-right:6px;white-space:nowrap}
 .tag.warn{background:var(--watch);color:var(--on-watch)}.tag.alert{background:var(--alert);color:#fff}.tag.good{background:var(--good-bg);color:var(--good)}
@@ -240,7 +239,20 @@ footer{margin-top:40px;padding-block:20px calc(40px + env(safe-area-inset-bottom
  .figures.pick button:last-child:nth-child(odd){grid-column:1/-1}
 }
 
-ul.grid+h3{margin-top:26px}
+.acts.ask{margin:12px 0 8px}.acts .go{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:650}
+/* 文件清單：編號在左，對照資料是小欄位 */
+ol.docs{list-style:none;margin:0;padding:0;counter-reset:d}
+ol.docs>li{position:relative;padding:13px 0 13px 38px;border-top:1px solid var(--line);counter-increment:d}ol.docs>li:first-child{border-top:0}
+ol.docs>li::before{content:counter(d);position:absolute;left:0;top:14px;width:24px;height:24px;border-radius:7px;background:var(--tint);color:var(--on-tint);font-size:13.5px;font-weight:650;line-height:24px;text-align:center}
+ol.docs b{font-weight:600}ol.docs a{white-space:nowrap}
+.match{margin:8px 0 0;padding:8px 12px;border-radius:9px;background:var(--soft);font-size:13.5px}
+.match div{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:0 10px;padding:2px 0}.match dt{color:var(--mute)}.match dd{margin:0;font-weight:600}
+/* 官方網站：整列都能點 */
+ul.outs{list-style:none;margin:0;padding:0}
+.outs li{border-top:1px solid var(--line)}.outs li:first-child{border-top:0}
+.outs a{position:relative;display:block;padding:12px 30px 12px 0;color:var(--ink)}.outs a:hover{text-decoration:none}.outs a:hover b{text-decoration:underline}
+.outs a::after{content:"";position:absolute;right:6px;top:50%;width:8px;height:8px;margin-top:-5px;border:solid var(--mute);border-width:1.8px 1.8px 0 0;transform:rotate(45deg)}
+.outs b{display:block;color:var(--link);font-weight:600}.outs span{display:block;color:var(--mute);font-size:13.5px;line-height:1.5}
 @media print{
  :root,:root[data-theme=dark]{--bg:#fff;--panel:#fff;--ink:#000;--mute:#444;--line:#bbb;--soft:#f4f4f4;--bad:#000;--mid:#000;--good:#000;--link:#000;--good-bg:#fff;--shade:none}
  .paper{display:block!important;margin:4px 0}
