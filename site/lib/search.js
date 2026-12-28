@@ -85,33 +85,6 @@ export function matchNames(rows, q) {
   return { how: c.length ? 'partial' : 'none', rows: order(c) };
 }
 
-/** 同一種設備在公告裡的不同寫法，以及專做這種設備的賣方。依賣方只是推測，畫面要標示。 */
-export const EQUIPMENT_TERMS = [
-  { words: ['測試機', '測試機台', '測試設備', '測試機器', 'tester'], vendors: ['愛德萬', 'Advantest', '泰瑞達', 'Teradyne'] },
-  { words: ['曝光機', '微影設備', '曝光設備', 'scanner', 'stepper'], vendors: ['艾司摩爾', 'ASML'] },
-  { words: ['檢測設備', '檢測機', '量測設備', '檢測儀器', 'inspection'], vendors: ['科磊', 'KLA'] },
-  { words: ['切割機', '研磨機', '切割設備', '研磨設備'], vendors: ['迪思科', 'DISCO'] },
-];
-
-/** 找設備買方。回傳 basis：text（公告原文有寫）或 vendor（只依賣方推測）。 */
-export function findBuyers(list, query, { since = '', vendors = true } = {}) {
-  const q = nfkc(query).toLowerCase();
-  if (!q) return [];
-  const g = EQUIPMENT_TERMS.find((t) => t.words.some((w) => w.toLowerCase() === q));
-  const words = g ? g.words.map((w) => w.toLowerCase()) : [q];
-  const vend = g && vendors ? g.vendors.map((v) => v.toLowerCase()) : [];
-  const res = [];
-  for (const a of list) {
-    if (a.kind !== 'equip' || a.date < since) continue;
-    const text = `${a.subject} ${a.asset} ${a.counterparty}`.toLowerCase();
-    const word = words.find((w) => text.includes(w));
-    const cp = a.counterparty.toLowerCase();
-    const v = !word && vend.find((x) => (/^[a-z]+$/.test(x) ? new RegExp(`\\b${x}\\b`).test(cp) : cp.includes(x)));
-    if (word || v) res.push({ ...a, basis: word ? 'text' : 'vendor', matched: word || v });
-  }
-  return res.sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
-}
-
 /** 貼上的名單 → 逐行；去掉項次、空白與重複。 */
 export function parseList(text) {
   const seen = new Set();

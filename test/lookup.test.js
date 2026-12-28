@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { nameKey, legalEntity, siteSuffix, isoDate, validBan } from '../site/lib/normalize.js';
-import { createResolver, findBuyers, parseList, monthsAgo } from '../site/lib/search.js';
+import { createResolver, parseList, monthsAgo } from '../site/lib/search.js';
 import { reconcile } from '../site/lib/reconcile.js';
 
 const cos = [
@@ -45,12 +45,6 @@ test('日期與統編', () => {
   assert.equal(monthsAgo('2028-02-29', 12), '2027-02-28');
   assert.equal(validBan('22099131'), true);
   assert.equal(validBan('22099132'), false);
-});
-test('找買方：原文符合與賣方推測分開標示', () => {
-  const b = { kind: 'equip', date: '2026-05-01', time: '15:00', subject: '取得機器設備', asset: '', counterparty: '' };
-  const l = [{ ...b, asset: '測試設備' }, { ...b, counterparty: 'Advantest Taiwan Inc.' }, { ...b, counterparty: '虛構' }, { ...b, asset: '測試機', date: '2024-01-01' }];
-  assert.deepEqual(findBuyers(l, '測試機', { since: '2025-06-01' }).map((x) => x.basis).sort(), ['text', 'vendor']);
-  assert.equal(findBuyers(l, '測試機', { since: '2025-06-01', vendors: false }).length, 1);
 });
 test('名單解析', () => {
   assert.deepEqual(parseList('1. 甲公司\n2、乙公司\n甲公司\n\nFake Co., Ltd.\n0001'), ['甲公司', '乙公司', 'Fake Co., Ltd.', '0001']);

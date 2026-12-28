@@ -1,5 +1,5 @@
 import { isoDate, nameKey, validBan, twDate, twTime, looseKey, roomKey, roomBucket } from './lib/normalize.js';
-import { createResolver, nameBucket, matchNames, shardOf, banIn, groupBy, findBuyers, parseList, monthsAgo } from './lib/search.js';
+import { createResolver, nameBucket, matchNames, shardOf, banIn, groupBy, parseList, monthsAgo } from './lib/search.js';
 import { totals } from './lib/announce.js';
 import { riskSignals, healthScore, POINTS, COVER, coverOf, EV, regInfo, regOk, taxInfo, taxText, ratios, ASK_FOR, MANUAL_CHECKS, LIMITS } from './lib/risk.js';
 import { reconcile } from './lib/reconcile.js';
@@ -196,7 +196,7 @@ async function home(q, alive = () => true) {
       : `<h2>找不到「${esc(q)}」</h2>${/^\d{8}$/.test(banIn(q)) && !validBan(banIn(q)) ? '<p class="note">這組統編的檢查碼不對，可能打錯了一個數字。</p>' : /^\d{7}$|^\d{9,10}$/.test(num) ? `<p class="note">統編是 8 碼，你輸入了 ${num.length} 碼。</p>` : looseKey(q).length < 2 ? '<p class="note">這個字太籠統，請加上公司名稱的前兩個字。</p>' : ''}<p>這裡收錄上市櫃與興櫃公司、有工廠登記或裁罰的公司，以及財政部稅籍資料裡的公司。獨資與合夥商號不在內。可以改用統編或名稱開頭的字查，或到 ${ext('https://findbiz.nat.gov.tw/', '經濟部商工登記公示資料')}確認正式名稱。</p>`;
   } else {
     const last = seen.get();
-    body = `<div class="ways"><a href="#/check">${ICON('M9 6h11M9 12h11M9 18h11M3 6l1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2')}<b>名單健檢</b><span>貼上一串公司，一次比對分數與風險</span></a><a href="#/buyers">${ICON('M3 21V10l6 4v-4l6 4V4h5v17zM8 17h.01M12 17h.01M16 17h.01')}<b>找設備買方</b><span>看哪些上市櫃公司公告採購設備</span></a><a href="#/sources">${ICON('M4 6c0-4 16-4 16 0v12c0 4-16 4-16 0zM4 6c0 4 16 4 16 0M4 12c0 4 16 4 16 0')}<b>資料來源</b><span>更新時間、筆數與已知限制</span></a></div>
+    body = `<div class="ways"><a href="#/check">${ICON('M9 6h11M9 12h11M9 18h11M3 6l1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2')}<b>名單健檢</b><span>貼上一串公司，一次比對分數與風險</span></a><a href="#/sources">${ICON('M4 6c0-4 16-4 16 0v12c0 4-16 4-16 0zM4 6c0 4 16 4 16 0M4 12c0 4 16 4 16 0')}<b>資料來源</b><span>更新時間、筆數與已知限制</span></a></div>
       ${last.length ? `<div><h2>最近看過</h2><div class="chips">${last.map((c) => `<a href="${link(c)}">${esc(c.name)}</a>`).join('')}<button class="link" id="forget">清除</button></div></div>` : ''}
       ${recent.length ? `<div class="wide"><h2>最近的設備採購公告</h2>${gap('mops')}${annRows(recent, true)}${shortSpan()}</div>` : ''}`;
     // 收錄量放最前面，像儀表板一樣先看到資料規模與狀態
@@ -218,7 +218,7 @@ function annRows(list, showCo) {
     const when = a.start ? (a.range ? `${a.start} 至 ${a.end}` : a.start) : '';
     return `<li class="${a.status === 'superseded' ? 'off' : ''}"><time>${esc(a.date)}</time><div>${showCo ? `<a href="${c ? link(c) : '#/'}">${esc(a.company)}（${esc(a.code)}）</a> ` : ''}<span class="title">${esc(a.subject)}</span>
       <p class="sub">${[a.asset && `標的：${esc(a.asset)}`, a.counterparty && `賣方：${esc(a.counterparty)}`, when && `事實發生日：${esc(when)}${a.range ? '（累計期間）' : ''}`].filter(Boolean).join('　')}</p>
-      ${a.basis === 'vendor' ? `<p class="sub"><span class="tag warn">依賣方推測</span>原文沒寫設備種類，賣方是「${esc(a.matched)}」</p>` : ''}${state}
+${state}
       ${a.quote ? `<p class="sub">金額依據：「${esc(a.quote)}」</p>` : ''}
       <details class="orig"><summary>公告全文</summary><pre>${esc(a.body)}</pre><p class="sub">發言時間 ${esc(a.date)} ${esc(a.time)}，公司代號 ${esc(a.code)}。${ext('https://mops.twse.com.tw/mops/#/web/t05st01', '到公開資訊觀測站核對')}</p></details></div>
       <span class="num">${a.kind === 'equip' ? money(a.amount, a.currency) : ''}</span></li>`;
@@ -416,25 +416,6 @@ async function company(id, alive) {
   watchSections();
 }
 
-function buyers(q = '') {
-  view.innerHTML = `<section class="head wrap"><h1>誰買了這種設備</h1><p>搜尋近 12 個月上市櫃公司的設備採購公告。</p></section><section class="body"><div class="card">
-    <form id="bf"><input id="bq" type="search" value="${esc(q)}" placeholder="例如：測試機" aria-label="設備名稱"><button>找買方</button><label class="check"><input id="bv" type="checkbox" checked>原文沒寫種類時，依賣方推測</label></form>
-    <div class="chips">${['測試機', '曝光機', '檢測設備', '機器設備'].map((x) => `<a href="#/buyers/${encodeURIComponent(x)}"${x === q ? ' aria-current="true"' : ''}>${x}</a>`).join('')}</div></div></section><section class="body sheet" id="br"></section>`;
-  const run = () => {
-    const box = document.getElementById('br');
-    if (!q) { box.innerHTML = `<div><h2>輸入設備名稱開始</h2><p>很多公告只寫「機器設備」，不寫種類。搜尋測試機、曝光機這類設備時，會另外依專門賣方推測，並標示出來。</p>${gap('mops')}${shortSpan()}</div>`; return; }
-    const r = findBuyers(db.ann, q, { since: year(), vendors: document.getElementById('bv').checked });
-    const by = [...groupBy(r, (a) => a.code).values()];
-    const all = db.ann.filter((a) => a.kind === 'equip' && a.date >= year());
-    box.innerHTML = `<div><h2>${r.length ? `${by.length} 家公司，${r.length} 則公告` : `收集到的公告裡沒有提到「${esc(q)}」`}</h2>
-      <p class="mute">從 ${int(all.length)} 則設備公告中搜尋，${span()}。</p>${r.length ? '' : '<p>可以換個說法，例如「機器設備」。很多公告不寫設備種類。</p>'}${gap('mops')}${shortSpan()}</div>
-      ${by.sort((a, b) => (totals(b).TWD?.sum ?? 0) - (totals(a).TWD?.sum ?? 0)).map((l) => `<div><h2 class="split"><a href="${db.byCode.has(l[0].code) ? link(db.byCode.get(l[0].code)) : '#/'}">${esc(l[0].company)}（${esc(l[0].code)}）</a><span>${sumText(l)}</span></h2>${annRows(l)}</div>`).join('')}`;
-  };
-  document.getElementById('bf').onsubmit = (e) => { e.preventDefault(); location.hash = `#/buyers/${encodeURIComponent(document.getElementById('bq').value.trim())}`; };
-  document.getElementById('bv').onchange = run;
-  run();
-}
-
 const pool = async (items, n, fn) => { const out = []; let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) { const k = i++; out[k] = await fn(items[k]); } })); return out; };
 const MAX_LIST = 1000;
 /** 名單留在這個分頁裡，重新整理不會不見；關掉分頁就清除。 */
@@ -539,7 +520,7 @@ let turn = 0;
 async function render() {
   const mine = ++turn, alive = () => mine === turn; // 慢的查詢回來時若已換頁，就不要蓋掉新頁面
   const { page, arg } = route();
-  const tab = ['buyers', 'check', 'sources'].includes(page) ? page : 'home';
+  const tab = ['check', 'sources'].includes(page) ? page : 'home';
   document.querySelectorAll('nav a').forEach((a) => (a.dataset.tab === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   const front = page === '' || page === 'home';
   document.body.dataset.page = front ? 'home' : 'in';
@@ -548,10 +529,9 @@ async function render() {
   try {
     if (!db) await load();
     if (!alive()) return;
-    title({ buyers: arg ? `${arg} 設備買方` : '找設備買方', check: '名單健檢', sources: '資料來源' }[page]);
+    title({ check: '名單健檢', sources: '資料來源' }[page]);
     if (page === 'c') await company(arg, alive);
     else if (page === 's') await home(arg, alive);
-    else if (page === 'buyers') buyers(arg);
     else if (page === 'check') await check();
     else if (page === 'sources') { sources(); if (arg === 'score') document.getElementById('score').scrollIntoView(); }
     else await home();

@@ -63,8 +63,6 @@ button{font:inherit;font-weight:650;min-height:46px;padding:0 20px;border:1px so
 button:not(:disabled):hover{filter:brightness(1.07)}button:disabled{opacity:.6;cursor:default}
 button.plain{background:var(--tint);border-color:var(--tint);color:var(--on-tint)}
 button.link{min-height:44px;padding:0 4px;border:0;background:none;color:var(--link);font-weight:400}
-label.check{display:flex;gap:9px;align-items:center;min-height:44px;cursor:pointer}
-label.check input{width:22px;height:22px;accent-color:var(--blue)}
 #search{position:relative;max-width:640px}
 #search input{flex:1 1 100%;max-width:none;min-height:54px;padding-right:60px;box-shadow:0 2px 8px #1b2a5a12}
 #search button{position:absolute;right:5px;top:5px;width:44px;min-height:44px;height:44px;padding:0;display:grid;place-items:center;border:0;border-radius:8px;background:var(--blue);color:#fff}
@@ -169,7 +167,6 @@ ul.rows.found>li{grid-template-columns:minmax(0,1fr) auto;align-items:center}ul.
 .found .mute b{font-size:19px;font-weight:600;margin-left:4px;color:var(--ink)}.found .mute b.bad{color:var(--bad)}.found .mute b.mid{color:var(--mid)}
 ul.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px 24px}ul.grid b{font-weight:500}
 .off .num,.off .title{text-decoration:line-through;color:var(--mute);font-weight:400}
-h2.split{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 20px}
 .tag{display:inline-block;font-size:13px;font-weight:500;line-height:1.5;padding:1px 8px;border-radius:6px;background:var(--soft);color:var(--ink);margin-right:6px;white-space:nowrap}
 .tag.warn{background:var(--watch);color:var(--on-watch)}.tag.alert{background:var(--alert);color:#fff}.tag.good{background:var(--good-bg);color:var(--good)}
 .issue{border-top:1px solid var(--line);padding:14px 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:6px 28px}
@@ -199,7 +196,7 @@ footer{margin-top:40px;padding-block:20px calc(40px + env(safe-area-inset-bottom
  .hero.mini #search input:focus{background:var(--panel);color:var(--ink)}
  .hero.mini #search button{top:0;right:0;background:none;color:#fff}.hero.mini #search input:focus~button{color:var(--on-tint)}
  .hero.mini #serr{background:var(--panel);color:var(--bad);padding:8px 12px;border-radius:9px}
- .home2>.ways{display:grid;grid-template-columns:repeat(3,1fr);gap:0 28px;padding-block:8px}.home2>.ways a{border:0}
+ .home2>.ways{display:grid;grid-template-columns:repeat(2,1fr);gap:0 28px;padding-block:8px}.home2>.ways a{border:0}
 }
 @media(max-width:980px){
  .co{display:flex;flex-direction:column;align-items:stretch}.col{display:contents}
