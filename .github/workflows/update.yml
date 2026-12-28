@@ -2,9 +2,10 @@ name: 更新資料並發布
 
 on:
   schedule:
-    # 台灣時間 07:10、19:10、23:40。重大訊息的開放資料只給當日內容，一天多抓幾次才不會漏。
+    # 台灣時間 07:10、19:10、23:40，以及 00:20（環境部 API 的每日額度剛重置）。重大訊息的開放資料只給當日內容，一天多抓幾次才不會漏。
     - cron: '10 23,11 * * *'
     - cron: '40 15 * * *'
+    - cron: '20 16 * * *'
   push:
     branches: [main]
   workflow_dispatch:
@@ -38,6 +39,8 @@ jobs:
           key: raw-${{ github.run_id }}
           restore-keys: raw-
       - run: npm run fetch
+        env:
+          MOENV_API_KEY: ${{ secrets.MOENV_API_KEY }}
       - run: npm run build
       - name: 存回逐日累積的資料
         run: |

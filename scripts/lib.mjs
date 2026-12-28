@@ -1,5 +1,7 @@
 import { readFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, createReadStream, createWriteStream } from 'node:fs';
+import { createInterface } from 'node:readline';
+import { once } from 'node:events';
 import { join } from 'node:path';
 import { isoDate, validBan, nfkc } from '../site/lib/normalize.js';
 
@@ -59,3 +61,40 @@ export const listedBans = async () => (await listed()).map((c) => c.ban).filter(
 
 /** 裁罰去重用的鍵。同一文號可以有多筆不同金額，所以每個欄位都相同才算重複。 */
 export const penaltyKey = (name, p) => JSON.stringify([nfkc(name), p.src, p.date, p.no, p.law, p.fact, p.fine]);
+
+/**
+ * 這次沒抓到、而且手上也沒有一天內的舊檔，才算「未更新」。
+ * 每日公告與停止買賣例外：當天每次抓都可能有新內容，失敗一定要標出來。
+ */
+export function isStale(f, st, now = Date.now()) {
+  if (st?.ok) return false;
+  return !st?.fetchedAt || ['mops', 'trading'].includes(f.group) || now - Date.parse(st.fetchedAt) > 24 * 3600e3;
+}
+const PART = { L: '上市', O: '上櫃', R: '興櫃', A: '營業中', X: '停業', Y: '非營業中' };
+export const partName = (id) => PART[id.split('_')[1]] ?? '';
+/** 錯誤訊息轉成看得懂的話；不認得的照原文。 */
+export const plainError = (e = '尚未抓取') => (/terminated|fetch failed|aborted|timeout|ECONN|HTTP 5/i.test(e) ? '對方網站中途斷線或沒有回應，下次更新會重抓' : e);
+
+/**
+ * 稅籍 CSV 串流 → 每行一筆 [統編, 名稱, 地址, 資本額, 設立日, 組織別, 行業, 總機構統編, 停業日]。
+ * 只留公司組織；回傳筆數。
+ */
+export async function parseTax(stream, file) {
+  const out = createWriteStream(file);
+  let head, n = 0;
+  for await (const line of createInterface({ input: stream, crlfDelay: Infinity })) {
+    const v = [...line.replace(/^\ufeff/, '').matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,]*))/g)].map((m) => (m[1] != null ? m[1].replace(/""/g, '"') : m[2]).trim());
+    if (!head) { head = Object.fromEntries(v.map((h, i) => [h, i])); if (head['統一編號'] == null || head['組織別名稱'] == null) throw new Error('稅籍檔欄位與預期不同'); continue; }
+    const g = (k) => v[head[k]] ?? '', ban = g('統一編號').padStart(8, '0');
+    if (!/公司/.test(g('組織別名稱')) || !validBan(ban)) continue;
+    const rec = [ban, nfkc(unescapeNum(g('營業人名稱'))), nfkc(unescapeNum(g('營業地址'))), +g('資本額') || 0, isoDate(g('設立日期')), g('組織別名稱'), g('名稱'), g('總機構統一編號'), isoDate(g('停業日期'))];
+    n++;
+    if (!out.write(JSON.stringify(rec) + '\n')) await once(out, 'drain');
+  }
+  out.end(); await once(out, 'finish');
+  return n;
+}
+export async function* readTax(id) {
+  const f = join(raw, `${id}.ndjson`);
+  if (existsSync(f)) for await (const l of createInterface({ input: createReadStream(f) })) yield JSON.parse(l);
+}

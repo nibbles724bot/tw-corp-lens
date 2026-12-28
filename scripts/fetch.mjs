@@ -2,13 +2,15 @@
 // 用法：npm run fetch            全部
 //       npm run fetch -- ann_L   只抓指定來源
 import { mkdir, readFile, writeFile, rename, rm, mkdtemp, readdir } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
-import { execFile } from 'node:child_process';
+import { existsSync, createWriteStream, createReadStream } from 'node:fs';
+import { execFile, spawn } from 'node:child_process';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FILES } from './sources.mjs';
-import { parseCsv, normalizeAnn, listedBans, readRaw } from './lib.mjs';
+import { parseCsv, normalizeAnn, listedBans, readRaw, parseTax } from './lib.mjs';
 import { parseAnnouncement } from '../site/lib/announce.js';
 
 const root = join(import.meta.dirname, '..'), raw = join(root, '.cache/raw');
@@ -27,6 +29,22 @@ async function download(url, timeout) {
   return buf;
 }
 
+/** 大型稅籍檔：先完整存到暫存檔，確定沒有斷線再解析。 */
+async function loadTax(s) {
+  const dir = await mkdtemp(join(tmpdir(), 'tax-')), src = join(dir, 'src'), out = join(raw, `${s.id}.tmp`);
+  try {
+    const r = await fetch(s.url, { signal: AbortSignal.timeout(1500e3) });
+    if (!r.ok || /html/.test(r.headers.get('content-type') ?? '')) throw new Error(`HTTP ${r.status}`);
+    await pipeline(Readable.fromWeb(r.body), createWriteStream(src));
+    if (s.type === 'taxzip') await promisify(execFile)('unzip', ['-tq', src]);
+    const input = s.type === 'taxzip' ? spawn('unzip', ['-p', src, '*.csv']).stdout : createReadStream(src);
+    const n = await parseTax(input, out);
+    if (n < 1000 || n < (status[s.id]?.rows ?? 0) / 2) throw new Error(`公司筆數異常：${n}`);
+    await rename(out, join(raw, `${s.id}.ndjson`));
+    return n;
+  } finally { await rm(dir, { recursive: true, force: true }); }
+}
+
 async function load(s) {
   const url = typeof s.url === 'function' ? await s.url() : s.url;
   let buf = await download(url.replace(/ /g, '%20'), 600e3);
@@ -42,7 +60,7 @@ async function load(s) {
   const text = buf.toString('utf8').replace(/^\ufeff/, '');
   let rows;
   if (s.type === 'json') {
-    let j; try { j = JSON.parse(text); } catch { throw new Error(`不是 JSON：${text.slice(0, 80)}`); }
+    let j; try { j = JSON.parse(text); } catch { if (/每日呼叫API的次數/.test(text)) throw new Error('政府 API 今天的次數已用完，額度重置後會自動重抓'); throw new Error(`不是 JSON：${text.slice(0, 80)}`); }
     rows = Array.isArray(j) ? j : j.records;
   } else rows = parseCsv(text);
   if (!Array.isArray(rows) || !rows.length) throw new Error('沒有任何資料列');
@@ -51,10 +69,17 @@ async function load(s) {
 
 const saveStatus = () => writeFile(statusFile, JSON.stringify(status, null, 1));
 async function run(s) {
-  const t = Date.now();
+  const t = Date.now(), last = status[s.id];
+  // 每天只需要抓一次的來源，近期成功過就略過；指定來源時一律重抓。
+  if (!only.length && last?.ok && !['mops', 'trading'].includes(s.group) && t - Date.parse(last.fetchedAt) < (s.maxAgeH ?? 20) * 3600e3) return console.log(`skip ${s.id} 近期已更新`);
   let err;
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < 4; i++) {
     try {
+      if (s.group === 'tax') {
+        const n = await loadTax(s);
+        status[s.id] = { ok: true, rows: n, fetchedAt: new Date().toISOString() };
+        return console.log(`ok   ${s.id} ${n} 家 ${((Date.now() - t) / 1000).toFixed(1)}s`);
+      }
       const rows = await load(s);
       // 筆數突然少掉一半以上，多半是來源出錯；保留舊檔。每日公告筆數本來就會變動，不檢查。
       const prev = status[s.id]?.rows;
@@ -64,7 +89,7 @@ async function run(s) {
       status[s.id] = { ok: true, rows: rows.length, fetchedAt: new Date().toISOString() };
       console.log(`ok   ${s.id} ${rows.length} 筆 ${((Date.now() - t) / 1000).toFixed(1)}s`);
       return;
-    } catch (e) { err = e; if (/防護|不是 JSON|HTTP 4/.test(e.message)) break; await sleep(3000); }
+    } catch (e) { err = e; if (/防護|不是 JSON|次數已用完|HTTP 4/.test(e.message)) break; if (i < 3) await sleep(5000 * (i + 1)); }
   }
   status[s.id] = { ...status[s.id], ok: false, error: String(err.message) };
   console.log(`FAIL ${s.id} ${err.message}`);
@@ -116,7 +141,7 @@ if (!only.length || only.includes('gcis')) {
         const u = `https://data.gcis.nat.gov.tw/od/data/api/5F64D864-61CB-4D0D-8AD9-492047CC1EA6?$format=json&$filter=Business_Accounting_NO%20eq%20${ban}&$skip=0&$top=1`;
         const t = (await download(u, 20e3)).toString();
         const r = t.trim() ? JSON.parse(t)[0] : null;
-        all[ban] = { at: new Date().toISOString().slice(0, 10), ...(r && { name: r.Company_Name, status: r.Company_Status_Desc, capital: r.Capital_Stock_Amount, paid: r.Paid_In_Capital_Amount, chair: r.Responsible_Name, changed: r.Change_Of_Approval_Data, suspended: r.Sus_App_Date || undefined }) };
+        all[ban] = { at: new Date().toISOString().slice(0, 10), ...(r && { name: r.Company_Name, status: r.Company_Status_Desc, capital: r.Capital_Stock_Amount, paid: r.Paid_In_Capital_Amount, chair: r.Responsible_Name, changed: r.Change_Of_Approval_Data, case: r.Case_Status_Desc || undefined, suspended: r.Sus_App_Date || undefined }) };
         if (++done % 100 === 0) await save(); // 中斷時不必全部重來
       } catch { bad++; }
       await sleep(150);

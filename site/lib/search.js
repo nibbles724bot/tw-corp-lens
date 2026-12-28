@@ -29,6 +29,21 @@ export function createResolver(companies) {
 }
 const rank = (q) => (a, b) => (!!b.code - !!a.code) || (looseKey(b.name).startsWith(q) - looseKey(a.name).startsWith(q)) || a.name.length - b.name.length;
 
+/** 名稱索引的分檔：依名稱前兩字。查詢與建置必須用同一個算法。 */
+export const nameBucket = (name) => [...[...nameKey(name)].slice(0, 2).join('')].reduce((h, ch) => (h * 31 + ch.codePointAt(0)) >>> 0, 7) % 1000;
+
+/** 在名稱索引裡找：全名相同 → 去掉組織型態後相同 → 開頭相同。rows: [統編, 名稱, 狀態]。 */
+export function matchNames(rows, q) {
+  const full = nameKey(q), loose = looseKey(q);
+  if (loose.length < 2) return { how: 'none', rows: [] };
+  const a = rows.filter((r) => nameKey(r[1]) === full);
+  if (a.length) return { how: 'name', rows: a };
+  const b = rows.filter((r) => looseKey(r[1]) === loose);
+  if (b.length) return { how: 'short', rows: b };
+  const c = rows.filter((r) => nameKey(r[1]).startsWith(loose));
+  return { how: c.length ? 'partial' : 'none', rows: c };
+}
+
 /** 同一種設備在公告裡的不同寫法，以及專做這種設備的賣方。依賣方只是推測，畫面要標示。 */
 export const EQUIPMENT_TERMS = [
   { words: ['測試機', '測試機台', '測試設備', '測試機器', 'tester'], vendors: ['愛德萬', 'Advantest', '泰瑞達', 'Teradyne'] },

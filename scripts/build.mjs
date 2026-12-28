@@ -3,10 +3,11 @@ import { mkdir, readFile, writeFile, readdir, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { FILES, GROUPS } from './sources.mjs';
-import { readRaw, listed, pick, codeOf, penaltyKey } from './lib.mjs';
+import { readRaw, listed, pick, codeOf, penaltyKey, readTax, isStale, partName, plainError } from './lib.mjs';
 import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt } from '../site/lib/normalize.js';
+import { nameBucket } from '../site/lib/search.js';
 import { parseAnnouncement, markDuplicates } from '../site/lib/announce.js';
-import { riskSignals } from '../site/lib/risk.js';
+import { riskSignals, taxInfo } from '../site/lib/risk.js';
 
 const root = join(import.meta.dirname, '..'), out = join(root, 'site/data');
 const json = async (p, d) => (existsSync(join(root, p)) ? JSON.parse(await readFile(join(root, p))) : d);
@@ -28,6 +29,18 @@ for (const f of await readRaw('factory')) {
   c.factories.push({ name, no: f['工廠登記編號'], address: nfkc(f['工廠地址']), date: isoDate(f['工廠登記核准日期']), industry: f['產業類別'].replace(/\d+/g, '').trim(), products: f['主要產品'].replace(/\d+/g, '').trim() });
 }
 
+// ── 稅籍：營業中 > 停業 > 非營業中，同一統編以前面的為準
+const tax = new Map(), taxName = new Map();
+for (const [id, st] of [['tax_A', 0], ['tax_X', 1], ['tax_Y', 2]]) for await (const [ban, name, addr, cap, date, org, ind, parent, susp] of readTax(id)) {
+  if (tax.has(ban)) continue;
+  tax.set(ban, [name, addr, cap, date, org, ind, st, susp, parent]);
+  if (/分公司|辦事處/.test(org)) continue;
+  const k = nameKey(name), old = taxName.get(k);
+  // 同名時只認唯一一家營業中的；兩家以上營業中就不猜。
+  if (!old) taxName.set(k, { ban, st, dup: false }); else if (old.st === st) old.dup = true;
+}
+const fromTax = (name) => { const t = taxName.get(nameKey(name)); return t && !t.dup ? t.ban : ''; };
+
 const LAWS = { lab_lsa: '勞動基準法', lab_osh: '職業安全衛生法', lab_gender: '性別平等工作法', lab_pension: '勞工退休金條例', lab_job: '就業服務法', lab_accident: '勞工職業災害保險及保護法', lab_age: '中高齡者及高齡者就業促進法', lab_union: '工會法' };
 const seen = new Set();
 let dropped = 0;
@@ -40,7 +53,8 @@ function penalize(rawName, p) {
   seen.add(dup);
   const same = byName.get(nameKey(name)), co = same?.filter((c) => c.code);
   // 公司名稱依法不得相同；同名不同統編多半是分公司，因此有上市櫃公司時歸給本公司。
-  const hits = co?.length === 1 ? co : same ?? [add({ id: `n:${nameKey(name)}`, ban: '', name, short: '', code: '', market: '', industry: '', factories: [], penalties: [] })];
+  const ban = same ? '' : fromTax(name);
+  const hits = co?.length === 1 ? co : same ?? [cos.get(ban) ?? add({ id: ban || `n:${nameKey(name)}`, ban, name, short: '', code: '', market: '', industry: '', factories: [], penalties: [] })];
   // 勞退金滯納是遲繳，不是裁罰；分開放，才不會灌大裁罰數。
   for (const c of hits) if (p.late) (c.late ??= []).push([p.date, p.fine]); else c.penalties.push({ ...p, name: site, match: 'name' });
 }
@@ -115,7 +129,7 @@ for (const c of cos.values()) {
   c.penalties.sort((a, b) => b.date.localeCompare(a.date));
   c.late?.sort((a, b) => b[0].localeCompare(a[0]));
   const x = extra.get(c.id) ?? {}, n = shardOf(c.id);
-  const sig = riskSignals({ ...x, today, late: c.late, penalties: c.penalties, announcements: annBy.get(c.code) ?? [] });
+  const sig = riskSignals({ ...x, tax: taxInfo(tax.get(c.ban)), today, late: c.late, penalties: c.penalties, announcements: annBy.get(c.code) ?? [] });
   const cnt = (l) => sig.filter((s) => s.level === l).length;
   (c.code ? L : O).push([c.id, c.ban, c.name, c.short, c.code, c.market, c.industry, c.factories.length, c.penalties.length, c.penalties.reduce((s, p) => s + (p.fine ?? 0), 0), cnt('alert'), cnt('watch'), c.late?.length ?? 0, c.code ? 1 : byName.get(nameKey(c.name)).length, n]);
   const rec = { ...x, ...(c.factories.length && { factories: c.factories }), ...(c.penalties.length && { penalties: c.penalties }), ...(c.late && { late: c.late }) };
@@ -131,14 +145,23 @@ const cov = await json('data/coverage.json', {});
 const days = [...new Set(Object.values(cov).flat())].sort();
 const sources = GROUPS.map((g) => {
   if (g.id === 'gcis') { const v = Object.values(gcis); return { ...g, status: v.length ? 'ok' : 'missing', rows: v.length, fetchedAt: v.map((x) => x.at).sort().at(-1) }; }
-  const fs = FILES.filter((f) => f.group === g.id), got = fs.filter((f) => status[f.id]?.rows), bad = fs.filter((f) => !status[f.id]?.ok);
+  const fs = FILES.filter((f) => f.group === g.id), got = fs.filter((f) => status[f.id]?.rows), bad = fs.filter((f) => isStale(f, status[f.id]));
   return {
     ...g, status: !got.length ? 'missing' : bad.length ? 'partial' : 'ok', rows: g.id === 'mops' ? ann.length : got.reduce((s, f) => s + status[f.id].rows, 0),
-    fetchedAt: got.map((f) => status[f.id].fetchedAt).sort()[0], failed: bad.map((f) => ({ id: f.id, error: status[f.id]?.error ?? '尚未抓取', stale: status[f.id]?.fetchedAt ?? null })),
+    fetchedAt: got.map((f) => status[f.id].fetchedAt).sort()[0], failed: bad.map((f) => ({ id: f.id, part: partName(f.id), error: plainError(status[f.id]?.error), stale: status[f.id]?.fetchedAt ?? null })),
   };
 });
 sources.push({ id: 'tender', name: '政府標案', agency: '公共工程委員會（經 OpenFun 標案 API）', page: 'https://pcc-api.openfun.app/', status: 'live', rows: null, note: '民間整理的電子採購網資料，查公司時由瀏覽器即時連線。訪客查太頻繁會被暫時拒絕。' });
 await write('meta.json', { builtAt: new Date().toISOString(), annFrom: days[0] ?? null, annTo: days.at(-1) ?? null, annDays: days.length, sources });
+// 稅籍：統編後三碼一檔；名稱索引依前兩字分檔，供瀏覽器查詢主檔以外的公司。
+await mkdir(join(out, 'tax'), { recursive: true }); await mkdir(join(out, 'names'), { recursive: true });
+const taxShard = Array.from({ length: 1000 }, () => []), names = Array.from({ length: 1000 }, () => []);
+for (const [ban, t] of tax) {
+  taxShard[+ban.slice(-3)].push(`${JSON.stringify(ban)}:${JSON.stringify(t)}`);
+  names[nameBucket(t[0])].push([ban, t[0], t[6]]);
+}
+for (let i = 0; i < 1000; i++) { await writeFile(join(out, `tax/${i}.json`), `{${taxShard[i].join(',')}}`); await write(`names/${i}.json`, names[i]); }
+console.log(`稅籍公司 ${tax.size}`);
 const alertN = L.filter((r) => r[10]).length;
 console.log(`裁罰完全相同而略過 ${dropped} 筆`);
 console.log(`公司 ${L.length} 上市櫃興櫃 + ${O.length} 其他；公告 ${ann.length}；有警示的上市櫃公司 ${alertN}`);

@@ -5,6 +5,9 @@ import { monthsAgo } from './search.js';
 /** 檢視門檻。這是本站設定的提醒線，不是法規或銀行標準；畫面會一併列出。 */
 export const LIMITS = { debtRatio: 0.7, currentRatio: 1, pledge: 50, lateBatches: 4 };
 
+/** 稅籍紀錄陣列 → 物件。status：0 營業中、1 停業、2 非營業中。 */
+export const taxInfo = (t) => (t ? { name: t[0], address: t[1], capital: t[2], since: t[3], org: t[4], industry: t[5], status: t[6], suspended: t[7], parent: t[8] } : null);
+
 /** 金額單位為千元。缺欄位時對應比率為 null，不補值。 */
 export function ratios(f) {
   if (!f) return null;
@@ -14,12 +17,15 @@ export function ratios(f) {
 const pct = (x) => `${(x * 100).toFixed(1)}%`;
 
 /** 回傳 [{level:'alert'|'watch', title, detail, date, src}]，alert 在前。 */
-export function riskSignals({ finance: f, pledge, registry, dissolved, trading = [], control, announcements = [], penalties = [], late = [], today = new Date().toISOString().slice(0, 10) }) {
+export function riskSignals({ tax, finance: f, pledge, registry, dissolved, trading = [], control, announcements = [], penalties = [], late = [], today = new Date().toISOString().slice(0, 10) }) {
   const out = [];
   const add = (level, title, detail, src, date = '') => out.push({ level, title, detail, src, date });
 
   if (dissolved) add('alert', '公司已核准解散', '出現在經濟部解散登記清冊', 'registry', dissolved);
   if (registry?.status && !/^核准設立|^核准登記/.test(registry.status)) add('alert', `公司登記狀態：${registry.status}`, '不是「核准設立」', 'gcis', registry.at);
+  if (tax?.status === 1) add('alert', '稅籍停業中', '出現在財政部停業名單', 'tax', tax.suspended);
+  if (tax?.status === 2) add('alert', '稅籍非營業中', '出現在財政部「停業以外之非營業中」名單，可能已註銷、廢止或他遷不明', 'tax');
+  if (/復業/.test(registry?.case ?? '')) add('watch', '曾經停業後復業', '公司登記註記為「復業」', 'gcis', registry.at);
   if (registry?.suspended) add('alert', '有停業紀錄', `停業核准日期 ${registry.suspended}`, 'gcis', registry.at);
   for (const t of trading) add('alert', t.title, t.detail ?? '', 'trading', t.date);
 
@@ -50,11 +56,12 @@ export function riskSignals({ finance: f, pledge, registry, dissolved, trading =
 
 /** 目前無法自動取得，必須由授信人員自行查詢的項目。 */
 export const MANUAL_CHECKS = [
+  { name: '公司登記現況與變更紀錄', why: '看是否曾停業或復業、負責人與資本額何時變更、董監事名單。未上市櫃公司這些資料無法整批取得。', url: 'https://findbiz.nat.gov.tw/' },
   { name: '動產擔保（設備抵押、附條件買賣）', why: '開放清冊不含債務人名稱，無法對到公司。機器設備是否已設定抵押，要用統編逐家查。', url: 'https://ppstrq.nat.gov.tw/' },
   { name: '法院判決', why: '查清償債務、給付票款、本票裁定等案件。', url: 'https://judgment.judicial.gov.tw/' },
   { name: '退票與拒絕往來戶', why: '票據信用資料須向票據交換所申請查詢。', url: 'https://www.twnch.org.tw/' },
   { name: '銀行授信餘額與還款紀錄', why: '聯徵中心資料須取得當事人同意。', url: 'https://www.jcic.org.tw/' },
-  { name: '欠稅', why: '稅籍資料依法保密，可請借款人提供無違章欠稅證明。', url: 'https://www.etax.nat.gov.tw/' },
+  { name: '欠稅', why: '欠稅資料依法保密，可請借款人提供無違章欠稅證明。', url: 'https://www.etax.nat.gov.tw/' },
   { name: '政府採購拒絕往來廠商', why: '來源的開放資料下載目前故障，請到政府電子採購網查。', url: 'https://web.pcc.gov.tw/' },
   { name: '不動產抵押', why: '需以地號或建號申請土地、建物登記謄本。', url: 'https://ep.land.nat.gov.tw/' },
 ];

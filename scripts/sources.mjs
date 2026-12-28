@@ -10,6 +10,12 @@ export async function fromCatalog(id, format, index = 0) {
   return d[index].resourceDownloadUrl;
 }
 
+export function withKey(url, key) {
+  if (!key?.trim()) return url;
+  const u = new URL(url); u.searchParams.set('api_key', key.trim());
+  return u.href;
+}
+
 const f = (id, group, url, type, page, extra = {}) => ({ id, group, url, type, page, ...extra });
 export const FILES = [
   f('co_L', 'listed', TWSE + 't187ap03_L', 'json', ds(18419)),
@@ -40,7 +46,12 @@ export const FILES = [
   f('lab_accident', 'labor', MOL + 'A17000000J-030471-WCv', 'csv', ds(156800)),
   f('lab_age', 'labor', MOL + 'A17000000J-030472-56W', 'csv', ds(156904)),
   f('lab_union', 'labor', MOL + 'A17000000J-030542-tEK', 'csv', ds(166670)),
-  f('moenv', 'moenv', () => fromCatalog(10165, 'JSON'), 'json', ds(10165)),
+  // 稅籍檔很大（最大約 370 MB），逐行處理，只留公司組織。
+  f('tax_A', 'tax', 'https://eip.fia.gov.tw/data/BGMOPEN1.zip', 'taxzip', ds(9400)),
+  f('tax_X', 'tax', 'https://eip.fia.gov.tw/data/BGMOPEN1X.csv', 'taxcsv', ds(75140)),
+  f('tax_Y', 'tax', 'https://eip.fia.gov.tw/data/BGMOPEN1Y.csv', 'taxcsv', ds(75141), { maxAgeH: 24 * 20 }),
+  // 目錄上的金鑰是所有人共用，每日 5,000 次常被用完；有設 MOENV_API_KEY 就用自己的。
+  f('moenv', 'moenv', async () => withKey(await fromCatalog(10165, 'JSON'), process.env.MOENV_API_KEY), 'json', ds(10165)),
   f('diss_0', 'registry', () => fromCatalog(6049, 'CSV', 0), 'csv', ds(6049)),
   f('diss_1', 'registry', () => fromCatalog(6049, 'CSV', 1), 'csv', ds(6049)),
 ];
@@ -56,6 +67,7 @@ export const GROUPS = [
   { id: 'sfb', name: '證券法令與資訊申報裁罰', agency: '金管會證期局、證交所、櫃買中心', page: ds(22817), note: '來源只列近期案件，不是完整歷史。' },
   { id: 'gcis', name: '公司登記現況（上市櫃與興櫃）', agency: '經濟部商業發展署', page: 'https://findbiz.nat.gov.tw/', note: '每天分批更新。未上市櫃公司請到商工登記公示資料查詢。' },
   { id: 'registry', name: '公司解散登記清冊', agency: '經濟部商業發展署', page: ds(6049), note: '來源每次提供最近兩個月，不含更早的解散，也不含廢止或撤銷。' },
+  { id: 'tax', name: '全國營業（稅籍）登記：營業中、停業、非營業中', agency: '財政部財政資訊中心', page: ds(9400), note: '只收公司組織，獨資與合夥商號未納入。「非營業中」清單每月更新一次。' },
   { id: 'factory', name: '登記工廠名錄', agency: '經濟部產業發展署', page: ds(6569), note: '只收生產中的工廠，已歇業的不在裡面。' },
   { id: 'labor', name: '違反勞動法令事業單位', agency: '勞動部', page: 'https://announcement.mol.gov.tw/', note: '來源沒有統一編號，以公司全名比對。個人商號不列。' },
   { id: 'moenv', name: '環境部裁罰處分', agency: '環境部', page: ds(10165), note: '只有中央環境部的裁處；地方環保局的裁處要到環境部列管污染源資料查詢系統查。' },
