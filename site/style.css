@@ -41,6 +41,9 @@ header nav a{display:inline-flex;align-items:center;min-height:44px;padding:0 13
 header nav a:hover{background:#0a1f5c33;text-decoration:none}
 header nav a[aria-current]{background:#0a1f5c59;font-weight:650}
 #theme{margin-left:auto;width:44px;min-height:44px;padding:0;display:grid;place-items:center;border:0;background:none;color:#fff}
+#theme .sun,[data-theme=dark] #theme .moon{display:none}[data-theme=dark] #theme .sun{display:block}.nw{white-space:nowrap}
+/* 已撤銷的處分照列，但退到背景 */
+.off>div{opacity:.75}.off .num{text-decoration:line-through}
 #theme svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .hero{padding-block:16px 0}
 .front{padding-block:clamp(28px,4vw,56px) clamp(24px,3vw,40px)}

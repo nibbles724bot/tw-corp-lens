@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { penaltyRemark as r } from '../site/lib/normalize.js';
+import { healthScore } from '../site/lib/risk.js';
+
+test('備註的更正金額', () => {
+  assert.equal(r('正確處分金額為300000元。').fixed, 300000);
+  assert.equal(r('正確處分金額為150.000').fixed, 150000);
+  assert.equal(r('正確金額應為100000元').fixed, 100000);
+  assert.equal(r('裁罰金額為300000元').fixed, undefined);
+});
+test('只有單純撤銷才不計入', () => {
+  assert.equal(r('撤銷原處分').void, true);
+  assert.equal(r('依臺中高等行政法院111年2月17日110年度訴字第219號判決訴願及原處分違反勞動基準法第49條第1項規定撤銷').void, true);
+  for (const s of ['撤銷原處分重新處分', '依訴願決定撤銷原處分，另依行政罰法第8條但書及第18條第3項規定，予以減輕罰鍰', '公司自行撤銷訴願', '訴願駁回(原處分維持)']) assert.equal(r(s).void, undefined, s);
+});
+test('救濟狀態', () => {
+  assert.match(r('行政救濟中').st, /尚未確定/);
+  assert.match(r('訴願駁回;訴訟中').st, /尚未確定/);
+  assert.match(r('訴願駁回(原處分維持)，再提起行政訴訟。').st, /尚未確定/);
+  assert.equal(r('訴願不受理').st, '行政救濟已駁回');
+  assert.equal(r('訴願自行撤回').st, '已撤回行政救濟');
+  assert.equal(r('1150921提起訴願').st, '曾提起訴願');
+  for (const s of ['王小明', '', undefined, '無', '勞檢處移案(申訴)', '職業災害']) assert.deepEqual(r(s), {}, String(s));
+});
+test('已撤銷的裁罰不扣分', () => {
+  const p = { group: 'labor', date: '2026-10-01', fine: 1e5 }, o = { today: '2026-12-28', ban: '1' };
+  assert.ok(healthScore([], { ...o, penalties: [p] }).score < 100);
+  assert.equal(healthScore([], { ...o, penalties: [{ ...p, void: 1 }] }).score, healthScore([], { ...o, penalties: [] }).score);
+});

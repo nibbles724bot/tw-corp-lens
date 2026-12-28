@@ -106,3 +106,20 @@ export function roomKey(s) {
 }
 /** 同址檔的分檔。查詢與建置必須用同一個算法。 */
 export const roomBucket = (k) => [...k].reduce((h, ch) => (h * 31 + ch.codePointAt(0)) >>> 0, 7) % 1000;
+
+/**
+ * 裁罰公告的備註 → {st, fixed, void}。備註混有承辦人姓名與專案名稱，只挑出認得的用語，其餘不顯示。
+ * void 只給單純寫「撤銷原處分」的；寫明重新處分的，這一筆可能就是新的處分，仍要計入。
+ */
+export function penaltyRemark(text) {
+  const s = nfkc(text).replace(/\s+/g, ''), out = {};
+  const amt = s.match(/(?:正確|實際)[^\d]{0,6}金額(?:應)?為?([\d,.]+)/);
+  if (amt) out.fixed = +amt[1].replace(/\D/g, '') || undefined;
+  if (/撤銷.{0,4}原處分|原處分.*撤銷|^撤銷$/.test(s)) {
+    if (/重新處分|重為處分|另為|另依/.test(s)) out.st = '原處分撤銷後重新處分'; else { out.st = '原處分已撤銷'; out.void = true; }
+  } else if (/(救濟|訴訟|訴願|上訴|審理|審議)中|尚未確定|駁回.*提起.{0,2}行政訴訟/.test(s)) out.st = '行政救濟中，尚未確定';
+  else if (/(訴願|訴訟|上訴|審議|之訴)(決定)?.*(駁回|不受理)/.test(s)) out.st = '行政救濟已駁回';
+  else if (/(訴願|訴訟).*撤回|撤回訴願|撤銷訴願/.test(s)) out.st = '已撤回行政救濟';
+  else if (/訴願/.test(s)) out.st = '曾提起訴願';
+  return out;
+}

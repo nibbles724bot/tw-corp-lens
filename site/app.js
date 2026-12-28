@@ -9,7 +9,7 @@ import { fetchTenders } from './lib/tenders.js';
 
 const view = document.getElementById('view');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]).replace(/[\ue000-\uf8ff]/g, '〓'); // 戶政造字沒有字型可顯示，用缺字符號代替，不留空白
-const map = (a) => ext(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(a)}`, '看地圖');
+const map = (a) => ext(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(a)}`, '看地圖').replace('<a ', '<a class="nw" ');
 const href = (u) => (/^https?:\/\//.test(u ?? '') ? esc(u) : '#');
 const ext = (u, t) => (/^https?:\/\//.test(u ?? '') ? `<a href="${href(u)}" target="_blank" rel="noopener" class="ext">${esc(t)}</a>` : '');
 const today = () => twDate();
@@ -36,7 +36,7 @@ async function load() {
   // 直接寫出每個欄位，比逐欄指定快很多；十多萬家時手機感受得到。
   const obj = ({ cols, rows }) => {
     const i = Object.fromEntries(cols.map((c, n) => [c, n])), t = (r, n) => (n === undefined ? '' : r[n]);
-    return rows.map((r) => ({ id: r[i.id], ban: r[i.ban], name: r[i.name], short: t(r, i.short), code: t(r, i.code), market: t(r, i.market), industry: t(r, i.industry), factories: r[i.factories], penalties: r[i.penalties], fines: r[i.fines], alerts: r[i.alerts], watches: r[i.watches], late: r[i.late], sameName: r[i.sameName], tax: r[i.tax], score: r[i.score], cover: r[i.cover], en: t(r, i.en), web: t(r, i.web), since: t(r, i.since) }));
+    return rows.map((r) => ({ id: r[i.id], ban: r[i.ban], name: r[i.name], short: t(r, i.short), code: t(r, i.code), market: t(r, i.market), industry: t(r, i.industry), factories: r[i.factories], penalties: r[i.penalties], fines: r[i.fines], alerts: r[i.alerts], watches: r[i.watches], late: r[i.late], sameName: r[i.sameName], tax: r[i.tax], score: r[i.score], cover: r[i.cover], en: t(r, i.en), web: t(r, i.web), since: t(r, i.since), nofine: r[i.nofine] ?? 0 }));
   };
   const [meta, listed, ann] = await Promise.all([get('meta.json'), get('listed.json').then(obj), get('announcements.json')]);
   const annByCode = groupBy(ann, (a) => a.code);
@@ -70,7 +70,7 @@ const taxOf = async (ban) => taxInfo(await taxRow(ban));
 const bizOf = async (ban) => (isBan(ban) ? (await lazy(`biz/${+ban.slice(-3)}.json`))[ban] ?? {} : {});
 const recOf = async (id) => (await lazy(`shard/${shardOf(id)}.json`))[id] ?? {};
 /** sum：建置時算好的 [警示, 留意, 分數, 資料類別數]；沒有寫就是沒有任何訊號。 */
-const fromTax = (ban, name, status, sum) => { const [alerts, watches, score, cover] = sum ?? [0, 0, 100, 4]; return db.byId.get(ban) ?? { id: ban, ban, name, short: '', code: '', market: '', industry: '', factories: 0, penalties: 0, fines: 0, alerts, watches, late: 0, sameName: 1, tax: status ?? null, score, cover }; };
+const fromTax = (ban, name, status, sum) => { const [alerts, watches, score, cover] = sum ?? [0, 0, 100, 4]; return db.byId.get(ban) ?? { id: ban, ban, name, short: '', code: '', market: '', industry: '', factories: 0, penalties: 0, fines: 0, nofine: 0, alerts, watches, late: 0, sameName: 1, tax: status ?? null, score, cover }; };
 const nameRow = ([b, n, st, ...sum]) => fromTax(b, n, st, sum.length ? sum : null);
 /** 用 id 找公司：依序看已載入的清單、明細檔、稅籍檔，不必下載整份清單。 */
 async function byId(id) {
@@ -227,7 +227,7 @@ ${state}
 const more = (rows, render, n = 10) => (rows.length <= n ? render(rows) : `${render(rows.slice(0, n))}<details><summary>再看 ${int(rows.length - n)} 筆</summary>${render(rows.slice(n))}</details>`);
 
 const lawOf = (p) => (p.src === 'sfb' ? '證券法令與資訊申報' : p.law.replace(/^\d+[.、]\s*/, '').match(/^[^第\d\s;；、,，]*?(?:法|條例|規則|標準|辦法)/)?.[0].replace(/^勞基法$/, '勞動基準法') ?? '其他');
-const penRows = (r) => `<ul class="rows">${r.map((p) => `<li><time>${esc(p.date)}</time><div>${esc(p.fact || p.law)}<p class="sub">${p.fact ? `${esc(p.law)}　` : ''}${esc(p.agency)}${p.no ? `　${esc(p.no)}` : ''}</p><p class="sub">處分對象：${esc(p.name)}</p></div><span class="num bad">${p.fine ? money(p.fine) : ''}</span></li>`).join('')}</ul>`;
+const penRows = (own) => (r) => `<ul class="rows">${r.map((p) => `<li${p.void ? ' class="off"' : ''}><time>${esc(p.date)}</time><div>${esc(p.fact || p.law)}<p class="sub">${p.fact ? `${esc(p.law)}　` : ''}${esc(p.agency)}${p.no ? `　${esc(p.no)}` : ''}</p>${nameKey(p.name) === nameKey(own) ? '' : `<p class="sub">處分對象：${esc(p.name)}</p>`}${p.st ? `<p class="sub"><span class="tag${p.void ? ' good' : /尚未/.test(p.st) ? ' warn' : ''}">${esc(p.st)}</span></p>` : ''}${p.was ? `<p class="sub">金額依公告備註更正，原列 ${money(p.was)}</p>` : ''}</div>${p.fine ? `<span class="num ${p.void ? 'mute' : 'bad'}">${money(p.fine)}</span>` : '<span class="sub">未列金額</span>'}</li>`).join('')}</ul>`;
 /** 歷程圖依寬度重畫。 */
 let drawLife = () => {}, lifeW = 0;
 addEventListener('resize', () => { if (lifeW !== innerWidth) { lifeW = innerWidth; drawLife(); } });
@@ -277,10 +277,10 @@ async function company(id, alive) {
   let near = null;
   const [rec] = await Promise.all([recOf(c.id), room && lazy(`room/${roomBucket(room)}.json`).then((x) => { near = x[room] ?? [0, []]; }, () => {}), bizOf(c.ban).then((b) => { biz = b; }, () => { bizOk = false; })]);
   if (!alive()) return;
-  const factories = rec.factories ?? [], penalties = rec.penalties ?? [], ann = [...annOf(c)].sort(newest);
+  const factories = [...(rec.factories ?? [])].sort((a, b) => (b.date || '').localeCompare(a.date || '')), penalties = rec.penalties ?? [], ann = [...annOf(c)].sort(newest);
   const eq = ann.filter((a) => a.kind === 'equip'), exp = ann.filter((a) => a.kind === 'plant' || a.kind === 'capex');
-  const eqYear = eq.filter((a) => a.date >= year()), penYear = penalties.filter((p) => p.date >= year()).length;
-  const fine = penalties.reduce((s, p) => s + (p.fine ?? 0), 0);
+  const eqYear = eq.filter((a) => a.date >= year()), penYear = penalties.filter((p) => !p.void && p.date >= year()).length;
+  const valid = penalties.filter((p) => !p.void), fined = valid.filter((p) => p.fine), fine = fined.reduce((s, p) => s + p.fine, 0), unsaid = valid.length - fined.length;
   const facts0 = { ...rec, biz, code: c.code, ban: c.ban, tax, penalties, dissolved: rec.dissolved ?? biz.dis, today: today() };
   const sig = riskSignals({ ...facts0, announcements: ann });
   const hs = healthScore(sig, { ...facts0, history: bizOk && db.meta.histFrom }), pts = (key) => hs.items.find((x) => x.key === key)?.points;
@@ -302,7 +302,7 @@ async function company(id, alive) {
     ${kp(`main ${hs.score < 60 ? 'no' : hs.score < 80 ? 'hm' : 'ok'}`, '健檢分數', `<span class="${tone(hs.score)}">${hs.score}</span><small>／100</small>`, `用到 ${hs.cover.length}／${hs.total} 類資料`)}
     ${kp('in', '資本額', cap ? money(cap) : '—', lastCap ? `<span class="${pct > 0 ? 'up' : 'down'}">${pct > 0 ? '▲' : '▼'} ${Math.abs(pct) >= 1 ? int(Math.abs(pct)) : '不到 1'}%</span>　${esc(lastCap[0].slice(0, 7))}` : cap && c.ban && db.meta.histFrom && bizOk ? '沒有 1% 以上的增減資' : '')}
     ${kp(regNow === '查無' ? '' : facts0.dissolved || tax?.status || ((g?.status || reg?.status) && !regOk(regNow)) ? 'no' : 'ok', '登記狀態', !facts0.dissolved && tax?.status ? esc(taxText(tax)) : esc(regNow), since ? `${taxSince ? '稅籍登記' : '設立'}${years(since) ? `滿 ${years(since)} 年` : '未滿 1 年'}` : '')}
-    ${kp(penYear ? 'no' : penalties.length ? 'hm' : okSrc('labor') && okSrc('moenv') ? 'ok' : '', '裁罰', okSrc('labor') || okSrc('moenv') ? `${int(penalties.length)}<small>筆</small>` : '—', penalties.length ? `${fine ? `合計 ${money(fine)}<br>` : ''}近 12 個月 ${penYear ? `${int(penYear)} 筆` : '沒有'}` : okSrc('moenv') ? '' : '環境部這次未取得')}
+    ${kp(penYear ? 'no' : penalties.length ? 'hm' : okSrc('labor') && okSrc('moenv') ? 'ok' : '', '裁罰', okSrc('labor') || okSrc('moenv') ? `${int(penalties.length)}<small>筆</small>` : '—', penalties.length ? `${fine ? `${unsaid ? `${int(fined.length)} 筆有金額，共` : '合計'} ${money(fine)}<br>` : '來源沒寫金額<br>'}近 12 個月 ${penYear ? `${int(penYear)} 筆` : '沒有'}` : okSrc('moenv') ? '' : '環境部這次未取得')}
     ${kp(factories.length ? (facts0.dissolved || tax?.status ? 'hm' : 'ok') : '', '生產中工廠', okSrc('factory') ? `${int(factories.length)}<small>座</small>` : '—', factories.length && (facts0.dissolved || tax?.status) ? '工廠登記還沒註銷' : '')}
     ${c.code ? kp(eq.length ? 'ok' : '', '設備採購', eq.length ? sumText(eqYear) : '—', eq.length ? span() : `${span()}未收到公告`) : ''}
     <div class="kpi"><span>政府標案</span><b id="tn">…</b></div></div>`;
@@ -315,7 +315,7 @@ async function company(id, alive) {
     [taxSince ? '稅籍登記日' : '設立', since && `${esc(since)}`, since && `${years(since) ? `滿 ${years(since)} 年` : '未滿 1 年'}${taxSince ? '，公司可能更早就成立' : ''}`],
     [g?.paid || reg?.paid ? '資本總額' : reg?.capital ? '登記資本額' : '稅籍資本額', (reg?.capital || tax?.capital) && money(reg?.capital || tax.capital)],
     ['實收資本額', (g?.paid || reg?.paid) && money(g?.paid || reg.paid)],
-    ['代表人', rep && esc(rep[0]), rep?.[1] ? `${esc(rep[1])} 登記` : ''],
+    ['代表人', rep && esc(rep[0]), rep?.[1] ? `依 ${esc(rep[1])} 的登記` : ''],
     ['停復業註記', g?.case && esc(g.case)],
     ['組織', tax?.org && esc(tax.org)],
     ['營業項目', tax?.industry && esc(tax.industry)],
@@ -352,7 +352,7 @@ async function company(id, alive) {
     { hid: 'h-check', tab: '對不上', dyn: 1, html: '<h2 id="h-check">來源核對</h2><div id="issues"></div>' },
     c.code && sec('h-eq', '設備採購', '設備採購公告', eq.length && more(eq, (r) => annRows(r)) + shortSpan(), `${span()}沒有。未達公告門檻的採購不會公告`, ['mops']),
     sec('h-exp', '擴產', '擴產與建廠公告', exp.length && more(exp, (r) => annRows(r))),
-    sec('h-pen', '裁罰', `裁罰紀錄${n(penalties.length)}`, penalties.length && `<p class="mute">${fine ? `罰鍰合計 ${money(fine)}，近 12 個月 ${int(penYear)} 筆。` : ''}${penalties.some((p) => p.match === 'name') ? '勞動與環保裁罰沒有附統編，是以公司全名比對。' : ''}</p>${new Set(penalties.map(lawOf)).size > 1 ? `<div class="filter" role="group" aria-label="依法規篩選"><button data-law="">全部 ${penalties.length}</button>${[...groupBy(penalties, lawOf)].sort((a, b) => b[1].length - a[1].length).map(([l, r]) => `<button data-law="${esc(l)}">${esc(l)} ${r.length}</button>`).join('')}</div>` : ''}<div id="pl"></div>${from(...new Set(penalties.map((p) => p.src)))}`, '已取得的來源裡沒有', ['labor', 'moenv', ...(c.code ? ['sfb'] : [])]),
+    sec('h-pen', '裁罰', `裁罰紀錄${n(penalties.length)}`, penalties.length && `<p class="mute">${fine ? `${unsaid ? `有寫金額的 ${int(fined.length)} 筆` : '罰鍰'}合計 ${money(fine)}。` : ''}${unsaid ? `<b class="mid">${fine ? '另外' : ''} ${int(unsaid)} 筆來源沒寫金額</b>，實際罰鍰${fine ? '可能更高' : '不明'}。` : ''}${valid.length < penalties.length ? `已撤銷的 ${int(penalties.length - valid.length)} 筆照列，但不計入金額與分數。` : ''}${penalties.some((p) => p.match === 'name') ? '勞動與環保裁罰沒有附統編，是以公司全名比對。' : ''}</p>${new Set(penalties.map(lawOf)).size > 1 ? `<div class="filter" role="group" aria-label="依法規篩選"><button data-law="">全部 ${penalties.length}</button>${[...groupBy(penalties, lawOf)].sort((a, b) => b[1].length - a[1].length).map(([l, r]) => `<button data-law="${esc(l)}">${esc(l)} ${r.length}</button>`).join('')}</div>` : ''}<div id="pl"></div>${from(...new Set(penalties.map((p) => p.src)))}`, '已取得的來源裡沒有', ['labor', 'moenv', ...(c.code ? ['sfb'] : [])]),
     { hid: 'h-court', tab: '判決', html: `<h2 id="h-court">法院判決</h2><p class="mute">點開就是司法院的查詢結果。內文提到公司名就會列出，不一定是當事人。</p><div class="chips">${['', ...COURT_WORDS].map((w) => ext(courtUrl(c.name, w), w || '全部判決')).join('')}</div>` },
     sec('h-late', '勞退滯納', `勞工退休金滯納紀錄${n(rec.late?.length)}`, rec.late && `<p class="mute">以公司名稱比對。這是遲繳加徵的滯納金，不計入裁罰。</p>${more(rec.late, (r) => `<ul class="rows">${r.map(([d, m]) => `<li><time>${esc(d)}</time><div>未按時繳納勞工退休金</div><span class="num">${m ? `${int(m)}元` : ''}</span></li>`).join('')}</ul>`, 6)}`, '沒有列名'),
     sec('h-osha', '職災', `重大職業災害${n(biz.osha?.length)}`, biz.osha && `<ul class="rows">${biz.osha.map(([d, t, m, w]) => `<li><time>${esc(d)}</time><div>${esc(t)}<p class="sub">${esc(w)}</p></div><span class="num">${m ? `罹災 ${int(m)} 人` : ''}</span></li>`).join('')}</ul>${from('osha')}`, '沒有列名', ['osha']),
@@ -428,7 +428,7 @@ async function company(id, alive) {
   }
   const pl = document.getElementById('pl');
   const showPen = (law) => {
-    pl.innerHTML = more(law ? penalties.filter((p) => lawOf(p) === law) : penalties, penRows);
+    pl.innerHTML = more(law ? penalties.filter((p) => lawOf(p) === law) : penalties, penRows(c.name));
     view.querySelectorAll('[data-law]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.law === (law ?? ''))));
   };
   if (pl) { showPen(); view.querySelectorAll('[data-law]').forEach((b) => { b.onclick = () => showPen(b.dataset.law || undefined); }); }
@@ -470,7 +470,7 @@ function check() {
       ['擴產公告', '擴產公告', (r) => r.exp.length, (r) => zero(r.exp.length)],
       ['工廠', '工廠', (r) => r.c.factories, (r) => zero(r.c.factories)],
       ['裁罰', '裁罰', (r) => r.c.penalties, (r) => zero(r.c.penalties)],
-      ['罰鍰合計', '罰鍰合計', (r) => r.c.fines, (r) => (r.c.fines ? money(r.c.fines) : '')],
+      ['罰鍰合計', '罰鍰合計', (r) => r.c.fines, (r) => (r.c.fines ? `${money(r.c.fines)}${r.c.nofine ? '<small class="mute">＋</small>' : ''}` : r.c.nofine ? '<span class="mute">未列</span>' : '')],
     ];
     let filter = 0, sort = -1, turn = 0;
     box().innerHTML = `${cut > 0 ? `<p class="note">一次最多比對 ${int(MAX_LIST)} 家，後面 ${int(cut)} 家沒有比對，請分批貼上。</p>` : ''}
@@ -496,9 +496,9 @@ function check() {
     box().querySelectorAll('[data-s]').forEach((b) => { b.onclick = () => { sort = sort === +b.dataset.s ? -1 : +b.dataset.s; paint(); }; });
     paint();
     document.getElementById('xls').onclick = () => {
-      const head = ['輸入', '公司名稱', '統一編號', '股票代號', '稅籍狀態', '健檢分數', '分數用到的資料類別', `設備採購（${span()}）`, '設備採購新台幣合計(元)', '設備公告數', '擴產公告數', '工廠數', '裁罰數', '罰鍰合計(元)', '風險警示', '風險留意', '勞退滯納筆數', '備註'];
-      const out = rows.map((r) => (r.c ? [r.input, r.c.name, r.c.ban, r.c.code, ['營業中', '停業名單', '非營業中'][r.c.tax] ?? '查無', r.c.score, `${r.c.cover}/${coverOf(r.c.code).length}`, amount(r), totals(r.eq).TWD?.sum ?? '', r.eq.length, r.exp.length, r.c.factories, r.c.penalties, r.c.fines, r.c.alerts, r.c.watches, r.c.late, r.eq.some((x) => x.status === 'review') ? '金額含待核對公告' : '']
-        : [r.input, ...Array(16).fill(''), r.hits.length ? '有多個可能，未比對' : '查無此公司']));
+      const head = ['輸入', '公司名稱', '統一編號', '股票代號', '稅籍狀態', '健檢分數', '分數用到的資料類別', `設備採購（${span()}）`, '設備採購新台幣合計(元)', '設備公告數', '擴產公告數', '工廠數', '裁罰數', '罰鍰合計(元)', '未列金額的裁罰數', '風險警示', '風險留意', '勞退滯納筆數', '備註'];
+      const out = rows.map((r) => (r.c ? [r.input, r.c.name, r.c.ban, r.c.code, ['營業中', '停業名單', '非營業中'][r.c.tax] ?? '查無', r.c.score, `${r.c.cover}/${coverOf(r.c.code).length}`, amount(r), totals(r.eq).TWD?.sum ?? '', r.eq.length, r.exp.length, r.c.factories, r.c.penalties, r.c.fines, r.c.nofine, r.c.alerts, r.c.watches, r.c.late, r.eq.some((x) => x.status === 'review') ? '金額含待核對公告' : '']
+        : [r.input, ...Array(17).fill(''), r.hits.length ? '有多個可能，未比對' : '查無此公司']));
       const url = URL.createObjectURL(new Blob([xlsx([head, ...out], '名單健檢')], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
       const a = Object.assign(document.createElement('a'), { href: url, download: `名單健檢-${today()}.xlsx` });
       document.body.append(a); a.click(); a.remove();

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { FILES, GROUPS } from './sources.mjs';
 import { readRaw, listed, pick, codeOf, penaltyKey, readTax, isStale, partName, plainError } from './lib.mjs';
 import { readReg, readHistory } from './bulk.mjs';
-import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roomKey, roomBucket } from '../site/lib/normalize.js';
+import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roomKey, roomBucket, penaltyRemark } from '../site/lib/normalize.js';
 import { nameBucket, shardOf, groupBy, monthsAgo } from '../site/lib/search.js';
 import { parseAnnouncement, markDuplicates } from '../site/lib/announce.js';
 import { riskSignals, healthScore, taxInfo, regOk, ORGS } from '../site/lib/risk.js';
@@ -38,7 +38,7 @@ for (const f of await readRaw('factory')) {
 const tax = new Map(), taxName = new Map();
 for (const [id, st] of [['tax_A', 0], ['tax_X', 1], ['tax_Y', 2]]) for await (const [ban, name, addr, cap, date, org, ind, parent, susp, noInv = ''] of readTax(id)) {
   if (tax.has(ban)) continue;
-  const o = ORGS.indexOf(org), t = [name, addr, cap, date, o < 0 ? org : o, ind, st, susp, parent, noInv];
+  const o = ORGS.indexOf(org), t = [name, addr.replace(/(?<=[東西南北中]) +(?=區)/, ''), cap, date, o < 0 ? org : o, ind, st, susp, parent, noInv];
   while (t.at(-1) === '') t.pop();
   tax.set(ban, t);
   if (/分公司|辦事處/.test(org)) continue;
@@ -59,7 +59,8 @@ for (const c of cos.values()) {
 const LAWS = { lab_lsa: '勞動基準法', lab_osh: '職業安全衛生法', lab_gender: '性別平等工作法', lab_pension: '勞工退休金條例', lab_job: '就業服務法', lab_accident: '勞工職業災害保險及保護法', lab_age: '中高齡者及高齡者就業促進法', lab_union: '工會法' };
 const seen = new Set();
 let dropped = 0;
-function penalize(rawName, p) {
+let revoked = 0, amended = 0;
+function penalize(rawName, p, remark) {
   const name = legalEntity(rawName);
   if (!/公司$/.test(name)) return; // 個人與商號不收
   const site = nfkc(rawName).replace(/\([^)]*\)/g, '').trim(); // 去掉負責人姓名
@@ -70,14 +71,17 @@ function penalize(rawName, p) {
   // 公司名稱依法不得相同；同名不同統編多半是分公司，因此有上市櫃公司時歸給本公司。
   const ban = same ? '' : fromTax(name);
   const hits = co?.length === 1 ? co : same ?? [cos.get(ban) ?? add({ id: ban || `n:${nameKey(name)}`, ban, name, short: '', code: '', market: '', industry: '', factories: [], penalties: [] })];
+  const { st, fixed, void: gone } = penaltyRemark(remark), fix = { ...(st && { st }), ...(gone && { void: 1 }), ...(fixed && p.fine && fixed !== p.fine && { fine: fixed, was: p.fine }) };
+  if (gone) revoked++; if (fix.was) amended++;
   // 勞退金滯納是遲繳，不是裁罰；分開放，才不會灌大裁罰數。
-  for (const c of hits) if (p.late) (c.late ??= []).push([p.date, p.fine]); else c.penalties.push({ ...p, name: site, match: 'name' });
+  for (const c of hits) if (p.late) { if (!fix.void) (c.late ??= []).push([p.date, fix.fine ?? p.fine]); } else c.penalties.push({ ...p, ...fix, name: site, match: 'name' });
 }
 for (const [id, law] of Object.entries(LAWS)) for (const r of await readRaw(id)) penalize(pick(r, '事業單位名稱或負責人'), {
   group: 'labor', src: 'labor', date: isoDate(pick(r, '處分日期')) || isoDate(pick(r, '公告日期')), agency: pick(r, '主管機關'), no: pick(r, '處分字號'),
   law: cut(pick(r, '違法法規法條') || law, 120), fact: cut(pick(r, '違反法規內容').replace(/\s+/g, ' '), 160), fine: toInt(pick(r, '罰鍰金額', '處分金額或滯納金')),
   late: /未按時繳納.*滯納金/.test(pick(r, '違反法規內容')),
-});
+}, r['備註說明']);
+console.log(`裁罰備註：已撤銷 ${revoked}，依備註更正金額 ${amended}`);
 for (const r of await readRaw('moenv')) penalize(pick(r, 'name'), {
   group: 'moenv', src: 'moenv', date: isoDate(pick(r, 'date')), agency: '環境部', no: pick(r, 'no'), law: cut(pick(r, 'low'), 120), fact: cut(pick(r, 'fact') || pick(r, 'case'), 160), fine: toInt(pick(r, 'fine')),
 });
@@ -173,7 +177,7 @@ const today = twDate();
 await rm(out, { recursive: true, force: true });
 await mkdir(join(out, 'shard'), { recursive: true });
 const shards = Array.from({ length: 1000 }, () => ({}));
-const cols = ['id', 'ban', 'name', 'short', 'code', 'market', 'industry', 'factories', 'penalties', 'fines', 'alerts', 'watches', 'late', 'sameName', 'tax', 'score', 'cover', 'en', 'web', 'since'];
+const cols = ['id', 'ban', 'name', 'short', 'code', 'market', 'industry', 'factories', 'penalties', 'fines', 'alerts', 'watches', 'late', 'sameName', 'tax', 'score', 'cover', 'en', 'web', 'since', 'nofine'];
 const L = [], O = [];
 for (const c of cos.values()) {
   // 去重與計分都算完原文後，最後才整理標點。
@@ -187,7 +191,7 @@ for (const c of cos.values()) {
   const same = c.code ? 1 : new Set(byName.get(nameKey(c.name))).size;
   const hs = h(sig);
   const cnt = (l) => sig.filter((s) => s.level === l).length;
-  (c.code ? L : O).push([c.id, c.ban, c.name, c.short, c.code, c.market, c.industry, c.factories.length, c.penalties.length, c.penalties.reduce((s, p) => s + (p.fine ?? 0), 0), cnt('alert'), cnt('watch'), c.late?.length ?? 0, same, tax.get(c.ban)?.[6] ?? null, hs.score, hs.cover.length, c.en ?? '', c.web ?? '', c.since ?? '']);
+  (c.code ? L : O).push([c.id, c.ban, c.name, c.short, c.code, c.market, c.industry, c.factories.length, c.penalties.length, c.penalties.reduce((s, p) => s + (p.void ? 0 : p.fine ?? 0), 0), cnt('alert'), cnt('watch'), c.late?.length ?? 0, same, tax.get(c.ban)?.[6] ?? null, hs.score, hs.cover.length, c.en ?? '', c.web ?? '', c.since ?? '', c.penalties.filter((p) => !p.void && !p.fine).length]);
   // 未上市櫃公司把名稱也放進明細檔，打開公司頁就不必先下載整份清單。
   const rec = { ...(!c.code && { name: c.name, sameName: same }), ...x, ...(c.factories.length && { factories: c.factories }), ...(c.penalties.length && { penalties: c.penalties }), ...(c.late && { late: c.late }) };
   if (Object.keys(rec).length) shards[n][c.id] = rec;

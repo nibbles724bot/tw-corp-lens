@@ -117,7 +117,7 @@ export const coverOf = (code) => (code ? COVER : COVER.slice(0, -1));
 
 /** 健檢分數。cover 是這個分數實際用到的資料類別；沒有財報的公司分數高，不代表財務健全。 */
 export function healthScore(signals, { biz, history, ban, tax, registry, finance, code, penalties = [], today = twDate() }) {
-  const n = penalties.filter((p) => p.group !== 'sfb' && p.date >= monthsAgo(today, 12)).length;
+  const n = penalties.filter((p) => !p.void && p.group !== 'sfb' && p.date >= monthsAgo(today, 12)).length;
   const keys = [...signals.map((s) => s.key), ...(n ? [n >= 5 ? 'finesMany' : 'finesSome'] : [])];
   const worst = new Map();
   for (const k of keys) { const [g, pts] = POINTS[k]; if (pts && !(worst.get(g)?.points >= pts)) worst.set(g, { key: k, points: pts, title: POINTS[k][2] }); }
