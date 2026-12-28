@@ -1,4 +1,4 @@
-import { slimBad, slimGood, slimOsha, slimTrade, slimCitd, slimMkt, slimOversea, slimNhi } from './slim.mjs';
+import { slimBad, slimGood, slimOsha, slimTrade, slimCitd, slimMkt, slimOversea, slimNhi, slimLienTpe, slimLienNtp, slimLienTnn, slimBoard } from './slim.mjs';
 import { twDate } from '../site/lib/normalize.js';
 
 // 所有來源。url 為函式時，執行期向 data.gov.tw 查目前的官方下載網址。
@@ -82,6 +82,12 @@ export const FILES = [
   f('sub_mkt', 'subsidy', TRADE + 'F76DE2E5DF89B3E0', 'csv', ds(146650), { slim: slimMkt, maxAgeH: 24 * 6 }),
   f('sub_oversea', 'subsidy', TRADE + 'DA883A820CCFC8E2', 'csv', ds(179522), { slim: slimOversea, maxAgeH: 24 * 6 }),
   f('nhi_close', 'nhi', () => allFiles(26767, 'ODS', nhiYears()), 'ods', ds(26767), { slim: slimNhi, maxAgeH: 24 * 3 }),
+  f('lien_A', 'lien', () => fromCatalog(121574, 'CSV'), 'csv', ds(121574), { slim: slimLienTpe }),
+  f('lien_F', 'lien', 'https://data.ntpc.gov.tw/api/datasets/5a6fda8d-c383-42de-a309-67df68d85495/csv/file', 'csv', ds(124012), { slim: slimLienNtp }),
+  f('lien_D', 'lien', async () => (await Promise.all([139900, 150785, 163922, 168956, 172978, 176747].map((i) => allFiles(i, 'CSV')))).flat(), 'csv', ds(176747), { slim: slimLienTnn, maxAgeH: 24 * 6 }),
+  f('board_L', 'board', TWSE + 't187ap11_L', 'json', ds(22811), { slim: slimBoard }),
+  f('board_O', 'board', TPEX + 'mopsfin_t187ap11_O', 'json', ds(22812), { slim: slimBoard }),
+  f('board_R', 'board', TPEX + 'mopsfin_t187ap11_R', 'json', ds(107015), { slim: slimBoard }),
   f('nhi_open', 'nhi', () => allFiles(26769, 'ODS', nhiYears()), 'ods', ds(26769), { slim: slimNhi, maxAgeH: 24 * 3 }),
 ];
 
@@ -94,7 +100,9 @@ export const GROUPS = [
   { id: 'trading', name: '變更交易、管理股票與停止買賣', agency: '證交所、櫃買中心', page: 'https://openapi.twse.com.tw/', note: '' },
   { id: 'control', name: '經營權異動', agency: '證交所、櫃買中心', page: ds(31613), note: '' },
   { id: 'sfb', name: '證券法令與資訊申報裁罰', agency: '金管會證期局、證交所、櫃買中心', page: ds(22817), note: '來源只列近期案件，不是完整歷史。' },
-  { id: 'gcis', name: '公司登記現況（上市櫃與興櫃）', agency: '經濟部商業發展署', page: 'https://findbiz.nat.gov.tw/', note: '每天分批更新。未上市櫃公司看下一項；負責人請到商工登記公示資料查詢。' },
+  { id: 'gcis', name: '公司登記現況（上市櫃與興櫃）', agency: '經濟部商業發展署', page: 'https://findbiz.nat.gov.tw/', note: '每天分批更新。未上市櫃公司看公司登記資料與變更清冊。' },
+  { id: 'lien', name: '動產擔保登記（設備抵押、附條件買賣）', agency: '台北市、新北市、台南市政府', page: ds(124012), note: '只有這三個市公開債務人名稱。台北、新北只列還沒到期也沒註銷的；台南沒有金額、到期日與註銷資料，以公司名稱比對。其他縣市與科學園區要到動產擔保公示查詢網站查。' },
+  { id: 'board', name: '董監事持股與設質明細', agency: '證交所、櫃買中心', page: ds(22811), note: '只有上市、上櫃與興櫃公司，每月更新。' },
   { id: 'reg', name: '公司登記資料：登記狀態與實收資本額', agency: '經濟部商業發展署', page: ds(91681), note: '只含稅籍還在營業的公司，每週更新。不含負責人，也看不出過去曾停業或復業。' },
   { id: 'history', name: '公司設立、變更與解散清冊', agency: '經濟部商業發展署', page: ds(6048), note: '2013 年 2 月起逐月公布。每次變更只列變更後的內容，本站和前一筆比較才知道改了什麼；第一筆沒有前一筆可比。一個月內多次變更只看得到一次。' },
   { id: 'nhi', name: '健保投保單位成立與停歇業', agency: '衛福部健保署', page: ds(26767), note: '只取今年與去年，且單位名稱與公司全名相同才列。公司可能有好幾個投保單位，註銷其中一個不代表沒有員工。' },

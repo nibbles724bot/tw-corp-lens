@@ -78,7 +78,8 @@ export function isStale(f, st, now = Date.now()) {
   return !st?.fetchedAt || ['mops', 'trading'].includes(f.group) || now - Date.parse(st.fetchedAt) > 24 * 3600e3;
 }
 const PART = { L: '上市', O: '上櫃', R: '興櫃', A: '營業中', X: '停業', Y: '非營業中' };
-export const partName = (id) => PART[id.split('_')[1]] ?? '';
+const LIEN = { lien_A: '台北市', lien_F: '新北市', lien_D: '台南市' };
+export const partName = (id) => LIEN[id] ?? PART[id.split('_')[1]] ?? '';
 /** 錯誤訊息轉成看得懂的話；不認得的照原文。 */
 export const plainError = (e = '尚未抓取') => (/terminated|fetch failed|aborted|timeout|ECONN|HTTP 5/i.test(e) ? '對方網站中途斷線或沒有回應，下次更新會重抓' : e);
 

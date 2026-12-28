@@ -308,13 +308,15 @@ async function company(id, alive) {
     <div class="kpi"><span>政府標案</span><b id="tn">…</b></div></div>`;
   const trade = biz.trade && (biz.trade[1] || biz.trade[2] ? `有${biz.trade[1] ? '進口' : ''}${biz.trade[1] && biz.trade[2] ? '、' : ''}${biz.trade[2] ? '出口' : ''}資格` : '曾登記，目前沒有進出口資格');
   const taxS = tax && (tax.status ? `<span class="bad">${esc(taxText(tax))}</span>` : esc(taxText(tax))), regS = g?.status || reg?.status;
+  const rep = g?.chair ? [g.chair, isoDate(g.changed ?? '')] : Array.isArray(biz.rep) ? biz.rep : biz.rep ? [biz.rep, ev[0]?.[0]] : null;
   const about = `${facts([
     ['稅籍', taxS ?? '查無'],
     ['公司登記', regS && `<span class="${regOk(regS) ? '' : 'bad'}">${esc(regS)}</span>`, g?.changed ? `最近核准變更 ${esc(isoDate(g.changed))}` : ''],
     [taxSince ? '稅籍登記日' : '設立', since && `${esc(since)}`, since && `${years(since) ? `滿 ${years(since)} 年` : '未滿 1 年'}${taxSince ? '，公司可能更早就成立' : ''}`],
     [g?.paid || reg?.paid ? '資本總額' : reg?.capital ? '登記資本額' : '稅籍資本額', (reg?.capital || tax?.capital) && money(reg?.capital || tax.capital)],
     ['實收資本額', (g?.paid || reg?.paid) && money(g?.paid || reg.paid)],
-    ['代表人', g?.chair && esc(g.chair)],
+    ['代表人', rep && esc(rep[0]), rep?.[1] ? `${esc(rep[1])} 登記` : ''],
+    ['停復業註記', g?.case && esc(g.case)],
     ['組織', tax?.org && esc(tax.org)],
     ['營業項目', tax?.industry && esc(tax.industry)],
     ['統一發票', tax?.noInvoice && '免用統一發票', '多半是每月營業額很小的營業人'],
@@ -322,7 +324,7 @@ async function company(id, alive) {
     ['地址', tax?.address && esc(tax.address), tax?.address && map(tax.address)],
     ['網站', c.web && ext(c.web, c.web.replace(/^https?:\/\/(www\.)?|\/$/g, ''))],
   ])}${tax?.parent ? `<p>這是分支機構，總機構統編 <a href="#/c/${esc(tax.parent)}">${esc(tax.parent)}</a>。裁罰與公告多半記在總機構名下。</p>` : ''}
-    ${c.code || !c.ban ? '' : `<p class="sub">負責人與停復業註記沒有收進本站，請到${ext(findbiz, '商工登記公示資料')}用統編查。</p>`}${from(...(tax ? ['tax'] : []), ...(g?.status ? ['gcis'] : reg ? ['reg'] : []), ...(trade ? ['trade'] : []))}`;
+    ${c.code || !c.ban ? '' : `<p class="sub">${rep ? '' : `代表人沒有收到：${esc(db.meta.histFrom ?? '')} 之後沒有設立或變更登記。`}董監事與停復業註記請到${ext(findbiz, '商工登記公示資料')}用統編查。</p>`}${from(...(tax ? ['tax'] : []), ...(g?.status ? ['gcis'] : reg ? ['reg'] : []), ...(rep && !g?.chair ? ['history'] : []), ...(trade ? ['trade'] : []))}`;
   const fin = f ? `<div class="figures small">${[['營業收入', k(f.revenue)], ['本期淨利', k(f.net), f.net < 0], ['負債比', p1(rt.debt), rt.debt > LIMITS.debtRatio], ['流動比率', p1(rt.current), rt.current != null && rt.current < LIMITS.currentRatio], ['淨值／股本', p1(rt.equityToCapital), rt.equityToCapital != null && rt.equityToCapital < 0.5], ['淨利率', p1(rt.margin)]].map(([a, b, bad]) => `<div><span>${a}</span><b${bad ? ' class="bad"' : ''}>${b}</b>${bad ? '<span>觸及提醒線</span>' : ''}</div>`).join('')}</div>` : '';
   const good = [...(biz.good ?? []).map(([a, b, why, org]) => [a, `政府採購優良廠商`, `${why}。${org}，獎勵到 ${b}`, null]), ...(biz.sub ?? []).map(([y, t, n]) => [String(y), t, '政府補助', n])];
 
@@ -338,6 +340,7 @@ async function company(id, alive) {
   const n = (x) => (x ? `（${int(x)}）` : '');
   const nearN = near ? Math.max(0, near[0] - (near[1].some((x) => x[0] === c.ban) || (!tax.status && !/分公司|辦事處/.test(tax.org)) ? 1 : 0)) : 0;
   const life = lifeData({ ev, since, from: bizOk && db.meta.histFrom, capital: g?.paid || reg?.paid || reg?.capital || tax?.capital, today: today(), penalties });
+  const lienCity = /^(?:台|臺)北市/.test(tax?.address ?? '') ? '台北市' : /^新北市/.test(tax?.address ?? '') ? '新北市' : /^(?:台|臺)南市/.test(tax?.address ?? '') ? '台南市' : '';
   const secs = [
     { hid: 'h-risk', tab: '風險', o: 1, html: risk },
     life && { hid: 'h-life', tab: '歷程', o: 2, html: `<h2 id="h-life">資本額與重要變更</h2><div class="life" id="life"></div>${life.full ? '' : `<p class="sub">從 ${esc(life.start.slice(0, 7))} 畫起，更早的變更沒有資料。</p>`}` },
@@ -352,6 +355,8 @@ async function company(id, alive) {
     sec('h-osha', '職災', `重大職業災害${n(biz.osha?.length)}`, biz.osha && `<ul class="rows">${biz.osha.map(([d, t, m, w]) => `<li><time>${esc(d)}</time><div>${esc(t)}<p class="sub">${esc(w)}</p></div><span class="num">${m ? `罹災 ${int(m)} 人` : ''}</span></li>`).join('')}</ul>${from('osha')}`, '沒有列名', ['osha']),
     sec('h-bad', '停權', '政府採購停權紀錄', biz.bad && `<ul class="rows">${biz.bad.map(([a, b, why, org, cs]) => `<li><time>${esc(a)}</time><div>${esc(why)}<p class="sub">${esc(cs)}</p><p class="sub">${esc(org)}刊登，停權到 ${esc(b)}</p></div><span></span></li>`).join('')}</ul>${from('pccbad')}`, '目前沒有被停權', ['pccbad']),
     sec('h-fac', '工廠', `工廠登記${n(factories.length)}`, factories.length && more(factories, (r) => `<ul class="rows">${r.map((x) => `<li><time>${esc(x.date || '')}</time><div>${esc(x.name)}<p class="sub">${esc(x.address)}　${x.address ? map(x.address) : ''}</p><p class="sub">${[x.no && `登記編號 ${esc(x.no)}`, esc(x.products || x.industry)].filter(Boolean).join('　')}</p></div><span></span></li>`).join('')}</ul>`, 6) + from('factory'), '沒有生產中的工廠', ['factory']),
+    sec('h-lien', '擔保', `動產擔保登記${n(biz.lien?.length)}`, biz.lien && `<p class="mute">用設備借款或分期購買時會辦的登記，很常見，不計入健檢分數。${biz.lien.some((x) => x[1] >= 0) ? '金額是登記的擔保額度，不是目前欠款；同一筆債權可能登記好幾次，所以不加總。' : ''}${biz.lien.some((x) => x[1] < 0) ? '台南市的清冊沒有金額、到期與註銷資料，列出的可能已經結清。' : ''}</p>${more(biz.lien, (r) => `<ul class="rows">${r.map(([d, kd, who, amt, , end, city, no, what]) => `<li><time>${esc(d)}</time><div>${['動產抵押', '附條件買賣', '信託占有'][kd] ?? '動產擔保'}　${esc(who)}<p class="sub">${[what && esc(what), end && `到期 ${esc(end)}`, `${esc(city)}登記編號 ${esc(no)}`].filter(Boolean).join('　')}</p></div><span class="num">${amt ? money(amt) : ''}</span></li>`).join('')}</ul>`, 6)}${from('lien')}`, lienCity ? `${lienCity}公開的清冊裡沒有。設備在其他縣市的要另外查` : '', ['lien']),
+    rec.board && sec('h-board', '董監事', `董監事持股（${int(rec.board.rows.length)}）`, `<p class="mute">${esc(rec.board.ym)} 申報。設質是把股票拿去擔保借款。</p>${more(rec.board.rows, (r) => `<ul class="rows found">${r.map(([t, nm, sh, pl]) => `<li><div>${esc(nm)}<p class="sub">${esc(t)}</p></div><span class="num">${!sh && /法人代表人/.test(t) ? '<span class="mute">由法人持股</span>' : `${int(sh)} 股`}${pl ? `<p class="sub mid">設質 ${sh ? `${Math.round((pl / sh) * 100)}%` : `${int(pl)} 股`}</p>` : ''}</span></li>`).join('')}</ul>`, 8)}${from('board')}`),
     near && sec('h-near', '同址', `同一地址的其他公司${n(nearN)}`, nearN && `<p class="mute">門牌與樓層都相同、目前營業中的公司，不含分公司。${nearN >= 20 ? '家數很多，常見於商務中心、會計事務所或共用辦公室。' : '可能是關係企業，也可能只是同一棟的鄰居或前後任租客。'}</p>${more(near[1].filter((x) => x[0] !== c.ban).slice(0, 30), (r) => `<ul class="rows found">${r.map(([b, nm, d]) => `<li><div><a href="#/c/${esc(b)}">${esc(nm)}</a><p class="sub">統編 ${esc(b)}</p></div><span class="mute">${d ? `${esc(String(d).slice(0, 7))} 設立` : ''}</span></li>`).join('')}</ul>`, 5)}${nearN > 30 ? `<p class="sub">只列最近設立的 30 家。</p>` : ''}${from('tax')}`, '沒有別家公司登記在同一門牌與樓層', ['tax']),
     { hid: 'h-ten', tab: '標案', dyn: 1, html: '<h2 id="h-ten">政府標案</h2><div id="tenders"></div>' },
     sec('h-good', '補助獎勵', `政府補助與獎勵${n(good.length)}`, good.length && more(good, (r) => `<ul class="rows">${r.map(([d, t, w, m]) => `<li><time>${esc(d)}</time><div>${esc(t)}<p class="sub">${esc(w)}</p></div><span class="num">${m ? money(m) : ''}</span></li>`).join('')}</ul>`, 6) + from(...(biz.sub ? ['subsidy'] : []), ...(biz.good ? ['award'] : [])), '沒有列名（SBIR 未納入）', ['subsidy', 'award']),

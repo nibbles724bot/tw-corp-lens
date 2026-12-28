@@ -21,7 +21,7 @@ export function slimReg(rows) {
   need(rows, '統一編號', '登記狀態', '資本總額', '實收資本額', '核准設立日期');
   return rows.filter((r) => validBan(r['統一編號'])).map((r) => [r['統一編號'], nfkc(r['登記狀態']), +r['資本總額'] || 0, +r['實收資本額'] || 0, isoDate(r['核准設立日期'])]);
 }
-/** 逐月清冊 → [統編, 日期, 資本額, 代表人, 地址鍵]。代表人只用來判斷有沒有換人，不會輸出到網站。 */
+/** 逐月清冊 → [統編, 日期, 資本額, 代表人, 地址鍵]。網站只列目前的代表人，不列前任姓名。 */
 export function slimMonth(rows, kind) {
   const d = { new: '核准設立日期', chg: '核准變更日期', dis: '核准解散日期' }[kind];
   need(rows, '統一編號', '代表人', '資本額', d);
@@ -109,5 +109,7 @@ export async function readHistory(raw) {
     last.set(r[0], r);
   }
   for (const m of months) if (has('dis', m)) for await (const r of lines(join(dir, `dis-${m}.ndjson`))) if (!dissolved.has(r[0])) dissolved.set(r[0], r[1]);
-  return { ev, dissolved, from: use.length ? `${use[0].slice(0, 4)}-${use[0].slice(4)}` : null };
+  // 目前代表人：最近一次設立或變更登記上的姓名。有缺字的不列。
+  const rep = new Map(); for (const [ban, r] of last) if (r[3] && !odd.test(r[3])) rep.set(ban, [r[3], r[1]]);
+  return { ev, dissolved, rep, from: use.length ? `${use[0].slice(0, 4)}-${use[0].slice(4)}` : null };
 }

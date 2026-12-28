@@ -110,6 +110,11 @@ for (const m of ['L', 'O']) {
   }
   for (const r of await readRaw(`control_${m}`)) { const c = byCode.get(codeOf(r)); if (c) ex(c.id).control = { date: isoDate(pick(r, '經營權異動日期')), detail: cut(pick(r, '經營權異動說明').replace(/\s+/g, ' '), 240) }; }
 }
+for (const id of ['board_L', 'board_O', 'board_R']) for (const [code, ym, ...r] of await readRaw(id)) {
+  const c = byCode.get(code); if (!c) continue;
+  const b = (ex(c.id).board ??= { ym: `${+ym.slice(0, 3) + 1911}-${ym.slice(3)}`, rows: [] });
+  if (!b.rows.some((x) => x.join() === r.join())) b.rows.push(r);
+}
 const trade = (code, t) => { const c = byCode.get(code); if (c) (ex(c.id).trading ??= []).push(t); };
 const altDate = status.alter_L?.fetchedAt ? twDate(status.alter_L.fetchedAt) : '';
 for (const r of await readRaw('alter_L')) if (codeOf(r)) trade(codeOf(r), { title: '列為變更交易方法股票', detail: '財務或資訊揭露未達交易所標準時會被列入', date: altDate });
@@ -128,10 +133,20 @@ for (const [ban, e] of hist.ev) {
   if (known.length) bz(ban).ev = known.slice(0, tax.get(ban)?.[6] === 2 ? 3 : 12);
   if (blank) bz(ban).evx = blank;
 }
+// 代表人的登記日和最近一筆變更相同時只存姓名，省空間。
+for (const [ban, [name, date]] of hist.rep) if (!hist.dissolved.has(ban) && biz.has(ban)) { const b = bz(ban); b.rep = b.ev?.[0]?.[0] === date ? name : [name, date]; }
 const list = async (id, key, latest = 0) => { for (const [ban, ...r] of await readRaw(id)) (bz(ban)[key] ??= []).push(r); if (latest) for (const b of biz.values()) b[key]?.sort((a, c) => (a[0] < c[0] ? 1 : -1)); };
 for (const [id, key] of [['pcc_bad', 'bad'], ['osha', 'osha'], ['pcc_good', 'good'], ['sub_citd', 'sub'], ['sub_mkt', 'sub'], ['sub_oversea', 'sub']]) await list(id, key);
 for (const b of biz.values()) for (const k of ['osha', 'sub', 'good']) if (b[k]?.length > 1) b[k].sort((x, y) => (x[0] < y[0] ? 1 : -1));
 for (const [ban, ...r] of await readRaw('trade')) bz(ban).trade = r;
+// 動產擔保：到期的不列；台南只有名稱，對到唯一一家公司才算。
+const now = twDate(), lienSeen = new Set();
+for (const id of ['lien_A', 'lien_F', 'lien_D']) for (const [who, ...r] of await readRaw(id)) {
+  const ban = who.startsWith('n:') ? fromTax(who.slice(2)) : who, k = `${ban}|${r.join('|')}`;
+  if (!tax.has(ban) || (r[5] && r[5] < now) || lienSeen.has(k)) continue;
+  lienSeen.add(k); (bz(ban).lien ??= []).push(r);
+}
+for (const b of biz.values()) b.lien?.sort((x, y) => (x[0] < y[0] ? 1 : -1));
 // 健保：單位名稱和公司全名相同才算，之後（同月或更晚）又成立的不列。
 const opened = new Map();
 for (const [ban, ym] of await readRaw('nhi_open')) if (!(opened.get(ban) >= ym)) opened.set(ban, ym);
