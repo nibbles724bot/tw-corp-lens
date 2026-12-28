@@ -28,6 +28,7 @@ export function ratios(f) {
   const div = (a, b) => (a != null && b ? a / b : null);
   return { debt: div(f.liabilities, f.assets), current: div(f.currentAssets, f.currentLiabilities), equityToCapital: f.capital > 0 ? div(f.equity, f.capital) : null, margin: f.revenue > 0 ? div(f.net, f.revenue) : null, gross: f.revenue > 0 ? div(f.gross, f.revenue) : null, operating: f.revenue > 0 ? div(f.operating, f.revenue) : null };
 }
+const wan = (n) => (n >= 1e8 ? `${+(n / 1e8).toFixed(2)} 億元` : n >= 1e4 ? `${(+(n / 1e4).toFixed(1)).toLocaleString('en-US')} 萬元` : `${n.toLocaleString('en-US')} 元`);
 const pct = (x) => `${(x * 100).toFixed(1)}%`;
 
 /** 回傳 [{level:'alert'|'watch', title, detail, date, src}]，alert 在前。 */
@@ -57,19 +58,19 @@ export function riskSignals({ biz = {}, code, tax, finance: f, pledge, registry,
   // ── 未上市櫃公司也有的資料
   const y1 = monthsAgo(today, 12), y3 = monthsAgo(today, 36), since = registry?.since || tax?.since;
   if (!code && since && !tax?.status && !dissolved) {
-    if (since >= monthsAgo(today, 12 * LIMITS.youngYears)) add('young', 'watch', `設立未滿 ${LIMITS.youngYears} 年`, '還沒有完整年度的報稅與財務資料可以看', 'tax', since);
-    else if (since >= monthsAgo(today, 12 * LIMITS.newYears)) add('newish', 'watch', `設立未滿 ${LIMITS.newYears} 年`, '營運歷史較短', 'tax', since);
+    if (since >= monthsAgo(today, 12 * LIMITS.youngYears)) add('young', 'watch', `設立未滿 ${LIMITS.youngYears} 年`, '成立時間太短，還沒有一整年的報稅資料可以看', 'tax', since);
+    else if (since >= monthsAgo(today, 12 * LIMITS.newYears)) add('newish', 'watch', `設立未滿 ${LIMITS.newYears} 年`, '成立不久，過去的紀錄比較少', 'tax', since);
   }
   const ev = biz.ev ?? [], y = ev.filter((e) => e[0] >= y1), rep = y.filter((e) => e[1] & EV.rep), moved = y.filter((e) => e[1] & EV.zone);
   if (!code && rep.length) {
-    if (moved.length) add('repMove', 'watch', '近 12 個月換了代表人，也搬到別的行政區', '兩者都換，實際經營者可能已經不同，建議確認股權與經營團隊', 'history', rep[0][0]);
-    else if (rep.length > 1) add('repMany', 'watch', `近 12 個月換了 ${rep.length} 次代表人`, '建議確認實際經營者與更換原因', 'history', rep[0][0]);
-    else add('repOnce', 'watch', '近 12 個月換過代表人', '可能是接班或股權移轉，建議確認原因', 'history', rep[0][0]);
+    if (moved.length) add('repMove', 'watch', '近 12 個月換了代表人，也搬到別的行政區', '人和地點都換了，實際經營的可能已經是另一批人。可以請對方說明現在由誰經營', 'history', rep[0][0]);
+    else if (rep.length > 1) add('repMany', 'watch', `近 12 個月換了 ${rep.length} 次代表人`, '短時間換好幾次比較少見。可以問對方更換的原因，以及現在由誰經營', 'history', rep[0][0]);
+    else add('repOnce', 'watch', '近 12 個月換過代表人', '可能是接班，也可能是公司轉手，可以問對方原因', 'history', rep[0][0]);
   }
   const down = !code && ev.find((e) => e[0] >= y3 && e[1] & EV.down);
-  if (down) add('capDown', 'watch', '近 3 年曾減資', `登記資本額從 ${down[2].toLocaleString('en-US')} 元減為 ${down[3].toLocaleString('en-US')} 元`, 'history', down[0]);
+  if (down) add('capDown', 'watch', '近 3 年曾減資', `從 ${wan(down[2])}減少到 ${wan(down[3])}。可能是把錢退還股東，也可能是用來彌補虧損，可以問對方原因`, 'history', down[0]);
   const up = !code && y.find((e) => e[1] & EV.up && e[3] >= e[2] * LIMITS.capSurge);
-  if (up) add('capUp', 'watch', `近 12 個月資本額增為 ${+(up[3] / up[2]).toFixed(1)} 倍`, `從 ${up[2].toLocaleString('en-US')} 元增為 ${up[3].toLocaleString('en-US')} 元。可能是擴大營運，也可能只為了提高帳面資本，建議確認股款來源與用途`, 'history', up[0]);
+  if (up) add('capUp', 'watch', `近 12 個月資本額增為 ${+(up[3] / up[2]).toFixed(1)} 倍`, `從 ${wan(up[2])}增加到 ${wan(up[3])}。可能真的在擴大營運，也可能只是讓公司看起來比較有規模。可以請對方提供股款存入的證明`, 'history', up[0]);
   if (tax?.noInvoice && !tax.status) add('noInvoice', 'watch', '免用統一發票', '多半是每月營業額很小的營業人，請用存摺或報稅資料核對營收', 'tax');
   if (biz.nhi) add('nhi', 'watch', '健保投保單位已停歇業', '同名的投保單位已註銷，名單裡也沒有看到重新成立。可能已沒有員工，也可能併入其他投保單位', 'nhi', biz.nhi);
   for (const b of (biz.bad ?? []).slice(0, 1)) if (b[1] >= today) add('pccBad', 'alert', '政府採購停權中（拒絕往來廠商）', `${b[2]}。${b[3]}刊登，停權到 ${b[1]}。這不是票據的拒絕往來戶`, 'pccbad', b[0]);
@@ -91,6 +92,21 @@ export function riskSignals({ biz = {}, code, tax, finance: f, pledge, registry,
   if (sfb.length) add('sfb', 'watch', `證券法令或資訊申報裁罰 ${sfb.length} 筆`, sfb[0].fact, 'sfb', sfb[0].date);
   // 警示在前；同一級內新的在前，沒有日期的在後。
   return out.sort((a, b) => (a.level === b.level ? 0 : a.level === 'alert' ? -1 : 1) || (/^\d{4}-/.test(b.date) - /^\d{4}-/.test(a.date)) || (/^\d{4}-/.test(a.date) ? b.date.localeCompare(a.date) : 0));
+}
+
+/**
+ * 近兩年的重大變動有兩種以上時，放在一起提醒。單看每一件都很常見，所以只提醒、不扣分。
+ * 回傳 [[日期, 說明]]（舊到新）；不到兩種就回傳空陣列。
+ */
+export function bigChanges(ev = [], today = twDate()) {
+  const out = [], kinds = new Set();
+  for (const [d, k, a, b] of ev) {
+    if (d < monthsAgo(today, 24) || k & EV.start) continue;
+    const t = [k & EV.rep && '換代表人', k & EV.zone && '搬到別區', k & EV.up && b >= a * LIMITS.capSurge && `資本額增為 ${+(b / a).toFixed(1)} 倍`, k & EV.down && '減資'].filter(Boolean);
+    if (t.length) out.unshift([d, t.join('，')]);
+    for (const x of t) kinds.add(x.slice(0, 4));
+  }
+  return kinds.size > 1 ? out : [];
 }
 
 /**

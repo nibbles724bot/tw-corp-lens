@@ -1,7 +1,7 @@
 import { isoDate, nameKey, validBan, twDate, twTime, looseKey, roomKey, roomBucket } from './lib/normalize.js';
 import { createResolver, nameBucket, matchNames, shardOf, banIn, groupBy, parseList, monthsAgo } from './lib/search.js';
 import { totals } from './lib/announce.js';
-import { riskSignals, healthScore, POINTS, COVER, coverOf, EV, regInfo, regOk, taxInfo, taxText, ratios, ASK_FOR, askText, MANUAL_CHECKS, COURT_WORDS, courtUrl, LIMITS } from './lib/risk.js';
+import { riskSignals, bigChanges, healthScore, POINTS, COVER, coverOf, EV, regInfo, regOk, taxInfo, taxText, ratios, ASK_FOR, askText, MANUAL_CHECKS, COURT_WORDS, courtUrl, LIMITS } from './lib/risk.js';
 import { reconcile } from './lib/reconcile.js';
 import { lifeData, lifeSvg } from './lib/life.js';
 import { xlsx } from './lib/xlsx.js';
@@ -289,9 +289,12 @@ async function company(id, alive) {
   const noted = new Set(hs.items.map((x) => x.key)), fines = hs.items.find((x) => /^fines/.test(x.key));
 
   const alertN = sig.filter((x) => x.level === 'alert').length;
-  const risk = `<h2 id="h-risk">風險訊號</h2><div class="score"><div>
-      <p class="say">${sig.length ? `${[alertN && `${alertN} 項警示`, sig.length - alertN && `${sig.length - alertN} 項留意`].filter(Boolean).join('、')}${hs.items.length ? `，共扣 ${hs.items.reduce((a, x) => a + x.points, 0)} 分` : '，都不扣分'}` : hs.items.length ? `扣 ${hs.items[0].points} 分` : '公開紀錄裡沒有風險訊號'}</p>
-      <p class="sub">用到 ${hs.cover.length}／${hs.total} 類資料${hs.missing.length ? `，沒有${esc(hs.missing.join('、'))}` : ''}。<b class="mid">分數高不代表沒有問題</b>，<a href="#/sources/score">看怎麼算</a></p></div><svg class="meter" aria-hidden="true"><rect class="full" width="100%" height="6"/><rect class="got ${tone(hs.score)}" width="${hs.score}%" height="6" rx="3"/></svg></div>
+  const found = sig.length + (fines ? 1 : 0), cut = 100 - hs.score, noFin = hs.missing.includes('財務報表'), lack = hs.missing.filter((x) => x !== '財務報表');
+  const mix = c.code ? [] : bigChanges(ev, today());
+  const risk = `<h2 id="h-risk">要注意的事</h2><div class="score">
+      <p class="say">${found ? `${!alertN ? `查到 ${found} 件` : alertN === found ? `查到 ${found} 件，${found > 1 ? '都' : ''}比較嚴重` : `查到 ${found} 件，其中 ${alertN} 件比較嚴重`}。${cut ? `健檢分數扣 ${cut} 分。` : '不一定是壞事，所以沒有扣分。'}` : mix.length ? '沒有要扣分的事，但有幾個變動值得一起看。' : '公開紀錄裡沒有查到。'}</p><svg class="meter" aria-hidden="true"><rect class="full" width="100%" height="6"/><rect class="got ${tone(hs.score)}" width="${hs.score}%" height="6" rx="3"/></svg>
+      <p class="sub">${cut ? '' : '100 分只代表公開紀錄沒有扣分的項目，不代表公司安全。'}${noFin ? `<b class="mid">看不到財報，所以不知道賺不賺錢、欠多少債</b>，分數也沒有算進去。` : cut ? '分數只看公開紀錄，不代表全部的狀況。' : ''}${lack.length ? `這次也沒有${esc(lack.join('、'))}的資料。` : ''}<a href="#/sources/score">分數怎麼算</a></p></div>
+    ${mix.length ? `<div class="mix"><b>近兩年的變動，放在一起看</b><ol>${mix.map(([d, t]) => `<li><time>${esc(d)}</time><span>${esc(t)}</span></li>`).join('')}</ol><p>每一件單獨看都很常見。一起出現時，經營的人或做的生意可能已經不同，建議問清楚現在由誰經營、主要做什麼。</p></div>` : ''}
     ${sig.length || fines ? `<ul class="rows sig">${sig.map((s) => `<li><time>${esc(s.date)}</time><div><span class="tag ${s.level === 'alert' ? 'alert' : 'warn'}">${s.level === 'alert' ? '警示' : '留意'}</span><b>${esc(s.title)}</b><p class="sub">${esc(s.detail)}</p><p class="sub">來源：${ext(src(s.src)?.page, src(s.src)?.name.split('：')[0])}</p></div><span class="num">${noted.has(s.key) && pts(s.key) ? `−${pts(s.key)} 分` : ''}</span></li>`).join('')}${fines ? `<li><time></time><div><span class="tag warn">留意</span><b>${esc(fines.title)}</b><p class="sub">明細見下方裁罰紀錄</p></div><span class="num">−${fines.points} 分</span></li>` : ''}</ul>` : ''}
     ${bizOk ? '' : '<p class="note">公司登記與變更紀錄這次沒有載入成功，重新整理可以再試一次。</p>'}`;
   // 稅籍檔的資本額常沒跟著更新；沒有登記現況時，以最近一次增減資後的金額為準。
@@ -299,7 +302,7 @@ async function company(id, alive) {
   const regNow = facts0.dissolved ? '已解散' : g?.status || reg?.status || (tax ? taxText(tax) : '查無'), kp = (cls, t, v, sub = '') => `<div class="kpi ${cls}"><span>${t}</span><b>${v}</b>${sub ? `<p>${sub}</p>` : ''}</div>`;
   const pct = lastCap && Math.round((lastCap[3] / lastCap[2] - 1) * 100);
   const tiles = `<div class="kpis">
-    ${kp(`main ${hs.score < 60 ? 'no' : hs.score < 80 ? 'hm' : 'ok'}`, '健檢分數', `<span class="${tone(hs.score)}">${hs.score}</span><small>／100</small>`, `用到 ${hs.cover.length}／${hs.total} 類資料`)}
+    ${kp(`main ${hs.score < 60 ? 'no' : hs.score < 80 ? 'hm' : 'ok'}`, '健檢分數', `<span class="${tone(hs.score)}">${hs.score}</span><small>／100</small>`, noFin ? '不含財報' : `用到 ${hs.cover.length}／${hs.total} 類資料`)}
     ${kp('in', '資本額', cap ? money(cap) : '—', lastCap ? `<span class="${pct > 0 ? 'up' : 'down'}">${pct > 0 ? '▲' : '▼'} ${Math.abs(pct) >= 1 ? int(Math.abs(pct)) : '不到 1'}%</span>　${esc(lastCap[0].slice(0, 7))}` : cap && c.ban && db.meta.histFrom && bizOk ? '沒有 1% 以上的增減資' : '')}
     ${kp(regNow === '查無' ? '' : facts0.dissolved || tax?.status || ((g?.status || reg?.status) && !regOk(regNow)) ? 'no' : 'ok', '登記狀態', !facts0.dissolved && tax?.status ? esc(taxText(tax)) : esc(regNow), since ? `${taxSince ? '稅籍登記' : '設立'}${years(since) ? `滿 ${years(since)} 年` : '未滿 1 年'}` : '')}
     ${kp(penYear ? 'no' : penalties.length ? 'hm' : okSrc('labor') && okSrc('moenv') ? 'ok' : '', '裁罰', okSrc('labor') || okSrc('moenv') ? `${int(penalties.length)}<small>筆</small>` : '—', penalties.length ? `${fine ? `${unsaid ? `${int(fined.length)} 筆有金額，共` : '合計'} ${money(fine)}<br>` : '來源沒寫金額<br>'}近 12 個月 ${penYear ? `${int(penYear)} 筆` : '沒有'}` : okSrc('moenv') ? '' : '環境部這次未取得')}

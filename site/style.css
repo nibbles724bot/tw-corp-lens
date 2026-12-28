@@ -121,6 +121,7 @@ button.link{min-height:44px;padding:0 4px;border:0;background:none;color:var(--l
 .score p{margin:0}.score .sub{margin-top:3px}
 .meter{display:block;width:100%;height:6px;margin:12px 0 0;border-radius:9px}
 .meter .full{fill:var(--soft)}.meter .got{fill:var(--up)}.meter .got.bad{fill:var(--down)}.meter .got.mid{fill:var(--dot)}
+.mix{margin:16px 0 4px;padding:13px 15px;border-radius:10px;background:var(--watch);color:var(--on-watch)}.mix ol{list-style:none;margin:6px 0;padding:0}.mix li{display:grid;grid-template-columns:6.2em minmax(0,1fr);gap:0 8px;padding:2px 0}.mix p{margin:0;font-size:14px;line-height:1.6}
 .sig{margin-top:10px!important}.sig>li{position:relative;grid-template-columns:minmax(0,1fr) auto!important}.sig>li>time{grid-column:1/-1}.sig>li>time:empty{display:none}.sig>li>div{grid-column:1/-1!important;grid-row:auto!important}
 .sig>li>.num{position:absolute;right:0;top:12px}.sig>li>time:empty+div::before{content:"";float:right;width:4em;height:1.6em}
 .life svg{display:block;max-width:100%}

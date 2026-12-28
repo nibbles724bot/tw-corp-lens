@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { penaltyRemark as r } from '../site/lib/normalize.js';
 import { reconcile } from '../site/lib/reconcile.js';
-import { ratios, healthScore } from '../site/lib/risk.js';
+import { ratios, healthScore, bigChanges, EV } from '../site/lib/risk.js';
 
 test('備註的更正金額', () => {
   assert.equal(r('正確處分金額為300000元。').fixed, 300000);
@@ -39,4 +39,12 @@ test('毛利率與營業利益率', () => {
   const r = ratios({ revenue: 200, gross: 50, operating: -20, net: 10 });
   assert.deepEqual([r.gross, r.operating, r.margin], [0.25, -0.1, 0.05]);
   assert.equal(ratios({ revenue: 0, gross: 5 }).gross, null);
+});
+test('兩種以上的重大變動才放在一起提醒', () => {
+  const t = '2026-12-28', ev = [['2026-04-27', EV.up, 1e6, 9e6], ['2025-04-11', EV.rep | EV.zone], ['2019-05-16', EV.start, 0, 1e6]];
+  assert.deepEqual(bigChanges(ev, t), [['2025-04-11', '換代表人，搬到別區'], ['2026-04-27', '資本額增為 9 倍']]);
+  assert.deepEqual(bigChanges([ev[0]], t), []);
+  assert.deepEqual(bigChanges([['2026-04-27', EV.rep], ['2025-04-11', EV.rep]], t), []);
+  assert.deepEqual(bigChanges([['2026-04-27', EV.rep], ['2026-01-11', EV.up, 1e6, 1.5e6]], t), []);
+  assert.deepEqual(bigChanges([['2026-04-27', EV.rep], ['2023-01-11', EV.zone]], t), []);
 });
