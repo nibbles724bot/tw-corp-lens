@@ -26,7 +26,19 @@ export function parseCsv(text) {
 }
 
 // 罕用字在部分來源會寫成 &#23791; 這種數字實體。
-const unescapeNum = (s) => s.replace(/&#(\d{2,6});/g, (m, n) => (+n >= 0x80 && +n <= 0x10ffff ? String.fromCodePoint(+n) : m));
+export const unescapeNum = (s) => s.replace(/&#(\d{2,6});/g, (m, n) => (+n >= 0x80 && +n <= 0x10ffff ? String.fromCodePoint(+n) : m));
+
+/**
+ * 登記地址 → 「縣市區|道路門牌」。去掉里鄰、樓層與寫法差異，只用來判斷有沒有搬家。
+ */
+export function addrKey(s) {
+  const D = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
+  const t = nfkc(unescapeNum(s)).replace(/臺/g, '台').replace(/\s|\([^)]*\)/g, '').replace(/^桃園縣(.{2})[市鄉鎮]/, '桃園市$1區');
+  const m = t.match(/^(.{2}[縣市])(.{1,3}?[區鄉鎮市])(.*)$/);
+  if (!m) return '';
+  const road = m[3].replace(/^[^\d路街道段巷號]{1,4}[里村](?![路街段巷道])(?=.)/, '').replace(/^\d+鄰/, '').replace(/([一二三四五六七八九十])段/, (x, n) => `${D[n]}段`).replace(/(\d+)號之(\d+)/, '$1-$2號').replace(/(\d+)之(\d+)號/, '$1-$2號').replace(/號.*$/, '號');
+  return `${m[1]}${m[2]}|${road}`;
+}
 
 /** 證交所用中文欄名（有的帶尾端空白），櫃買用英文欄名；統一取值。 */
 export const pick = (r, ...names) => {
@@ -76,7 +88,7 @@ export const partName = (id) => PART[id.split('_')[1]] ?? '';
 export const plainError = (e = '尚未抓取') => (/terminated|fetch failed|aborted|timeout|ECONN|HTTP 5/i.test(e) ? '對方網站中途斷線或沒有回應，下次更新會重抓' : e);
 
 /**
- * 稅籍 CSV 串流 → 每行一筆 [統編, 名稱, 地址, 資本額, 設立日, 組織別, 行業, 總機構統編, 停業日]。
+ * 稅籍 CSV 串流 → 每行一筆 [統編, 名稱, 地址, 資本額, 設立日, 組織別, 行業, 總機構統編, 停業日, 免用發票]。
  * 只留公司組織；回傳筆數。
  */
 export async function parseTax(stream, file) {
@@ -87,7 +99,7 @@ export async function parseTax(stream, file) {
     if (!head) { head = Object.fromEntries(v.map((h, i) => [h, i])); if (head['統一編號'] == null || head['組織別名稱'] == null) throw new Error('稅籍檔欄位與預期不同'); continue; }
     const g = (k) => v[head[k]] ?? '', ban = g('統一編號').padStart(8, '0');
     if (!/公司/.test(g('組織別名稱')) || !validBan(ban)) continue;
-    const rec = [ban, nfkc(unescapeNum(g('營業人名稱'))), nfkc(unescapeNum(g('營業地址'))).replace(/(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])/g, ''), +g('資本額') || 0, isoDate(g('設立日期')), g('組織別名稱'), g('名稱'), g('總機構統一編號'), isoDate(g('停業日期'))];
+    const rec = [ban, nfkc(unescapeNum(g('營業人名稱'))), nfkc(unescapeNum(g('營業地址'))).replace(/(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])/g, ''), +g('資本額') || 0, isoDate(g('設立日期')), g('組織別名稱'), g('名稱'), g('總機構統一編號'), isoDate(g('停業日期')), /^N/i.test(g('使用統一發票')) ? 1 : ''];
     n++;
     if (!out.write(JSON.stringify(rec) + '\n')) await once(out, 'drain');
   }

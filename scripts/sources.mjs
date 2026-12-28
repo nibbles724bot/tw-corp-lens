@@ -1,3 +1,6 @@
+import { slimBad, slimGood, slimOsha, slimTrade, slimCitd, slimMkt, slimOversea, slimNhi } from './slim.mjs';
+import { twDate } from '../site/lib/normalize.js';
+
 // 所有來源。url 為函式時，執行期向 data.gov.tw 查目前的官方下載網址。
 const TWSE = 'https://openapi.twse.com.tw/v1/opendata/', TPEX = 'https://www.tpex.org.tw/openapi/v1/';
 const MOL = 'https://apiservice.mol.gov.tw/OdService/download/';
@@ -10,14 +13,20 @@ export async function fromCatalog(id, format, index = 0) {
   return d[index].resourceDownloadUrl;
 }
 
-/** 逐月檔案取最新的第 n 個。目錄的排列順序會變，所以看說明欄的年月，不看位置。 */
-export const latestMonth = (dist, n = 0) => dist.filter((x) => x.resourceFormat === 'CSV' && /\d{4}年\d{2}月/.test(x.resourceDescription ?? '')).sort((a, b) => b.resourceDescription.localeCompare(a.resourceDescription))[n]?.resourceDownloadUrl;
-async function dissolvedUrl(n) {
-  const r = await fetch('https://data.gov.tw/api/v2/rest/dataset/6049', { signal: AbortSignal.timeout(30e3) });
-  const u = latestMonth((await r.json()).result.distribution, n);
-  if (!u) throw new Error('解散清冊目錄裡找不到月份檔');
+/** 經濟部「公司登記資料」：10 個地區 × 11 個行業。 */
+export const REG_IDS = [44676, 44692, 45644, 45662, 53662, 53664, 54285, 54286, 54287, 54289, 54290, 54291, 54293, 54294, 54295, 54296, 54297, 54298, 91680, 91681, 91682, 91683, 91685, 91686, 91687, 91688, 91689, 91690, 91691, 91692, 91693, 91694, 91695, 91696, 91697, 91698, 91699, 91700, 91701, 91702, 91703, 91704, 91705, 91706, 91709, 91711, 91712, 91713, 91714, 91715, 91716, 91717, 91718, 91719, 91720, 91722, 91723, 91724, 91725, 91726, 91727, 91728, 91729, 91730, 91731, 91732, 108336, 108338, 108341, 108342, 108343, 108347, 108351, 108354, 108363, 108367, 108370, 108371, 108374, 108382, 108383, 108385, 108386, 108389, 108390, 108395, 132183, 132184, 132185, 132186, 132187, 132188, 132189, 132190, 145482, 145483, 145484, 145485, 145486, 145487, 145488, 145489, 145490, 145491, 145492, 145493, 145494, 145495, 145496, 145497];
+/** 逐月清冊的資料集編號。 */
+export const MONTHLY = { chg: 6048, new: 6047, dis: 6049 };
+
+/** 目錄裡所有（或說明符合條件的）檔案網址。 */
+async function allFiles(id, format, re = /./) {
+  const r = await fetch(`https://data.gov.tw/api/v2/rest/dataset/${id}`, { signal: AbortSignal.timeout(30e3) });
+  const u = (await r.json()).result.distribution.filter((x) => x.resourceFormat === format && re.test(x.resourceDescription ?? '')).map((x) => x.resourceDownloadUrl);
+  if (!u.length) throw new Error('政府開放資料目錄裡找不到這個檔案');
   return u;
 }
+/** 健保檔一年一檔；取今年與去年（民國年）。 */
+const nhiYears = () => { const y = +twDate().slice(0, 4) - 1911; return new RegExp(`(?:${y}|${y - 1})\\s*$`); };
 
 export function withKey(url, key) {
   if (!key?.trim()) return url;
@@ -26,6 +35,7 @@ export function withKey(url, key) {
 }
 
 const f = (id, group, url, type, page, extra = {}) => ({ id, group, url, type, page, ...extra });
+const TRADE = 'https://www.trade.gov.tw/OpenData/getOpenData.aspx?oid=';
 export const FILES = [
   f('co_L', 'listed', TWSE + 't187ap03_L', 'json', ds(18419)),
   f('co_O', 'listed', TPEX + 'mopsfin_t187ap03_O', 'json', ds(25036)),
@@ -61,8 +71,18 @@ export const FILES = [
   f('tax_Y', 'tax', 'https://eip.fia.gov.tw/data/BGMOPEN1Y.csv', 'taxcsv', ds(75141), { maxAgeH: 24 * 20 }),
   // 目錄上的金鑰是所有人共用，每日 5,000 次常被用完；有設 MOENV_API_KEY 就用自己的。
   f('moenv', 'moenv', async () => withKey(await fromCatalog(10165, 'JSON'), process.env.MOENV_API_KEY), 'json', ds(10165)),
-  f('diss_0', 'registry', () => dissolvedUrl(0), 'csv', ds(6049)),
-  f('diss_1', 'registry', () => dissolvedUrl(1), 'csv', ds(6049)),
+  // 經濟部大批檔案由 bulk.mjs 處理。
+  f('reg_all', 'reg', null, 'bulk', ds(91681)),
+  f('hist_all', 'history', null, 'bulk', ds(6048)),
+  f('pcc_bad', 'pccbad', 'https://web.pcc.gov.tw/vms/rvlm/rvlmPublicSearch/queryRVFile/json', 'json', ds(5988), { slim: slimBad }),
+  f('pcc_good', 'award', 'https://web.pcc.gov.tw/vms/emlm/emlmPublicSearch/queryEMFile/xml', 'xml', ds(6411), { slim: slimGood }),
+  f('osha', 'osha', () => allFiles(126835, 'CSV'), 'csv', ds(126835), { slim: slimOsha }),
+  f('trade', 'trade', TRADE + '678DFEBC68102C72', 'csv', ds(79641), { slim: slimTrade, maxAgeH: 24 * 6 }),
+  f('sub_citd', 'subsidy', 'https://www.ida.gov.tw/opendata/03/CITD22377_1.csv', 'csv', ds(22377), { slim: slimCitd, maxAgeH: 24 * 6 }),
+  f('sub_mkt', 'subsidy', TRADE + 'F76DE2E5DF89B3E0', 'csv', ds(146650), { slim: slimMkt, maxAgeH: 24 * 6 }),
+  f('sub_oversea', 'subsidy', TRADE + 'DA883A820CCFC8E2', 'csv', ds(179522), { slim: slimOversea, maxAgeH: 24 * 6 }),
+  f('nhi_close', 'nhi', () => allFiles(26767, 'ODS', nhiYears()), 'ods', ds(26767), { slim: slimNhi, maxAgeH: 24 * 3 }),
+  f('nhi_open', 'nhi', () => allFiles(26769, 'ODS', nhiYears()), 'ods', ds(26769), { slim: slimNhi, maxAgeH: 24 * 3 }),
 ];
 
 /** 畫面上「資料來源」頁的分組說明。 */
@@ -74,8 +94,15 @@ export const GROUPS = [
   { id: 'trading', name: '變更交易、管理股票與停止買賣', agency: '證交所、櫃買中心', page: 'https://openapi.twse.com.tw/', note: '' },
   { id: 'control', name: '經營權異動', agency: '證交所、櫃買中心', page: ds(31613), note: '' },
   { id: 'sfb', name: '證券法令與資訊申報裁罰', agency: '金管會證期局、證交所、櫃買中心', page: ds(22817), note: '來源只列近期案件，不是完整歷史。' },
-  { id: 'gcis', name: '公司登記現況（上市櫃與興櫃）', agency: '經濟部商業發展署', page: 'https://findbiz.nat.gov.tw/', note: '每天分批更新。未上市櫃公司請到商工登記公示資料查詢。' },
-  { id: 'registry', name: '公司解散登記清冊', agency: '經濟部商業發展署', page: ds(6049), note: '只收最近兩個月並逐月累積，不含更早的解散，也不含廢止或撤銷。' },
+  { id: 'gcis', name: '公司登記現況（上市櫃與興櫃）', agency: '經濟部商業發展署', page: 'https://findbiz.nat.gov.tw/', note: '每天分批更新。未上市櫃公司看下一項；負責人請到商工登記公示資料查詢。' },
+  { id: 'reg', name: '公司登記資料：登記狀態與實收資本額', agency: '經濟部商業發展署', page: ds(91681), note: '只含稅籍還在營業的公司，每週更新。不含負責人，也看不出過去曾停業或復業。' },
+  { id: 'history', name: '公司設立、變更與解散清冊', agency: '經濟部商業發展署', page: ds(6048), note: '2013 年 2 月起逐月公布。每次變更只列變更後的內容，本站和前一筆比較才知道改了什麼；第一筆沒有前一筆可比。一個月內多次變更只看得到一次。' },
+  { id: 'nhi', name: '健保投保單位成立與停歇業', agency: '衛福部健保署', page: ds(26767), note: '只取今年與去年，且單位名稱與公司全名相同才列。公司可能有好幾個投保單位，註銷其中一個不代表沒有員工。' },
+  { id: 'pccbad', name: '政府採購拒絕往來廠商', agency: '公共工程委員會', page: ds(5988), note: '只列目前仍在停權期間的廠商。這和銀行票據的「拒絕往來戶」是兩回事。' },
+  { id: 'osha', name: '重大職業災害', agency: '勞動部職業安全衛生署', page: ds(126835), note: '以統編比對；早年部分案件沒有統編，不會列出。' },
+  { id: 'trade', name: '出進口廠商登記', agency: '經濟部國際貿易署', page: ds(79641), note: '有登記資格不代表實際有進出口。' },
+  { id: 'subsidy', name: '政府補助：傳統產業技術開發、海外市場開發', agency: '經濟部產業發展署、國際貿易署', page: ds(146650), note: '只含三項計畫，SBIR 等其他補助未納入。' },
+  { id: 'award', name: '政府採購優良廠商', agency: '公共工程委員會', page: ds(6411), note: '只列獎勵期間內的廠商。' },
   { id: 'tax', name: '全國營業（稅籍）登記：營業中、停業、非營業中', agency: '財政部財政資訊中心', page: ds(9400), note: '只收公司組織，獨資與合夥商號未納入。「非營業中」清單每月更新一次。' },
   { id: 'factory', name: '登記工廠名錄', agency: '經濟部產業發展署', page: ds(6569), note: '只收生產中的工廠，已歇業的不在裡面。' },
   { id: 'labor', name: '違反勞動法令事業單位', agency: '勞動部', page: 'https://announcement.mol.gov.tw/', note: '來源沒有統一編號，以公司全名比對。個人商號不列。' },

@@ -27,6 +27,9 @@ export function reconcile(c) {
   const t = c.tax;
   if (t?.status && fac.length) add('tax-factory', '稅籍已停業或非營業中，工廠登記卻還在生產中', [`財政部稅籍：${taxText(t)}`, `工廠登記：生產中 ${fac.length} 筆`],
     ['停業後工廠登記沒有跟著辦理歇業', '公司已合併或改組，工廠登記還掛在舊統編', '兩個機關的更新時間不同']);
+  const rc = c.reg?.paid || c.reg?.capital; // 股份有限公司的稅籍資本額是實收，不是授權總額
+  if (!c.code && rc && t?.capital && Math.abs(rc - t.capital) / rc > 0.01) add('capital-tax', '公司登記與稅籍的資本額不同', [`經濟部登記：${rc.toLocaleString('en-US')} 元`, `財政部稅籍：${t.capital.toLocaleString('en-US')} 元`],
+    ['增資或減資後，其中一邊還沒更新', '兩個機關的更新時間不同']);
   if (t?.name && c.code && nameKey(legalEntity(t.name)) !== own) add('name-tax', '稅籍登記與公開資訊的名稱不同', [`財政部稅籍：${t.name}`, `公開資訊觀測站：${c.name}`],
     ['剛更名，稅籍還沒更新', '用字或外國公司國別的寫法不同']);
 

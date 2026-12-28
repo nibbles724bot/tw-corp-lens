@@ -4,10 +4,11 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { FILES, GROUPS } from './sources.mjs';
 import { readRaw, listed, pick, codeOf, penaltyKey, readTax, isStale, partName, plainError } from './lib.mjs';
+import { readReg, readHistory } from './bulk.mjs';
 import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate } from '../site/lib/normalize.js';
-import { nameBucket, shardOf, groupBy } from '../site/lib/search.js';
+import { nameBucket, shardOf, groupBy, monthsAgo } from '../site/lib/search.js';
 import { parseAnnouncement, markDuplicates } from '../site/lib/announce.js';
-import { riskSignals, healthScore, taxInfo, ORGS } from '../site/lib/risk.js';
+import { riskSignals, healthScore, taxInfo, regOk, ORGS } from '../site/lib/risk.js';
 
 const root = join(import.meta.dirname, '..'), out = join(root, 'site/data');
 const json = async (p, d) => (existsSync(join(root, p)) ? JSON.parse(await readFile(join(root, p))) : d);
@@ -35,9 +36,9 @@ for (const f of await readRaw('factory')) {
 
 // ── 稅籍：營業中 > 停業 > 非營業中，同一統編以前面的為準
 const tax = new Map(), taxName = new Map();
-for (const [id, st] of [['tax_A', 0], ['tax_X', 1], ['tax_Y', 2]]) for await (const [ban, name, addr, cap, date, org, ind, parent, susp] of readTax(id)) {
+for (const [id, st] of [['tax_A', 0], ['tax_X', 1], ['tax_Y', 2]]) for await (const [ban, name, addr, cap, date, org, ind, parent, susp, noInv = ''] of readTax(id)) {
   if (tax.has(ban)) continue;
-  const o = ORGS.indexOf(org), t = [name, addr, cap, date, o < 0 ? org : o, ind, st, susp, parent];
+  const o = ORGS.indexOf(org), t = [name, addr, cap, date, o < 0 ? org : o, ind, st, susp, parent, noInv];
   while (t.at(-1) === '') t.pop();
   tax.set(ban, t);
   if (/分公司|辦事處/.test(org)) continue;
@@ -91,7 +92,7 @@ for (const id of ['sfb_L', 'sfb_O', 'disc_L', 'disc_O']) for (const r of await r
   });
 }
 
-// ── 授信相關
+// ── 風險相關
 const extra = new Map(), ex = (id) => extra.get(id) ?? extra.set(id, {}).get(id);
 for (const m of ['L', 'O']) {
   const inc = new Map((await readRaw(`is_${m}`)).map((r) => [codeOf(r), r]));
@@ -118,11 +119,32 @@ for (const r of await readRaw('alter_O')) {
   if (yes('AlteredTrading')) trade(codeOf(r), { title: '列為變更交易方法股票', detail: '財務或資訊揭露未達櫃買中心標準時會被列入', date });
   if (yes('ManagedStock')) trade(codeOf(r), { title: '列為管理股票', date });
 }
-const gcis = await json('data/gcis.json', {}), dissolved = await json('data/dissolved.json', {});
+// ── 每個統編的公開事實：登記狀態、變更、健保、採購、職災、進出口、補助
+const reg = await readReg(join(root, '.cache/raw')), hist = await readHistory(join(root, '.cache/raw'));
+const biz = new Map(), bz = (ban) => biz.get(ban) ?? biz.set(ban, {}).get(ban);
+for (const [ban, r] of reg) bz(ban).reg = r;
+for (const [ban, e] of hist.ev) {
+  const known = e.filter((x) => x[1]), blank = e.length - known.length;
+  if (known.length) bz(ban).ev = known.slice(0, tax.get(ban)?.[6] === 2 ? 3 : 12);
+  if (blank) bz(ban).evx = blank;
+}
+const list = async (id, key, latest = 0) => { for (const [ban, ...r] of await readRaw(id)) (bz(ban)[key] ??= []).push(r); if (latest) for (const b of biz.values()) b[key]?.sort((a, c) => (a[0] < c[0] ? 1 : -1)); };
+for (const [id, key] of [['pcc_bad', 'bad'], ['osha', 'osha'], ['pcc_good', 'good'], ['sub_citd', 'sub'], ['sub_mkt', 'sub'], ['sub_oversea', 'sub']]) await list(id, key);
+for (const b of biz.values()) for (const k of ['osha', 'sub', 'good']) if (b[k]?.length > 1) b[k].sort((x, y) => (x[0] < y[0] ? 1 : -1));
+for (const [ban, ...r] of await readRaw('trade')) bz(ban).trade = r;
+// 健保：單位名稱和公司全名相同才算，之後（同月或更晚）又成立的不列。
+const opened = new Map();
+for (const [ban, ym] of await readRaw('nhi_open')) if (!(opened.get(ban) >= ym)) opened.set(ban, ym);
+for (const [ban, d, name] of await readRaw('nhi_close')) {
+  const t = tax.get(ban);
+  if (t && d >= monthsAgo(twDate(), 12) && nameKey(name) === nameKey(t[0]) && !(opened.get(ban) >= d.slice(0, 7)) && !(biz.get(ban)?.nhi >= d)) bz(ban).nhi = d;
+}
+// 解散後又恢復登記的，以現在的登記狀態為準。
+const gcis = await json('data/gcis.json', {}), dissolvedAt = (ban) => { const d = hist.dissolved.get(ban); return d && !regOk(gcis[ban]?.status ?? reg.get(ban)?.[0] ?? '') ? d : undefined; };
 for (const c of cos.values()) {
   if (gcis[c.ban]?.name) ex(c.id).registry = gcis[c.ban];
   if (c.chair || c.paid) ex(c.id).filing = { chair: c.chair, paid: c.paid };
-  if (c.ban && dissolved[c.ban]) ex(c.id).dissolved = isoDate(dissolved[c.ban][1]);
+  const d = c.ban && dissolvedAt(c.ban); if (d) ex(c.id).dissolved = d;
 }
 
 // ── 重大訊息
@@ -142,8 +164,8 @@ for (const c of cos.values()) {
   c.penalties.sort((a, b) => b.date.localeCompare(a.date));
   c.late?.sort((a, b) => b[0].localeCompare(a[0]));
   const x = extra.get(c.id) ?? {}, n = shardOf(c.id);
-  const tx = taxInfo(tax.get(c.ban)), h = (sig) => healthScore(sig, { ...x, tax: tx, code: c.code, penalties: c.penalties, today });
-  const sig = riskSignals({ ...x, tax: tx, today, late: c.late, penalties: c.penalties, announcements: annBy.get(c.code) ?? [] });
+  const tx = taxInfo(tax.get(c.ban)), h = (sig) => healthScore(sig, { ...x, biz: biz.get(c.ban), history: hist.from, ban: c.ban, tax: tx, code: c.code, penalties: c.penalties, today });
+  const sig = riskSignals({ ...x, biz: biz.get(c.ban), code: c.code, tax: tx, today, late: c.late, penalties: c.penalties, announcements: annBy.get(c.code) ?? [] });
   const same = c.code ? 1 : new Set(byName.get(nameKey(c.name))).size;
   const hs = h(sig);
   const cnt = (l) => sig.filter((s) => s.level === l).length;
@@ -170,16 +192,30 @@ const sources = GROUPS.map((g) => {
   };
 });
 sources.push({ id: 'tender', name: '政府標案', agency: '公共工程委員會（經 OpenFun 標案 API）', page: 'https://pcc-api.openfun.app/', status: 'live', rows: null, note: '民間整理的電子採購網資料，查公司時由瀏覽器即時連線。訪客查太頻繁會被暫時拒絕。' });
-await write('meta.json', { builtAt: new Date().toISOString(), annFrom: days[0] ?? null, annTo: days.at(-1) ?? null, annDays: days.length, sources });
+await write('meta.json', { builtAt: new Date().toISOString(), histFrom: hist.from, annFrom: days[0] ?? null, annTo: days.at(-1) ?? null, annDays: days.length, sources });
 // 稅籍：統編後三碼一檔；名稱索引依前兩字分檔，供瀏覽器查詢主檔以外的公司。
 await mkdir(join(out, 'tax'), { recursive: true }); await mkdir(join(out, 'names'), { recursive: true });
 const taxShard = Array.from({ length: 1000 }, () => []), names = Array.from({ length: 1000 }, () => []);
+let flagged = 0;
 for (const [ban, t] of tax) {
-  taxShard[+ban.slice(-3)].push(`${JSON.stringify(ban)}:${JSON.stringify(t)}`);
-  names[nameBucket(t[0])].push([ban, t[0], t[6]]);
+  // 主檔以外的公司：先算好分數，搜尋與名單健檢才不必逐家下載明細。沒有訊號的不寫，省空間。
+  const b = biz.get(ban), d = dissolvedAt(ban), tx = taxInfo(t);
+  let s = null;
+  if (!cos.has(ban)) {
+    const sig = riskSignals({ biz: b, tax: tx, dissolved: d, today }), h = healthScore(sig, { biz: b, history: hist.from, ban, tax: tx, today }), al = sig.filter((x) => x.level === 'alert').length;
+    s = [al, sig.length - al, h.score, h.cover.length];
+    if (s.join() === '0,0,100,4') s = null; else if (sig.length) flagged++;
+  }
+  if (d) bz(ban).dis = d;
+  taxShard[+ban.slice(-3)].push(`${JSON.stringify(ban)}:${JSON.stringify(s ? [...Array.from({ length: 10 }, (_, i) => t[i] ?? ''), s] : t)}`);
+  names[nameBucket(t[0])].push(s ? [ban, t[0], t[6], ...s] : [ban, t[0], t[6]]);
 }
 await each((i) => Promise.all([writeFile(join(out, `tax/${i}.json`), `{${taxShard[i].join(',')}}`), write(`names/${i}.json`, names[i])]));
-console.log(`稅籍公司 ${tax.size}`);
+const bizShard = Array.from({ length: 1000 }, () => []);
+for (const [ban, b] of biz) if (tax.has(ban) || cos.has(ban)) bizShard[+ban.slice(-3)].push(`${JSON.stringify(ban)}:${JSON.stringify(b)}`);
+await mkdir(join(out, 'biz'), { recursive: true });
+await each((i) => writeFile(join(out, `biz/${i}.json`), `{${bizShard[i].join(',')}}`));
+console.log(`稅籍公司 ${tax.size}；登記狀態 ${reg.size}；變更紀錄 ${hist.ev.size} 家，從 ${hist.from}；主檔外有訊號 ${flagged}`);
 const alertN = L.filter((r) => r[10]).length;
 console.log(`裁罰完全相同而略過 ${dropped} 筆`);
 console.log(`公司 ${L.length} 上市櫃興櫃 + ${O.length} 其他；公告 ${ann.length}；有警示的上市櫃公司 ${alertN}`);

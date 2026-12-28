@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { addrKey } from '../scripts/lib.mjs';
+import { diff, slimReg, slimMonth } from '../scripts/bulk.mjs';
+import { odsRows, slimNhi, slimBad } from '../scripts/slim.mjs';
+import { riskSignals, healthScore, regOk, EV, POINTS } from '../site/lib/risk.js';
+import { reconcile } from '../site/lib/reconcile.js';
+const today = '2026-12-28', keys = (x) => riskSignals({ today, tax: { status: 0 }, ...x }).map((s) => s.key);
+
+test('地址鍵：寫法不同視為同一處，搬家才算變更', () => {
+  assert.equal(addrKey('臺北市中山區民權里３鄰中山北路一段37號之1（2樓）'), addrKey('台北市中山區中山北路1段37-1號5樓'));
+  assert.equal(addrKey('桃園縣中壢市中正路5號'), addrKey('桃園市中壢區中正路5號'));
+  assert.equal(addrKey('台中市大里區大里街105號').split('|')[1], '大里街105號');
+  assert.notEqual(addrKey('新北市八里區中華路1段37號'), addrKey('新北市八里區中華路1段39號'));
+});
+test('變更比對：沒有前一筆、缺字、微幅資本變動都不猜', () => {
+  const a = ['1', '2025-01-01', 1000000, '王小明', '台北市中山區|甲路1號'], b = (o) => ['1', '2026-01-01', o.cap ?? 1000000, o.rep ?? '王小明', o.addr ?? a[4]];
+  assert.equal(diff(undefined, a), 0);
+  assert.equal(diff(a, b({})), 0);
+  assert.equal(diff(a, b({ rep: '王小□' })), 0);
+  assert.equal(diff(a, b({ cap: 1005000 })), 0);
+  assert.equal(diff(a, b({ cap: 9000000, rep: '李大華', addr: '新北市八里區|乙路2號' })), EV.up | EV.rep | EV.addr | EV.zone);
+  assert.equal(diff(a, b({ cap: 500000, addr: '台北市中山區|丙路3號' })), EV.down | EV.addr);
+});
+test('欄位名稱改了要報錯，不能默默變成空資料', () => {
+  assert.throws(() => slimReg([{ 統編: '1' }]), /缺少/);
+  assert.throws(() => slimMonth([{ 統一編號: '22099131' }], 'chg'), /缺少/);
+});
+test('健保與停權清單：補回統編開頭的 0，不留個人資料', () => {
+  const xml = '<table:table-row><table:table-cell><text:p>年月</text:p></table:table-cell><table:table-cell><text:p>單位名稱</text:p></table:table-cell><table:table-cell><text:p>統一編號</text:p></table:table-cell><table:table-cell><text:p>註銷生效日</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell><text:p>202611</text:p></table:table-cell><table:table-cell><text:p>甲&amp;乙有限公司</text:p></table:table-cell><table:table-cell><text:p>4541302</text:p></table:table-cell><table:table-cell><text:p>20261113</text:p></table:table-cell></table:table-row>';
+  assert.deepEqual(slimNhi(odsRows(xml)), [['04541302', '2026-11-13', '甲&乙有限公司']]);
+  const bad = slimBad({ Rvlmd_List: { Rvlmd: [{ Corporation_Number: 4541302, Effective_Date: '1151225 00:00', Expire_Date: '1160324 23:59', GPA101_Caluse: '11 違反第六十五條規定轉包者', Supplier_Principal: '某某某' }] } });
+  assert.deepEqual(bad[0].slice(0, 4), ['04541302', '2026-12-25', '2027-03-24', '違反第六十五條規定轉包者']);
+  assert.ok(!JSON.stringify(bad).includes('某某某'));
+});
+test('登記狀態：命令解散、廢止、破產都不算正常', () => {
+  assert.ok(regOk('核准設立') && regOk('核准登記'));
+  for (const s of ['核准設立,但已命令解散', '廢止', '破產', '解散']) { assert.ok(!regOk(s)); assert.deepEqual(keys({ biz: { reg: [s, 1, 1, '2001-01-01'] } }), ['registry']); }
+});
+test('未上市櫃訊號：年資、經營者、資本、停權', () => {
+  const reg = ['核准設立', 1, 1, '2010-01-01'];
+  assert.deepEqual(keys({ biz: { reg } }), []);
+  assert.deepEqual(keys({ biz: { reg: ['核准設立', 1, 1, '2026-06-01'] } }), ['young']);
+  assert.deepEqual(keys({ biz: { reg: ['核准設立', 1, 1, '2024-06-01'] } }), ['newish']);
+  assert.deepEqual(keys({ biz: { reg, ev: [['2026-05-01', EV.rep | EV.zone]] } }), ['repMove']);
+  assert.deepEqual(keys({ biz: { reg, ev: [['2026-05-01', EV.rep], ['2026-02-01', EV.rep]] } }), ['repMany']);
+  assert.deepEqual(keys({ biz: { reg, ev: [['2020-05-01', EV.rep]] } }), []);
+  assert.deepEqual(keys({ biz: { reg, ev: [['2026-05-01', EV.up, 1e6, 9e6]] } }), ['capUp']);
+  assert.deepEqual(keys({ biz: { reg, ev: [['2026-05-01', EV.up, 1e6, 2e6]] } }), []);
+  assert.deepEqual(keys({ code: '1234', biz: { ev: [['2026-05-01', EV.rep]] } }), [], '上市櫃公司換董事長另有公告，不重複列');
+  assert.deepEqual(keys({ biz: { reg, bad: [['2026-01-01', '2026-12-27', 'x', 'y', 'z']] } }), [], '停權期滿不列');
+  assert.deepEqual(keys({ biz: { reg, bad: [['2026-01-01', '2027-12-27', 'x', 'y', 'z']] } }), ['pccBad']);
+  for (const k of ['young', 'newish', 'repMove', 'repMany', 'repOnce', 'capUp', 'capDown', 'nhi', 'noInvoice', 'pccBad', 'osha']) assert.ok(POINTS[k], k);
+});
+test('未上市櫃公司的資料類別不把重大訊息算成缺漏', () => {
+  const h = healthScore([], { tax: { status: 0 }, biz: { reg: ['核准設立'] }, history: '2013-02', ban: '1', today });
+  assert.equal(h.total, 5); assert.equal(h.cover.length, 4); assert.deepEqual(h.missing, ['財務報表']);
+});
+test('來源核對：股份有限公司用實收資本額和稅籍比', () => {
+  const c = (paid, cap) => reconcile({ name: '甲股份有限公司', tax: { name: '甲股份有限公司', capital: 5e6, status: 0 }, reg: { capital: cap, paid } }).map((x) => x.type);
+  assert.deepEqual(c(5e6, 1e8), []); assert.deepEqual(c(9e6, 1e8), ['capital-tax']);
+});

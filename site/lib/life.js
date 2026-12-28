@@ -1,0 +1,54 @@
+// 公司歷程圖：資本額的階梯面積圖，加上換代表人、搬遷、裁罰的時間點。只負責算位置與產生 SVG 字串。
+import { EV } from './risk.js';
+
+const t = (d) => Date.parse(d.length === 7 ? `${d}-01` : d);
+
+/** 把變更紀錄還原成 [[起日, 資本額]]，舊到新。第一次增減資之前，用它記載的原資本額。 */
+export function capitalSteps(ev, { start, now }) {
+  const ch = [...ev].reverse().filter((e) => e[1] & (EV.up | EV.down));
+  if (!ch.length) return now ? [[start, now]] : [];
+  return [[start, ch[0][2]], ...ch.map((e) => [e[0], e[3]])];
+}
+
+/**
+ * ev 新到舊；since 設立日；from 變更紀錄從哪個月開始收；marks: [[名稱, [日期…]]]。
+ * 起點取「設立日」與「紀錄開始」較晚者，圖上才不會暗示更早的時期沒有變動。
+ */
+export function lifeData({ ev = [], since, from, capital, today, penalties = [] }) {
+  const oldest = ev.length >= 12 ? ev.at(-1)[0] : `${from}-01`;
+  const start = since && since > oldest ? since : oldest;
+  if (!from || t(today) - t(start) < 90 * 864e5) return null;
+  const at = (k) => ev.filter((e) => e[1] & k && e[0] >= start).map((e) => e[0]);
+  const lanes = [['換代表人', at(EV.rep)], ['搬到別區', at(EV.zone)], ['裁罰', [...new Set(penalties.map((p) => p.date))].filter((d) => d >= start)]].filter((l) => l[1].length);
+  const steps = capitalSteps(ev.filter((e) => e[0] >= start), { start, now: capital });
+  if (!steps.length || (steps.length < 2 && !lanes.length)) return null;
+  return { start, end: today, steps, lanes, full: start === since };
+}
+
+/** w：畫面寬度（px）；money：金額格式。 */
+export function lifeSvg(d, w, money) {
+  const L = 4, R = 4, top = 34, H = d.steps.length > 1 ? 150 : 74, lane = 34, x0 = t(d.start), x1 = t(d.end), W = w - L - R;
+  const x = (s) => L + ((t(s) - x0) / (x1 - x0)) * W, max = Math.max(...d.steps.map((s) => s[1])), y = (v) => top + (H - top) * (1 - v / max * 0.92), base = H;
+  const n = (v) => +v.toFixed(1);
+  let path = `M${n(x(d.steps[0][0]))} ${base}`;
+  d.steps.forEach(([s, v], i) => { path += `V${n(y(v))}H${n(i + 1 < d.steps.length ? x(d.steps[i + 1][0]) : x(d.end))}`; });
+  path += `V${base}Z`;
+  // 資本額標籤：最新一筆一定標，其餘由新到舊，會疊到就不標。
+  const used = [], labels = [];
+  for (let i = d.steps.length - 1; i >= 0; i--) {
+    const [s, v] = d.steps[i], text = money(v), tw = [...text].reduce((a, c) => a + (c.charCodeAt(0) > 255 ? 15 : 9), 0) + 6;
+    const last = i === d.steps.length - 1, a = Math.min(Math.max(last ? Math.max(x(s), x(d.end) - Math.max(tw, x(d.end) - x(s))) : x(s), L), w - R - tw), ly = y(v) - 9;
+    // 右邊有更高的階梯時，標籤會壓在色塊上，就不標（明細仍在變更紀錄裡）。
+    if (!last && d.steps.some(([s2, v2], j) => j > i && x(s2) < a + tw && y(v2) < ly + 4)) continue;
+    if (used.some(([p, q]) => a < q + 8 && p < a + tw + 8)) continue;
+    used.push([a, a + tw]); labels.push(`<text class="cap" x="${n(a)}" y="${n(ly)}">${text}</text>`);
+  }
+  const y0 = +d.start.slice(0, 4), y1 = +d.end.slice(0, 4), step = Math.ceil((y1 - y0 + 1) / Math.max(2, Math.floor(W / 64))), ticks = [];
+  for (let k = y1; k > y0; k -= step) { const p = x(`${k}-01-01`); if (p > 24 && p < w - 20) ticks.push(`<line x1="${n(p)}" x2="${n(p)}" y1="${base}" y2="${base + 6}"/><text class="yr" x="${n(p)}" y="${base + 22}" text-anchor="middle">${k}</text>`); }
+  const lanes = d.lanes.map(([name, dates], i) => {
+    const cy = base + 58 + i * lane;
+    return `<line class="rail" x1="${L + 74}" x2="${w - R}" y1="${cy}" y2="${cy}"/><text class="lane" x="${L}" y="${cy + 5}">${name}</text>${dates.map((s) => { const p = Math.max(x(s), L + 82); return `<circle cx="${n(Math.min(p, w - R - 7))}" cy="${cy}" r="6" class="l${i}"><title>${s} ${name}</title></circle>`; }).join('')}`;
+  }).join('');
+  const h = base + 30 + (d.lanes.length ? 14 + d.lanes.length * lane : 0);
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="資本額與重要變更的時間圖，明細見登記變更紀錄"><path class="mass" d="${path}"/><line class="base" x1="${L}" x2="${w - R}" y1="${base}" y2="${base}"/>${ticks.join('')}${labels.join('')}${lanes}</svg>`;
+}

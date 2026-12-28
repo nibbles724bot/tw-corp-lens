@@ -36,7 +36,7 @@ const RISK = [
 ];
 export const RISK_LABEL = Object.fromEntries(RISK.map(([k, l]) => [k, l]));
 
-/** 授信會在意的重大訊息，只看主旨。解除、復工、澄清類不列。 */
+/** 反映財務與營運風險的重大訊息，只看主旨。解除、復工、澄清類不列。 */
 export function riskOf(subject) {
   const s = nfkc(subject).replace(/\s+/g, '');
   if (/澄清|復工|恢復(?:交易|買賣)|解除|撤銷(?:假扣押|查封)|塗銷/.test(s)) return null;

@@ -1,10 +1,16 @@
-// 貸款風險訊號與健檢分數：整理公開紀錄、計算比率、依固定標準扣分；不判斷能否放款。
+// 風險訊號與健檢分數：整理公開紀錄、計算比率、依固定標準扣分；不下好壞結論。
 import { RISK_LABEL } from './announce.js';
 import { monthsAgo } from './search.js';
 import { isoDate, twDate } from './normalize.js';
 
 /** 檢視門檻。這是本站設定的提醒線，不是法規或銀行標準；畫面會一併列出。 */
-export const LIMITS = { debtRatio: 0.7, currentRatio: 1, pledge: 50, lateBatches: 4 };
+export const LIMITS = { debtRatio: 0.7, currentRatio: 1, pledge: 50, lateBatches: 4, youngYears: 1, newYears: 3, capSurge: 3 };
+/** 登記變更的種類，可以同時發生好幾種。 */
+export const EV = { rep: 1, zone: 2, addr: 4, up: 8, down: 16, start: 32 };
+/** 經濟部登記狀態是否正常。「核准設立，但已命令解散」不算。 */
+export const regOk = (s) => /^核准(設立|登記|認許|報備)$/.test(s);
+/** 公司登記全檔的紀錄陣列 → 物件。 */
+export const regInfo = (r) => (r ? { status: r[0], capital: r[1], paid: r[2], since: r[3] } : null);
 
 /** 稅籍組織別。存代號可以少約 25 MB；不在表內的保留原字。 */
 export const ORGS = ['有限公司', '股份有限公司', '本國公司設立之分公司', '外國公司在台之分公司', '外國公司在台之辦事處', '無限公司', '兩合公司'];
@@ -14,7 +20,7 @@ export const TAX_STATUS = ['營業中', '停業中', '非營業中'];
 export const taxText = (t, today = twDate()) => (t.status === 1 && t.suspended ? (t.suspended > today ? `目前營業中，已申請 ${t.suspended} 起停業` : `停業中（${t.suspended} 起）`) : TAX_STATUS[t.status]);
 
 /** 稅籍紀錄陣列 → 物件。status：0 營業中、1 停業、2 非營業中。 */
-export const taxInfo = (t) => (t ? { name: t[0], address: t[1], capital: t[2], since: t[3], org: ORGS[t[4]] ?? t[4], industry: t[5], status: t[6], suspended: t[7] ?? '', parent: t[8] ?? '' } : null);
+export const taxInfo = (t) => (t ? { name: t[0], address: t[1], capital: t[2], since: t[3], org: ORGS[t[4]] ?? t[4], industry: t[5], status: t[6], suspended: t[7] ?? '', parent: t[8] ?? '', noInvoice: !!t[9] } : null);
 
 /** 金額單位為千元。缺欄位時對應比率為 null，不補值。 */
 export function ratios(f) {
@@ -25,12 +31,13 @@ export function ratios(f) {
 const pct = (x) => `${(x * 100).toFixed(1)}%`;
 
 /** 回傳 [{level:'alert'|'watch', title, detail, date, src}]，alert 在前。 */
-export function riskSignals({ tax, finance: f, pledge, registry, dissolved, trading = [], control, announcements = [], penalties = [], late = [], today = twDate() }) {
+export function riskSignals({ biz = {}, code, tax, finance: f, pledge, registry, dissolved, trading = [], control, announcements = [], penalties = [], late = [], today = twDate() }) {
+  registry ??= regInfo(biz.reg);
   const out = [];
   const add = (key, level, title, detail, src, date = '') => out.push({ key, level, title, detail, src, date });
 
-  if (dissolved) add('dissolved', 'alert', '公司已核准解散', '出現在經濟部解散登記清冊', 'registry', dissolved);
-  if (registry?.status && !/^核准設立|^核准登記/.test(registry.status)) add('registry', 'alert', `公司登記狀態：${registry.status}`, '不是「核准設立」', 'gcis', registry.at);
+  if (dissolved) add('dissolved', 'alert', '公司已核准解散', '出現在經濟部解散登記清冊', 'history', dissolved);
+  if (registry?.status && !regOk(registry.status)) add('registry', 'alert', `公司登記狀態：${registry.status}`, tax?.status === 0 ? '稅籍還在營業中，公司登記卻已不是「核准設立」' : '不是「核准設立」', registry.at ? 'gcis' : 'reg', registry.at);
   if (tax?.status === 1) add('taxSuspended', 'alert', tax.suspended > today ? '已申請停業，日期未到' : '稅籍停業中', '出現在財政部停業名單', 'tax', tax.suspended);
   if (tax?.status === 2) add('taxClosed', 'alert', '稅籍非營業中', '出現在財政部「停業以外之非營業中」名單，可能已註銷、廢止或他遷不明', 'tax');
   if (/復業/.test(registry?.case ?? '')) add('resumed', 'watch', '曾經停業後復業', '公司登記註記為「復業」', 'gcis', registry.at);
@@ -47,6 +54,28 @@ export function riskSignals({ tax, finance: f, pledge, registry, dissolved, trad
     if (f.net != null && f.net < 0) add('netLoss', 'watch', '累計稅後淨損', `${f.net.toLocaleString('en-US')} 千元`, 'finance', q);
     if (f.operating != null && f.operating < 0) add('opLoss', 'watch', '本業虧損', `營業損失 ${Math.abs(f.operating).toLocaleString('en-US')} 千元`, 'finance', q);
   }
+  // ── 未上市櫃公司也有的資料
+  const y1 = monthsAgo(today, 12), y3 = monthsAgo(today, 36), since = registry?.since || tax?.since;
+  if (!code && since && !tax?.status && !dissolved) {
+    if (since >= monthsAgo(today, 12 * LIMITS.youngYears)) add('young', 'watch', `設立未滿 ${LIMITS.youngYears} 年`, '還沒有完整年度的報稅與財務資料可以看', 'tax', since);
+    else if (since >= monthsAgo(today, 12 * LIMITS.newYears)) add('newish', 'watch', `設立未滿 ${LIMITS.newYears} 年`, '營運歷史較短', 'tax', since);
+  }
+  const ev = biz.ev ?? [], y = ev.filter((e) => e[0] >= y1), rep = y.filter((e) => e[1] & EV.rep), moved = y.filter((e) => e[1] & EV.zone);
+  if (!code && rep.length) {
+    if (moved.length) add('repMove', 'watch', '近 12 個月換了代表人，也搬到別的行政區', '兩者都換，實際經營者可能已經不同，建議確認股權與經營團隊', 'history', rep[0][0]);
+    else if (rep.length > 1) add('repMany', 'watch', `近 12 個月換了 ${rep.length} 次代表人`, '建議確認實際經營者與更換原因', 'history', rep[0][0]);
+    else add('repOnce', 'watch', '近 12 個月換過代表人', '可能是接班或股權移轉，建議確認原因', 'history', rep[0][0]);
+  }
+  const down = !code && ev.find((e) => e[0] >= y3 && e[1] & EV.down);
+  if (down) add('capDown', 'watch', '近 3 年曾減資', `登記資本額從 ${down[2].toLocaleString('en-US')} 元減為 ${down[3].toLocaleString('en-US')} 元`, 'history', down[0]);
+  const up = !code && y.find((e) => e[1] & EV.up && e[3] >= e[2] * LIMITS.capSurge);
+  if (up) add('capUp', 'watch', `近 12 個月資本額增為 ${+(up[3] / up[2]).toFixed(1)} 倍`, `從 ${up[2].toLocaleString('en-US')} 元增為 ${up[3].toLocaleString('en-US')} 元。可能是擴大營運，也可能只為了提高帳面資本，建議確認股款來源與用途`, 'history', up[0]);
+  if (tax?.noInvoice && !tax.status) add('noInvoice', 'watch', '免用統一發票', '多半是每月營業額很小的營業人，請用存摺或報稅資料核對營收', 'tax');
+  if (biz.nhi) add('nhi', 'watch', '健保投保單位已停歇業', '同名的投保單位已註銷，名單裡也沒有看到重新成立。可能已沒有員工，也可能併入其他投保單位', 'nhi', biz.nhi);
+  for (const b of (biz.bad ?? []).slice(0, 1)) if (b[1] >= today) add('pccBad', 'alert', '政府採購停權中（拒絕往來廠商）', `${b[2]}。${b[3]}刊登，停權到 ${b[1]}。這不是票據的拒絕往來戶`, 'pccbad', b[0]);
+  const hurt = (biz.osha ?? []).filter((o) => o[0] >= y3);
+  if (hurt.length) add('osha', 'watch', `近 3 年有 ${hurt.length} 件重大職業災害`, `${hurt[0][1]}，罹災 ${hurt[0][2]} 人。可能衍生賠償、停工或罰鍰`, 'osha', hurt[0][0]);
+
   if (pledge && pledge.pct >= LIMITS.pledge) add('pledge', 'watch', `董監事持股設質達 ${pledge.pct}%`, '設質比例高時，股價下跌可能引發追繳或斷頭', 'pledge', pledge.date);
   if (control) add('control', 'watch', '經營權曾異動', control.detail, 'control', control.date);
 
@@ -77,29 +106,42 @@ export const POINTS = {
   'mops-bounced': ['信用', 50, '公告退票或拒絕往來'], 'mops-insolvency': ['信用', 50, '公告重整、破產或解散'], 'mops-default': ['信用', 40, '公告違約或債務協商'], 'mops-seizure': ['信用', 30, '公告假扣押或強制執行'], 'mops-accounts': ['信用', 30, '公告財報或繼續經營疑慮'],
   'mops-halt': ['營運', 15, '公告停工、停產或停止買賣'], 'mops-loss': ['營運', 15, '公告減資彌補虧損或虧損達股本一半'], 'mops-support': ['營運', 0, '公告背書保證或資金貸與'], 'mops-auditor': ['營運', 5, '公告更換會計師'],
   lateMany: ['勞退', 20, '近 12 個月 4 批以上勞退滯納'], lateSome: ['勞退', 5, '近 12 個月曾有勞退滯納'],
+  young: ['年資', 10, '設立未滿 1 年'], newish: ['年資', 5, '設立未滿 3 年'],
+  repMove: ['經營者', 15, '近 12 個月換代表人又搬遷'], repMany: ['經營者', 10, '近 12 個月換代表人 2 次以上'], repOnce: ['經營者', 3, '近 12 個月換過代表人'],
+  capUp: ['資本', 0, '近 12 個月資本額增為 3 倍以上'], capDown: ['資本', 5, '近 3 年曾減資'], noInvoice: ['營收', 0, '免用統一發票'], nhi: ['員工', 0, '健保投保單位停歇業'], pccBad: ['採購', 20, '政府採購停權中'], osha: ['職災', 5, '近 3 年重大職業災害'],
   sfb: ['證券', 5, '證券法令或資訊申報裁罰'], finesMany: ['裁罰', 10, '近 12 個月勞動或環保裁罰 5 筆以上'], finesSome: ['裁罰', 3, '近 12 個月有勞動或環保裁罰'],
 };
-export const COVER = ['稅籍', '勞動裁罰與勞退', '公司登記', '財務報表', '重大訊息與交易狀態'];
+/** 分數會用到的資料類別。最後一類只有上市櫃公司才有，未上市櫃公司不算缺。 */
+export const COVER = ['稅籍', '勞動裁罰與勞退', '公司登記狀態', '登記變更紀錄', '財務報表', '重大訊息與交易狀態'];
+export const coverOf = (code) => (code ? COVER : COVER.slice(0, -1));
 
 /** 健檢分數。cover 是這個分數實際用到的資料類別；沒有財報的公司分數高，不代表財務健全。 */
-export function healthScore(signals, { tax, registry, finance, code, penalties = [], today = twDate() }) {
+export function healthScore(signals, { biz, history, ban, tax, registry, finance, code, penalties = [], today = twDate() }) {
   const n = penalties.filter((p) => p.group !== 'sfb' && p.date >= monthsAgo(today, 12)).length;
   const keys = [...signals.map((s) => s.key), ...(n ? [n >= 5 ? 'finesMany' : 'finesSome'] : [])];
   const worst = new Map();
   for (const k of keys) { const [g, pts] = POINTS[k]; if (pts && !(worst.get(g)?.points >= pts)) worst.set(g, { key: k, points: pts, title: POINTS[k][2] }); }
   const items = [...worst.values()].sort((a, b) => b.points - a.points);
-  const has = [!!tax, true, !!registry?.status, !!finance, !!code];
-  return { score: Math.max(0, 100 - items.reduce((s, x) => s + x.points, 0)), items, cover: COVER.filter((_, i) => has[i]), missing: COVER.filter((_, i) => !has[i]) };
+  const has = [!!tax, true, !!(registry?.status || biz?.reg?.[0]), !!(history && ban), !!finance, !!code], all = coverOf(code);
+  return { score: Math.max(0, 100 - items.reduce((s, x) => s + x.points, 0)), items, total: all.length, cover: all.filter((_, i) => has[i]), missing: all.filter((_, i) => !has[i]) };
 }
 
-/** 目前無法自動取得，必須由授信人員自行查詢的項目。 */
+/** 未上市櫃公司沒有公開財報，可請對方提供的文件。 */
+export const ASK_FOR = [
+  ['近三年財報或 401／403 營業稅申報書', '看營收是否真實、有沒有持續下滑'],
+  ['近一年公司存摺內頁或往來明細', '看現金流與主要往來對象'],
+  ['無違章欠稅證明', '到國稅局或線上申請，確認沒有欠稅'],
+  ['票據信用查覆單', '確認公司與負責人沒有退票或拒絕往來'],
+  ['聯徵中心信用報告（公司與負責人）', '看負債、保證與遲繳紀錄'],
+  ['股東名冊與最新變更登記表', '確認實際經營者'],
+];
+/** 目前無法自動取得，必須自行查詢的項目。 */
 export const MANUAL_CHECKS = [
-  { name: '公司登記現況與變更紀錄', why: '看是否曾停業或復業、負責人與資本額何時變更、董監事名單。未上市櫃公司這些資料無法整批取得。', url: 'https://findbiz.nat.gov.tw/' },
+  { name: '負責人、董監事與停復業註記', why: '看代表人是誰、董監事與股權、是否曾停業或復業。本站只標出何時變更，不列姓名。', url: 'https://findbiz.nat.gov.tw/' },
   { name: '動產擔保（設備抵押、附條件買賣）', why: '開放清冊不含債務人名稱，無法對到公司。機器設備是否已設定抵押，要用統編逐家查。', url: 'https://ppstrq.nat.gov.tw/' },
   { name: '法院判決', why: '查清償債務、給付票款、本票裁定等案件。', url: 'https://judgment.judicial.gov.tw/' },
   { name: '退票與拒絕往來戶', why: '票據信用資料須向票據交換所申請查詢。', url: 'https://www.twnch.org.tw/' },
-  { name: '銀行授信餘額與還款紀錄', why: '聯徵中心資料須取得當事人同意。', url: 'https://www.jcic.org.tw/' },
-  { name: '欠稅', why: '欠稅資料依法保密，可請借款人提供無違章欠稅證明。', url: 'https://www.etax.nat.gov.tw/' },
-  { name: '政府採購拒絕往來廠商', why: '來源的開放資料下載目前故障，請到政府電子採購網查。', url: 'https://web.pcc.gov.tw/' },
+  { name: '聯徵中心信用紀錄', why: '聯徵中心資料須取得當事人同意。', url: 'https://www.jcic.org.tw/' },
+  { name: '欠稅', why: '欠稅資料依法保密，可請對方提供無違章欠稅證明。', url: 'https://www.etax.nat.gov.tw/' },
   { name: '不動產抵押', why: '需以地號或建號申請土地、建物登記謄本。', url: 'https://ep.land.nat.gov.tw/' },
 ];

@@ -10,6 +10,8 @@ import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FILES } from './sources.mjs';
+import { odsRows } from './slim.mjs';
+import { syncBulk } from './bulk.mjs';
 import { parseCsv, normalizeAnn, listedBans, readRaw, parseTax } from './lib.mjs';
 import { parseAnnouncement } from '../site/lib/announce.js';
 import { twDate } from '../site/lib/normalize.js';
@@ -51,6 +53,7 @@ async function loadTax(s) {
 
 async function load(s) {
   const url = typeof s.url === 'function' ? await s.url() : s.url;
+  if (Array.isArray(url)) { const out = []; for (const u of url) { out.push(...await load({ ...s, url: u })); await sleep(500); } return out; }
   let buf = await download(url.replace(/ /g, '%20'), 600e3);
   if (s.type === 'factoryzip') {
     const link = parseCsv(buf.toString('utf8'))[0]?.['下載連結'];
@@ -61,12 +64,17 @@ async function load(s) {
       buf = (await promisify(execFile)('unzip', ['-p', join(dir, 'a.zip'), '*.csv'], { encoding: 'buffer', maxBuffer: 300e6 })).stdout;
     } finally { await rm(dir, { recursive: true, force: true }); }
   }
+  if (s.type === 'ods') {
+    const dir = await mkdtemp(join(tmpdir(), 'ods-'));
+    try { await writeFile(join(dir, 'a.ods'), buf); buf = (await promisify(execFile)('unzip', ['-p', join(dir, 'a.ods'), 'content.xml'], { encoding: 'buffer', maxBuffer: 500e6 })).stdout; } finally { await rm(dir, { recursive: true, force: true }); }
+  }
   const text = buf.toString('utf8').replace(/^\ufeff/, '');
   let rows;
   if (s.type === 'json') {
     let j; try { j = JSON.parse(text); } catch { if (/每日呼叫API的次數/.test(text)) throw new Error('政府 API 今天的次數已用完，額度重置後會自動重抓'); throw new Error(`不是 JSON：${text.slice(0, 80)}`); }
-    rows = Array.isArray(j) ? j : j.records;
-  } else rows = parseCsv(text);
+    rows = s.slim ? j : Array.isArray(j) ? j : j.records;
+  } else rows = s.type === 'xml' ? text : s.type === 'ods' ? odsRows(text) : parseCsv(text);
+  if (s.slim) rows = s.slim(rows);
   if (!Array.isArray(rows) || !rows.length) throw new Error('沒有任何資料列');
   return rows;
 }
@@ -89,7 +97,7 @@ async function run(s) {
       const rows = await load(s);
       // 筆數突然少掉一半以上，多半是來源出錯；保留舊檔。每日公告與逐月清冊的筆數本來就會變動，不檢查。
       const prev = status[s.id]?.rows;
-      if (!['mops', 'registry'].includes(s.group) && prev > 200 && rows.length < prev / 2) throw new Error(`筆數從 ${prev} 掉到 ${rows.length}`);
+      if (!['mops', 'pccbad', 'award'].includes(s.group) && prev > 200 && rows.length < prev / 2) throw new Error(`筆數從 ${prev} 掉到 ${rows.length}`);
       await writeFile(join(raw, `${s.id}.tmp`), JSON.stringify(rows));
       await rename(join(raw, `${s.id}.tmp`), join(raw, `${s.id}.json`));
       status[s.id] = { ok: true, rows: rows.length, fetchedAt: new Date().toISOString() };
@@ -101,9 +109,12 @@ async function run(s) {
   console.log(`FAIL ${s.id} ${err.message}`);
 }
 
+const bulk = !only.length || only.includes('bulk') ? syncBulk(raw, { minutes: +(process.env.BULK_MINUTES ?? 12) }).then((r) => { for (const [id, k] of [['reg_all', 'reg'], ['hist_all', 'history']]) { status[id] = r[k]; console.log(`${r[k].ok ? 'ok  ' : 'FAIL'} ${id} ${r[k].rows} 筆 ${r[k].error ?? ''}`); } }, (e) => console.log(`FAIL bulk ${e.message}`)) : null;
+
 // 同一主機依序抓、不同主機並行，避免造成對方負擔。
-const lanes = groupBy(FILES.filter((s) => !only.length || only.includes(s.id)), (s) => (typeof s.url === 'string' ? new URL(s.url).host : s.group));
+const lanes = groupBy(FILES.filter((s) => s.type !== 'bulk').filter((s) => !only.length || only.includes(s.id)), (s) => (typeof s.url === 'string' ? new URL(s.url).host : s.group));
 await Promise.all([...lanes.values()].map(async (l) => { for (const s of l) { if (await run(s) === false) continue; await queueStatus(); await sleep(800); } }));
+await bulk; await queueStatus();
 
 // ── 累積：重大訊息（只留設備、擴產、信用事件，保存官方全文）
 await mkdir(join(root, 'data/announcements'), { recursive: true });
@@ -124,14 +135,6 @@ for (const [id, market] of [['ann_L', '上市'], ['ann_O', '上櫃']]) {
   const cov = existsSync(cf) ? JSON.parse(await readFile(cf)) : {};
   cov[market] = [...new Set([...(cov[market] ?? []), ...rows.map((r) => r.date).filter(Boolean)])].sort();
   await save(cf, JSON.stringify(cov) + '\n');
-}
-
-// ── 累積：公司解散清冊
-if (!only.length || only.some((x) => x.startsWith('diss'))) {
-  const f = join(root, 'data/dissolved.json');
-  const all = existsSync(f) ? JSON.parse(await readFile(f)) : {};
-  for (const id of ['diss_0', 'diss_1']) if (status[id]?.ok) for (const r of await readRaw(id)) all[r['統一編號']] = [r['公司名稱'], r['核准解散日期']];
-  await save(f, '{\n' + Object.entries(all).sort().map(([k, v]) => `${JSON.stringify(k)}:${JSON.stringify(v)}`).join(',\n') + '\n}\n');
 }
 
 // ── 累積：上市櫃公司登記現況，每次更新最舊的一批

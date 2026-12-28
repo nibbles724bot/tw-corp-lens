@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <title>台灣公司公開紀錄</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#ffd84a">
+<meta name="theme-color" content="#bf2f1b">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; connect-src 'self' https://pcc-api.openfun.app; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta property="og:type" content="website">
 <meta property="og:title" content="台灣公司公開紀錄">
-<meta property="og:description" content="查公司的工廠、裁罰、設備採購、政府標案與貸款風險訊號，每筆都附官方來源。">
+<meta property="og:description" content="查公司的工廠、裁罰、設備採購、政府標案與風險訊號，每筆都附官方來源。">
 <meta name="description" content="輸入公司名、統編或股票代號，在同一頁查設備採購公告、工廠登記、裁罰與政府標案，每筆都連回政府原始來源。">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23ffd84a'/><path d='M7 25V13l6 4v-4l6 4V7h6v18z' fill='%23101418'/></svg>">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23bf2f1b' rx='5'/><path d='M7 25V13l6 4v-4l6 4V7h6v18z' fill='%23fff'/></svg>">
 <link rel="stylesheet" href="style.css">
 <link rel="modulepreload" href="lib/normalize.js">
 <link rel="modulepreload" href="lib/search.js">
@@ -19,11 +19,13 @@
 <link rel="modulepreload" href="lib/reconcile.js">
 <link rel="modulepreload" href="lib/tenders.js">
 <link rel="modulepreload" href="lib/xlsx.js">
+<link rel="modulepreload" href="lib/life.js">
+<link rel="preload" href="fonts/schibsted.woff2" as="font" type="font/woff2" crossorigin>
 </head>
 <body>
 <a class="skip" href="#view">跳到主要內容</a>
 <header>
-  <a class="brand" href="#/">台灣公司公開紀錄</a>
+  <a class="brand" href="#/"><svg viewBox="0 0 32 32" aria-hidden="true"><rect class="plate" width="32" height="32" rx="6"/><g class="mark"><circle cx="14" cy="14" r="6.5"/><path d="M19 19l6 6M11 14h6"/></g></svg>台灣公司公開紀錄</a>
   <nav aria-label="主要功能">
     <a href="#/" data-tab="home">查公司</a>
     <a href="#/buyers" data-tab="buyers">找設備買方</a>
