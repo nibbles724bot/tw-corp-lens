@@ -115,7 +115,7 @@ async function suggest(v) {
 }
 
 function searchForm(q = '') {
-  return `<form id="search"><input id="q" type="search" name="q" value="${esc(q)}" placeholder="公司名、統編或股票代號" aria-label="公司名、統編或股票代號" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button>查詢</button><p id="serr" role="alert" hidden></p><ul id="sug" aria-label="建議公司" hidden></ul></form>`;
+  return `<form id="search"><input id="q" type="search" name="q" value="${esc(q)}" placeholder="公司名、統編或股票代號" aria-label="公司名、統編或股票代號" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button aria-label="查詢"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></button><p id="serr" role="alert" hidden></p><ul id="sug" aria-label="建議公司" hidden></ul></form>`;
 }
 function bindSearch() {
   const box = document.getElementById('q'), sug = document.getElementById('sug');
@@ -147,12 +147,12 @@ function bindSearch() {
     e.preventDefault(); clearTimeout(timer); hide();
     const q = new FormData(e.target).get('q').trim();
     if (!q) { box.focus(); return; }
-    const b = e.target.querySelector('button'); b.disabled = true; b.textContent = '查詢中…';
+    const b = e.target.querySelector('button'); b.disabled = true; b.classList.add('busy');
     let r;
     const err = document.getElementById('serr'); err.hidden = true;
-    try { r = await find(q); } catch { b.disabled = false; b.textContent = '重試'; err.textContent = '資料下載失敗，請檢查網路後再試一次。'; err.hidden = false; return; }
+    try { r = await find(q); } catch { b.disabled = false; b.classList.remove('busy'); err.textContent = '資料下載失敗，請檢查網路後再試一次。'; err.hidden = false; return; }
     if (!e.target.isConnected) return; // 等待期間已經換頁
-    b.disabled = false; b.textContent = '查詢';
+    b.disabled = false; b.classList.remove('busy');
     location.hash = r.hits.length === 1 && r.how !== 'partial' ? link(r.hits[0]) : `#/s/${encodeURIComponent(q)}`;
   };
 }
@@ -172,7 +172,7 @@ const seen = {
 const certain = (r) => r.hits.length === 1 && r.how !== 'partial';
 const statusTag = (n) => (n ? ` <span class="tag alert">稅籍${['', '列停業名單', '非營業中'][n]}</span>` : '');
 const big = (n) => (n >= 1e4 ? `${int(+(n / 1e4).toFixed(n >= 1e6 ? 0 : 1))} 萬` : int(n));
-const SEAL = '<svg class="seal" viewBox="0 0 200 200" aria-hidden="true"><rect x="7" y="7" width="186" height="186" rx="9" fill="none" stroke="#fff" stroke-width="11"/><g fill="#fff" font-size="80" font-weight="900" font-family="Songti TC,Noto Serif TC,PMingLiU,serif" text-anchor="middle"><text x="145" y="92">公</text><text x="145" y="176">開</text><text x="56" y="92">紀</text><text x="56" y="176">錄</text></g></svg>';
+const ICON = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 async function home(q, alive = () => true) {
   const recent = db.ann.filter((a) => a.kind === 'equip' && a.status !== 'superseded').sort(newest).slice(0, 8);
   let body;
@@ -188,12 +188,12 @@ async function home(q, alive = () => true) {
       : `<h2>找不到「${esc(q)}」</h2>${/^\d{8}$/.test(banIn(q)) && !validBan(banIn(q)) ? '<p class="note">這組統編的檢查碼不對，可能打錯了一個數字。</p>' : ''}<p>這裡收錄上市櫃與興櫃公司、有工廠登記或裁罰的公司，以及財政部稅籍資料裡的公司。獨資與合夥商號不在內。可以改用統編或名稱開頭的字查，或到 ${ext('https://findbiz.nat.gov.tw/', '經濟部商工登記公示資料')}確認正式名稱。</p>`;
   } else {
     const last = seen.get();
-    body = `<div class="bare ways"><a href="#/check"><b>名單健檢</b><span>貼上一串公司，一次比對分數與風險</span></a><a href="#/buyers"><b>找設備買方</b><span>看哪些上市櫃公司公告採購設備</span></a><a href="#/sources"><b>資料來源</b><span>更新時間、筆數與已知限制</span></a></div>
+    body = `<div class="ways"><a href="#/check">${ICON('M9 6h11M9 12h11M9 18h11M3 6l1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2')}<b>名單健檢</b><span>貼上一串公司，一次比對分數與風險</span></a><a href="#/buyers">${ICON('M3 21V10l6 4v-4l6 4V4h5v17zM8 17h.01M12 17h.01M16 17h.01')}<b>找設備買方</b><span>看哪些上市櫃公司公告採購設備</span></a><a href="#/sources">${ICON('M4 6c0-4 16-4 16 0v12c0 4-16 4-16 0zM4 6c0 4 16 4 16 0M4 12c0 4 16 4 16 0')}<b>資料來源</b><span>更新時間、筆數與已知限制</span></a></div>
       ${last.length ? `<div><h2>最近看過</h2><div class="chips">${last.map((c) => `<a href="${link(c)}">${esc(c.name)}</a>`).join('')}<button class="link" id="forget">清除</button></div></div>` : ''}
       <div><h2>收錄了什麼</h2><div class="figures">${[['tax', '家公司的稅籍資料'], ['history', '筆公司登記變更'], ['labor', '筆勞動裁罰與滯納'], ['factory', '座生產中工廠'], ['trade', '家進出口廠商'], ['listed', '家上市櫃、興櫃']].filter(([id]) => src(id)?.rows).map(([id, t]) => `<div><b>${big(src(id).rows)}</b><span>${t}</span></div>`).join('')}</div>${missing('moenv', 'tax', 'reg', 'history').filter((s) => s.status === 'missing').map((s) => gap(s.id)).join('')}</div>
       ${recent.length ? `<div><h2>最近的設備採購公告</h2>${gap('mops')}${annRows(recent, true)}${shortSpan()}</div>` : ''}`;
   }
-  view.innerHTML = `<section class="wrap ${q ? 'hero slim' : 'front'}">${q ? '' : `<div class="stamp">${SEAL}</div>`}<h1>${q ? '搜尋公司' : '<span>一家公司，</span><span>一頁看完公開紀錄</span>'}</h1>${q ? '' : '<p>上市櫃與未上市櫃公司都查得到：登記狀態與變更、裁罰、停權、工廠、標案，以及風險訊號。每一筆都附來源。</p>'}${searchForm(q)}${q ? '' : '<p class="eg">例如 <a href="#/c/22099131">2330</a>、<a href="#/s/%E5%8F%B0%E7%A9%8D%E9%9B%BB">台積電</a>、<a href="#/c/82872427">82872427</a></p>'}</section><section class="body sheet">${q ? `<div>${body}</div>` : body}</section>`;
+  view.innerHTML = `<section class="wrap ${q ? 'hero slim' : 'front'}"><h1>${q ? '搜尋公司' : '<span>一家公司，</span><span>一頁看完公開紀錄</span>'}</h1>${q ? '' : '<p>登記變更、裁罰、停權、工廠與標案。上市櫃和未上市櫃公司都查得到，每一筆都附來源。</p>'}${searchForm(q)}${q ? '' : '<p class="eg"><span class="mute">例如</span><a href="#/c/22099131">2330</a><a href="#/s/%E5%8F%B0%E7%A9%8D%E9%9B%BB">台積電</a><a href="#/c/82872427">82872427</a></p>'}</section><section class="body sheet">${q ? `<div>${body}</div>` : body}</section>`;
   bindSearch();
   const fg = document.getElementById('forget'); if (fg) fg.onclick = () => { seen.clear(); home(); };
 }
@@ -508,8 +508,7 @@ async function render() {
   const front = page === '' || page === 'home';
   document.body.dataset.page = front ? 'home' : 'in';
   // 手機瀏覽器的狀態列跟著頁面底色
-  const dark = matchMedia('(prefers-color-scheme:dark)').matches;
-  document.querySelector('meta[name=theme-color]').content = front ? (dark ? '#bd331c' : '#bf2f1b') : dark ? '#151210' : '#e9e5de';
+  document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.body).backgroundColor;
   try {
     if (!db) await load();
     if (!alive()) return;

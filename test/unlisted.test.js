@@ -70,3 +70,9 @@ test('標點整理只動標點與空白，文字與數字不變', () => {
   const raw = '營造安全衛生設施標準第19條第1項 \n暨職業安全衛生法第6條第1項;罰30,000元', strip = (x) => x.replace(/[\s;；,，]/g, '');
   assert.equal(strip(tidy(raw)), strip(raw));
 });
+test('統編中間有連字號時，不會把後四碼當成股票代號', async () => {
+  const { banIn, createResolver } = await import('../site/lib/search.js');
+  assert.equal(banIn('8287-2427'), '82872427'); assert.equal(banIn('8287 2427'), '82872427');
+  const find = createResolver([{ id: '1', ban: '22178368', code: '2427', name: '三商電腦股份有限公司', short: '三商電' }]);
+  assert.equal(find('8287-2427').how, 'none'); assert.equal(find('三商電 2427').how, 'code'); assert.equal(find('2427').how, 'code');
+});

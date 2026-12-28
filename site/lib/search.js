@@ -12,7 +12,7 @@ export const shardOf = (id) => (/^\d{8}$/.test(id) ? +id.slice(-3) : [...id].red
 
 /** 從輸入取出統編：全形數字、前後夾帶文字都可以；試算表吃掉開頭的 0 時補回來。找不到回傳空字串。 */
 export function banIn(input) {
-  const q = nfkc(input), m = q.match(/^\D*(\d{8})\D*$/);
+  const t = nfkc(input), q = /^[\d\s-]+$/.test(t) ? t.replace(/[\s-]/g, '') : t, m = q.match(/^\D*(\d{8})\D*$/);
   if (m) return m[1];
   return /^\d{7}$/.test(q) && validBan(`0${q}`) ? `0${q}` : '';
 }
@@ -31,7 +31,7 @@ export function createResolver(companies) {
   return function resolve(input, limit = 12) {
     const q = nfkc(input);
     if (!q) return { how: 'none', hits: [] };
-    const paren = q.match(/^(.*?)[\s(]*\(?(\d{4,6}[A-Z]?|\d{8})\)?$/);
+    const paren = q.match(/^(|.*?[^\d-])[\s(]*\(?(\d{4,6}[A-Z]?|\d{8})\)?$/);
     for (const t of [q, paren?.[2]].filter(Boolean)) {
       if (ban.has(t)) return { how: 'ban', hits: ban.get(t) };
       if (code.has(t)) return { how: 'code', hits: code.get(t) };
