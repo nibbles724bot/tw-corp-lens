@@ -36,3 +36,9 @@ test('董監事：只留董事與監察人，不收經理人與大股東', () =>
   assert.deepEqual(slimBoard([b('董事長本人'), b('大股東本人'), b('獨立董事本人'), b('總經理本人')]).map((x) => x[2]), ['董事長', '獨立董事']);
 });
 test('來源名稱：動產擔保標縣市，不會標成營業中', () => assert.equal(partName('lien_A'), '台北市'));
+test('判決查詢網址：公司全名與關鍵字都正確編碼', async () => {
+  const { courtUrl } = await import('../site/lib/risk.js');
+  const q = new URL(courtUrl('甲&乙股份有限公司', '本票')).searchParams;
+  assert.equal(q.get('kw'), '甲&乙股份有限公司&本票');
+  assert.equal(q.get('judtype'), 'JUDBOOK');
+});

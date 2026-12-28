@@ -240,6 +240,7 @@ footer{margin-top:40px;padding-block:20px calc(40px + env(safe-area-inset-bottom
  .figures.pick button:last-child:nth-child(odd){grid-column:1/-1}
 }
 
+ul.grid+h3{margin-top:26px}
 @media print{
  :root,:root[data-theme=dark]{--bg:#fff;--panel:#fff;--ink:#000;--mute:#444;--line:#bbb;--soft:#f4f4f4;--bad:#000;--mid:#000;--good:#000;--link:#000;--good-bg:#fff;--shade:none}
  .paper{display:block!important;margin:4px 0}

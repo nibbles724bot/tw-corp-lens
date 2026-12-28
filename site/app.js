@@ -1,7 +1,7 @@
 import { isoDate, nameKey, validBan, twDate, twTime, looseKey, roomKey, roomBucket } from './lib/normalize.js';
 import { createResolver, nameBucket, matchNames, shardOf, banIn, groupBy, parseList, monthsAgo } from './lib/search.js';
 import { totals } from './lib/announce.js';
-import { riskSignals, healthScore, POINTS, COVER, coverOf, EV, regInfo, regOk, taxInfo, taxText, ratios, ASK_FOR, MANUAL_CHECKS, LIMITS } from './lib/risk.js';
+import { riskSignals, healthScore, POINTS, COVER, coverOf, EV, regInfo, regOk, taxInfo, taxText, ratios, ASK_FOR, MANUAL_CHECKS, COURT_WORDS, courtUrl, LIMITS } from './lib/risk.js';
 import { reconcile } from './lib/reconcile.js';
 import { lifeData, lifeSvg } from './lib/life.js';
 import { xlsx } from './lib/xlsx.js';
@@ -351,6 +351,7 @@ async function company(id, alive) {
     c.code && sec('h-eq', '設備採購', '設備採購公告', eq.length && more(eq, (r) => annRows(r)) + shortSpan(), `${span()}沒有。未達公告門檻的採購不會公告`, ['mops']),
     sec('h-exp', '擴產', '擴產與建廠公告', exp.length && more(exp, (r) => annRows(r))),
     sec('h-pen', '裁罰', `裁罰紀錄${n(penalties.length)}`, penalties.length && `<p class="mute">${fine ? `罰鍰合計 ${money(fine)}，近 12 個月 ${int(penYear)} 筆。` : ''}${penalties.some((p) => p.match === 'name') ? '勞動與環保裁罰沒有附統編，是以公司全名比對。' : ''}</p>${new Set(penalties.map(lawOf)).size > 1 ? `<div class="filter" role="group" aria-label="依法規篩選"><button data-law="">全部 ${penalties.length}</button>${[...groupBy(penalties, lawOf)].sort((a, b) => b[1].length - a[1].length).map(([l, r]) => `<button data-law="${esc(l)}">${esc(l)} ${r.length}</button>`).join('')}</div>` : ''}<div id="pl"></div>${from(...new Set(penalties.map((p) => p.src)))}`, '已取得的來源裡沒有', ['labor', 'moenv', ...(c.code ? ['sfb'] : [])]),
+    { hid: 'h-court', tab: '判決', html: `<h2 id="h-court">法院判決</h2><p class="mute">用公司全名到司法院即時查詢，點開就是結果。內文提到這家公司的都會列出，不一定是當事人，也不代表敗訴。</p><div class="chips">${['', ...COURT_WORDS].map((w) => ext(courtUrl(c.name, w), w || '全部判決')).join('')}</div>` },
     sec('h-late', '勞退滯納', `勞工退休金滯納紀錄${n(rec.late?.length)}`, rec.late && `<p class="mute">以公司名稱比對。這是遲繳加徵的滯納金，不計入裁罰。</p>${more(rec.late, (r) => `<ul class="rows">${r.map(([d, m]) => `<li><time>${esc(d)}</time><div>未按時繳納勞工退休金</div><span class="num">${m ? `${int(m)}元` : ''}</span></li>`).join('')}</ul>`, 6)}`, '沒有列名'),
     sec('h-osha', '職災', `重大職業災害${n(biz.osha?.length)}`, biz.osha && `<ul class="rows">${biz.osha.map(([d, t, m, w]) => `<li><time>${esc(d)}</time><div>${esc(t)}<p class="sub">${esc(w)}</p></div><span class="num">${m ? `罹災 ${int(m)} 人` : ''}</span></li>`).join('')}</ul>${from('osha')}`, '沒有列名', ['osha']),
     sec('h-bad', '停權', '政府採購停權紀錄', biz.bad && `<ul class="rows">${biz.bad.map(([a, b, why, org, cs]) => `<li><time>${esc(a)}</time><div>${esc(why)}<p class="sub">${esc(cs)}</p><p class="sub">${esc(org)}刊登，停權到 ${esc(b)}</p></div><span></span></li>`).join('')}</ul>${from('pccbad')}`, '目前沒有被停權', ['pccbad']),
@@ -361,8 +362,10 @@ async function company(id, alive) {
     { hid: 'h-ten', tab: '標案', dyn: 1, html: '<h2 id="h-ten">政府標案</h2><div id="tenders"></div>' },
     sec('h-good', '補助獎勵', `政府補助與獎勵${n(good.length)}`, good.length && more(good, (r) => `<ul class="rows">${r.map(([d, t, w, m]) => `<li><time>${esc(d)}</time><div>${esc(t)}<p class="sub">${esc(w)}</p></div><span class="num">${m ? money(m) : ''}</span></li>`).join('')}</ul>`, 6) + from(...(biz.sub ? ['subsidy'] : []), ...(biz.good ? ['award'] : [])), '沒有列名（SBIR 未納入）', ['subsidy', 'award']),
   ].filter(Boolean);
+  const checks = (on) => `<ul class="grid">${MANUAL_CHECKS.filter(on).map((m) => `<li${m.byBan ? ' data-copy' : ''}>${ext(m.url, m.name)}<p class="sub">${esc(m.why)}</p></li>`).join('')}</ul>`;
   const self = `<h2 id="h-self">接下來要查的</h2>${c.code ? '' : `<h3>請對方提供</h3><p class="mute">未上市櫃公司沒有公開財報，財務狀況要靠這些文件判斷。</p><ul class="grid">${ASK_FOR.map(([t, why]) => `<li><b>${esc(t)}</b><p class="sub">${esc(why)}</p></li>`).join('')}</ul>`}
-    <details class="manual"${c.code ? ' open' : ''}><summary>自己上網查的 ${MANUAL_CHECKS.length} 項</summary><ul class="grid">${MANUAL_CHECKS.map((m) => `<li>${ext(m.url, m.name)}<p class="sub">${esc(m.why)}</p></li>`).join('')}</ul></details>`;
+    ${c.ban ? `<h3>用統編查</h3><p class="mute">點開時會先複製統編 ${esc(c.ban)}，到對方網站貼上就能查。</p>${checks((m) => m.byBan)}` : ''}
+    <details class="manual"${c.code ? ' open' : ''}><summary>沒有公開、要另外申請的 ${MANUAL_CHECKS.filter((m) => !m.byBan).length} 項</summary>${checks((m) => !m.byBan)}</details>`;
   secs.push({ hid: 'h-none', tab: '無紀錄', side: 1, o: 8, html: '<h2 id="h-none">查過了，沒有紀錄</h2><ul class="checked" id="none"></ul>' }, { hid: 'h-self', tab: '待查', o: 9, html: self });
   let ten = '查詢中…';
   const paintNone = (issues) => {
@@ -400,6 +403,8 @@ async function company(id, alive) {
     try { await navigator.clipboard.writeText(`${text}\n${location.href}`); b.textContent = '已複製摘要'; } catch { b.textContent = '無法複製'; }
     setTimeout(() => { b.textContent = '分享'; }, 2000);
   };
+  // 點開官方查詢網站時順便複製統編，對方網站直接貼上。
+  view.querySelectorAll('[data-copy] a').forEach((a) => a.addEventListener('click', () => { navigator.clipboard?.writeText(c.ban).catch(() => {}); }));
   const cp = document.getElementById('copy');
   if (cp) cp.onclick = async () => { try { await navigator.clipboard.writeText(c.ban); cp.textContent = '已複製'; } catch { cp.textContent = '無法複製'; } setTimeout(() => { cp.textContent = '複製統編'; }, 2000); };
   function ask() {

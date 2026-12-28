@@ -137,11 +137,14 @@ export const ASK_FOR = [
 ];
 /** 目前無法自動取得，必須自行查詢的項目。 */
 export const MANUAL_CHECKS = [
-  { name: '董監事、股東出資與停復業註記', why: '未上市櫃公司的董監事、出資額，以及是否曾停業或復業，用統編查。', url: 'https://findbiz.nat.gov.tw/' },
-  { name: '動產擔保（設備抵押、附條件買賣）', why: '本站只收得到台北、新北、台南的公開清冊。其他縣市、科學園區，以及最新狀態，要用統編查。', url: 'https://ppstrq.nat.gov.tw/' },
-  { name: '法院判決', why: '用公司全名查清償債務、給付票款、本票裁定等案件。', url: 'https://judgment.judicial.gov.tw/' },
+  { byBan: true, name: '董監事、股東出資與停復業註記', why: '未上市櫃公司的董監事、出資額，以及是否曾停業或復業，用統編查。', url: 'https://findbiz.nat.gov.tw/' },
+  { byBan: true, name: '動產擔保（設備抵押、附條件買賣）', why: '本站只收得到台北、新北、台南的公開清冊。其他縣市、科學園區，以及最新狀態，要用統編查。', url: 'https://ppstrq.nat.gov.tw/' },
   { name: '退票與拒絕往來戶', why: '票據信用資料須向票據交換所申請查詢。', url: 'https://www.twnch.org.tw/' },
   { name: '聯徵中心信用紀錄', why: '聯徵中心資料須取得當事人同意。', url: 'https://www.jcic.org.tw/' },
   { name: '欠稅', why: '一般欠稅依法保密，可請對方提供無違章欠稅證明。只有累計超過 5,000 萬元且已確定的公司，國稅局每年 7 月 1 日會公告。', url: 'https://www.mof.gov.tw/singlehtml/384fb3077bb349ea973e7fc6f13b6974?cntId=eb7a8fd6b01b48f4ba29264359c6cc00' },
   { name: '不動產抵押', why: '需以地號或建號申請土地、建物登記謄本。', url: 'https://ep.land.nat.gov.tw/' },
 ];
+
+/** 司法院裁判書查詢：網址直接帶公司全名，可再加一個案由關鍵字。 */
+export const COURT_WORDS = ['本票', '給付票款', '給付貨款', '清償借款'];
+export const courtUrl = (name, word = '') => `https://judgment.judicial.gov.tw/LAW_Mobile_FJUD/FJUD/qryresult.aspx?kw=${encodeURIComponent(word ? `${name}&${word}` : name)}&judtype=JUDBOOK`;
