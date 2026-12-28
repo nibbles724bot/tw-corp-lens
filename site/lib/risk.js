@@ -17,7 +17,7 @@ export const ORGS = ['有限公司', '股份有限公司', '本國公司設立�
 export const TAX_STATUS = ['營業中', '停業中', '非營業中'];
 
 /** 狀態的完整說法。停業名單含「已核准、日期還沒到」的公司，不能說成停業中。 */
-export const taxText = (t, today = twDate()) => (t.status === 1 && t.suspended ? (t.suspended > today ? `目前營業中，已申請 ${t.suspended} 起停業` : `停業中（${t.suspended} 起）`) : TAX_STATUS[t.status]);
+export const taxText = (t, today = twDate()) => (!t ? '' : t.status === 1 && t.suspended ? (t.suspended > today ? `目前營業中，已申請 ${t.suspended} 起停業` : `停業中（${t.suspended} 起）`) : TAX_STATUS[t.status]);
 
 /** 稅籍紀錄陣列 → 物件。status：0 營業中、1 停業、2 非營業中。 */
 export const taxInfo = (t) => (t ? { name: t[0], address: t[1], capital: t[2], since: t[3], org: ORGS[t[4]] ?? t[4], industry: t[5], status: t[6], suspended: t[7] ?? '', parent: t[8] ?? '', noInvoice: !!t[9] } : null);

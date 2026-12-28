@@ -19,7 +19,7 @@ export function lifeData({ ev = [], since, from, capital, today, penalties = [] 
   const start = since && since > oldest ? since : oldest;
   if (!from || t(today) - t(start) < 90 * 864e5) return null;
   const at = (k) => ev.filter((e) => e[1] & k && e[0] >= start).map((e) => e[0]);
-  const lanes = [['換代表人', at(EV.rep)], ['搬到別區', at(EV.zone)], ['裁罰', [...new Set(penalties.map((p) => p.date))].filter((d) => d >= start)]].filter((l) => l[1].length);
+  const lanes = [['換代表人', at(EV.rep), 1], ['搬到別區', at(EV.zone), 1], ['裁罰', [...new Set(penalties.map((p) => p.date))].filter((d) => d >= start), 0]].filter((l) => l[1].length);
   const steps = capitalSteps(ev.filter((e) => e[0] >= start), { start, now: capital });
   if (!steps.length || (steps.length < 2 && !lanes.length)) return null;
   return { start, end: today, steps, lanes, full: start === since };
@@ -41,7 +41,7 @@ export function lifeSvg(d, w, money) {
   const used = [], labels = [];
   for (let i = d.steps.length - 1; i >= 0; i--) {
     const [s, v] = d.steps[i], text = money(v), tw = [...text].reduce((a, c) => a + (c.charCodeAt(0) > 255 ? 15 : 9), 0) + 6;
-    const isLast = i === d.steps.length - 1, a = Math.min(Math.max(isLast ? Math.max(x(s), x(d.end) - Math.max(tw, x(d.end) - x(s))) : x(s), L), w - R - tw), ly = y(v) - 9;
+    const isLast = i === d.steps.length - 1, a = Math.min(Math.max(isLast ? Math.max(x(s), x(d.end) - Math.max(tw, x(d.end) - x(s))) : x(s) + (i && v < d.steps[i - 1][1] ? 7 : 0), L), w - R - tw), ly = y(v) - 9;
     // 右邊有更高的階梯時，標籤會壓在色塊上，就不標（明細仍在變更紀錄裡）。
     if (!isLast && d.steps.some(([s2, v2], j) => j > i && x(s2) < a + tw && y(v2) < ly + 4)) continue;
     if (used.some(([p, q]) => a < q + 8 && p < a + tw + 8)) continue;
@@ -49,10 +49,10 @@ export function lifeSvg(d, w, money) {
   }
   const y0 = +d.start.slice(0, 4), y1 = +d.end.slice(0, 4), step = Math.ceil((y1 - y0 + 1) / Math.max(2, Math.floor(W / 64))), ticks = [];
   for (let k = y1; k > y0; k -= step) { const p = x(`${k}-01-01`); if (p > 24 && p < w - 20) ticks.push(`<line x1="${n(p)}" x2="${n(p)}" y1="${base}" y2="${base + 6}"/><text class="yr" x="${n(p)}" y="${base + 22}" text-anchor="middle">${k}</text>`); }
-  const lanes = d.lanes.map(([name, dates], i) => {
+  const lanes = d.lanes.map(([name, dates, tone], i) => {
     const cy = base + 58 + i * lane;
-    return `<line class="rail" x1="${L + 74}" x2="${w - R}" y1="${cy}" y2="${cy}"/><text class="lane" x="${L}" y="${cy + 5}">${name}</text>${dates.map((s) => { const p = Math.max(x(s), L + 82); if (dates.length > 6) return `<rect x="${n(Math.min(p, w - R - 3) - 1.5)}" y="${cy - 8}" width="3" height="16" rx="1.5" class="l${i}"><title>${s} ${name}</title></rect>`;
-      return `<circle cx="${n(Math.min(p, w - R - 7))}" cy="${cy}" r="6" class="l${i}"><title>${s} ${name}</title></circle>`; }).join('')}`;
+    return `<line class="rail" x1="${L + 74}" x2="${w - R}" y1="${cy}" y2="${cy}"/><text class="lane" x="${L}" y="${cy + 5}">${name}</text>${dates.map((s) => { const p = Math.max(x(s), L + 82); if (dates.length > 6) return `<rect x="${n(Math.min(p, w - R - 3) - 1.5)}" y="${cy - 8}" width="3" height="16" rx="1.5" class="l${tone}${dates.length > 40 ? ' many' : ''}"><title>${s} ${name}</title></rect>`;
+      return `<circle cx="${n(Math.min(p, w - R - 7))}" cy="${cy}" r="6" class="l${tone}"><title>${s} ${name}</title></circle>`; }).join('')}`;
   }).join('');
   const h = base + 30 + (d.lanes.length ? 14 + d.lanes.length * lane : 0);
   return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="資本額與重要變更的時間圖，明細見登記變更紀錄">${grid}${area}${line}<line class="base" x1="${L}" x2="${w - R}" y1="${base}" y2="${base}"/>${ticks.join('')}${dot}${labels.join('')}${lanes}</svg>`;
