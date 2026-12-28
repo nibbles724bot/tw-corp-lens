@@ -1,12 +1,20 @@
 // 貸款風險訊號：只整理公開紀錄與計算比率，不評分、不判斷能否放款。
 import { RISK_LABEL } from './announce.js';
 import { monthsAgo } from './search.js';
+import { isoDate, twDate } from './normalize.js';
 
 /** 檢視門檻。這是本站設定的提醒線，不是法規或銀行標準；畫面會一併列出。 */
 export const LIMITS = { debtRatio: 0.7, currentRatio: 1, pledge: 50, lateBatches: 4 };
 
+/** 稅籍組織別。存代號可以少約 25 MB；不在表內的保留原字。 */
+export const ORGS = ['有限公司', '股份有限公司', '本國公司設立之分公司', '外國公司在台之分公司', '外國公司在台之辦事處', '無限公司', '兩合公司'];
+export const TAX_STATUS = ['營業中', '停業中', '非營業中'];
+
+/** 狀態的完整說法。停業名單含「已核准、日期還沒到」的公司，不能說成停業中。 */
+export const taxText = (t, today = twDate()) => (t.status === 1 && t.suspended ? (t.suspended > today ? `目前營業中，已申請 ${t.suspended} 起停業` : `停業中（${t.suspended} 起）`) : TAX_STATUS[t.status]);
+
 /** 稅籍紀錄陣列 → 物件。status：0 營業中、1 停業、2 非營業中。 */
-export const taxInfo = (t) => (t ? { name: t[0], address: t[1], capital: t[2], since: t[3], org: t[4], industry: t[5], status: t[6], suspended: t[7], parent: t[8] } : null);
+export const taxInfo = (t) => (t ? { name: t[0], address: t[1], capital: t[2], since: t[3], org: ORGS[t[4]] ?? t[4], industry: t[5], status: t[6], suspended: t[7] ?? '', parent: t[8] ?? '' } : null);
 
 /** 金額單位為千元。缺欄位時對應比率為 null，不補值。 */
 export function ratios(f) {
@@ -17,16 +25,17 @@ export function ratios(f) {
 const pct = (x) => `${(x * 100).toFixed(1)}%`;
 
 /** 回傳 [{level:'alert'|'watch', title, detail, date, src}]，alert 在前。 */
-export function riskSignals({ tax, finance: f, pledge, registry, dissolved, trading = [], control, announcements = [], penalties = [], late = [], today = new Date().toISOString().slice(0, 10) }) {
+export function riskSignals({ tax, finance: f, pledge, registry, dissolved, trading = [], control, announcements = [], penalties = [], late = [], today = twDate() }) {
   const out = [];
   const add = (level, title, detail, src, date = '') => out.push({ level, title, detail, src, date });
 
   if (dissolved) add('alert', '公司已核准解散', '出現在經濟部解散登記清冊', 'registry', dissolved);
   if (registry?.status && !/^核准設立|^核准登記/.test(registry.status)) add('alert', `公司登記狀態：${registry.status}`, '不是「核准設立」', 'gcis', registry.at);
-  if (tax?.status === 1) add('alert', '稅籍停業中', '出現在財政部停業名單', 'tax', tax.suspended);
+  if (tax?.status === 1) add('alert', tax.suspended > today ? '已申請停業，日期未到' : '稅籍停業中', '出現在財政部停業名單', 'tax', tax.suspended);
   if (tax?.status === 2) add('alert', '稅籍非營業中', '出現在財政部「停業以外之非營業中」名單，可能已註銷、廢止或他遷不明', 'tax');
   if (/復業/.test(registry?.case ?? '')) add('watch', '曾經停業後復業', '公司登記註記為「復業」', 'gcis', registry.at);
-  if (registry?.suspended) add('alert', '有停業紀錄', `停業核准日期 ${registry.suspended}`, 'gcis', registry.at);
+  // 公司登記仍是核准設立，只是過去停業過；列留意，不和「現在停業」混在一起。
+  if (registry?.suspended) add('watch', '過去曾申請停業', '經濟部登記留有停業核准日期', 'gcis', isoDate(registry.suspended));
   for (const t of trading) add('alert', t.title, t.detail ?? '', 'trading', t.date);
 
   if (f) {
@@ -51,7 +60,8 @@ export function riskSignals({ tax, finance: f, pledge, registry, dissolved, trad
   if (batches) add(batches >= LIMITS.lateBatches ? 'alert' : 'watch', `近 12 個月有 ${batches} 批公布列名未按時繳納勞工退休金`, `滯納金共 ${recent.reduce((s, [, n]) => s + (n ?? 0), 0).toLocaleString('en-US')} 元，以公司名稱比對。遲繳可能反映資金吃緊，也可能只是作業疏漏`, 'labor', recent[0][0]);
   const sfb = penalties.filter((p) => p.group === 'sfb');
   if (sfb.length) add('watch', `證券法令或資訊申報裁罰 ${sfb.length} 筆`, sfb[0].fact, 'sfb', sfb[0].date);
-  return out.sort((a, b) => (a.level === b.level ? 0 : a.level === 'alert' ? -1 : 1));
+  // 警示在前；同一級內新的在前，沒有日期的在後。
+  return out.sort((a, b) => (a.level === b.level ? 0 : a.level === 'alert' ? -1 : 1) || (/^\d{4}-/.test(b.date) - /^\d{4}-/.test(a.date)) || (/^\d{4}-/.test(a.date) ? b.date.localeCompare(a.date) : 0));
 }
 
 /** 目前無法自動取得，必須由授信人員自行查詢的項目。 */

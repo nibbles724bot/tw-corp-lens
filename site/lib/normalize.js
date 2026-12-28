@@ -49,6 +49,11 @@ export function isoDate(s) {
   return dt.toISOString().slice(0, 10);
 }
 
+/** 時刻 → 台灣日期 YYYY-MM-DD，或加上時分。伺服器在 UTC，直接切字串會差一天。 */
+const tw = (t) => new Date(new Date(t).getTime() + 8 * 3600e3).toISOString();
+export const twDate = (t = Date.now()) => tw(t).slice(0, 10);
+export const twTime = (t) => tw(t).slice(0, 16).replace('T', ' ');
+
 export const toInt = (s) => {
   const t = nfkc(s).replace(/[,\s元]/g, '');
   return /^\d+(\.\d+)?$/.test(t) ? Math.round(+t) : null;

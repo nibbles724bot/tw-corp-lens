@@ -30,7 +30,7 @@ test('名稱索引：打簡稱或全名都落在同一個分檔', () => {
   assert.equal(matchNames(rows, '奇').how, 'none');
 });
 test('稅籍停業與非營業中列為警示，復業列為留意', () => {
-  const t = (s) => taxInfo(['甲有限公司', '', 1, '', '有限公司', '', s, '2026-01-01', '']);
+  const t = (s) => taxInfo(['甲有限公司', '', 1, '', 0, '', s, '2026-01-01']);
   const lv = (x) => riskSignals({ today: '2026-12-28', penalties: [], ...x }).map((s) => s.level);
   assert.deepEqual(lv({ tax: t(0) }), []);
   assert.deepEqual(lv({ tax: t(1) }), ['alert']);

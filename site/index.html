@@ -3,12 +3,24 @@
 <head>
 <meta charset="utf-8">
 <title>台灣公司公開紀錄</title>
-<meta name="viewport" content="width=device-width">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#ffd84a">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; connect-src 'self' https://pcc-api.openfun.app; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta property="og:type" content="website">
+<meta property="og:title" content="台灣公司公開紀錄">
+<meta property="og:description" content="查公司的工廠、裁罰、設備採購、政府標案與貸款風險訊號，每筆都附官方來源。">
 <meta name="description" content="輸入公司名、統編或股票代號，在同一頁查設備採購公告、工廠登記、裁罰與政府標案，每筆都連回政府原始來源。">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23ffd84a'/><path d='M7 25V13l6 4v-4l6 4V7h6v18z' fill='%23101418'/></svg>">
 <link rel="stylesheet" href="style.css">
+<link rel="modulepreload" href="lib/normalize.js">
+<link rel="modulepreload" href="lib/search.js">
+<link rel="modulepreload" href="lib/announce.js">
+<link rel="modulepreload" href="lib/risk.js">
+<link rel="modulepreload" href="lib/reconcile.js">
+<link rel="modulepreload" href="lib/tenders.js">
 </head>
 <body>
+<a class="skip" href="#view">跳到主要內容</a>
 <header>
   <a class="brand" href="#/">台灣公司公開紀錄</a>
   <nav aria-label="主要功能">
@@ -23,7 +35,7 @@
   <p id="stamp"></p>
   <p>資料整理自政府公開資訊，可能有遺漏或時間差。金額與日期請以連結的原文為準；查無紀錄不代表沒有發生。</p>
 </footer>
-<noscript>這個網站需要 JavaScript 才能查詢。</noscript>
+<noscript><p class="wrap">這個網站需要 JavaScript 才能查詢。</p></noscript>
 <script type="module" src="app.js"></script>
 </body>
 </html>

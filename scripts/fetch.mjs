@@ -12,12 +12,16 @@ import { join } from 'node:path';
 import { FILES } from './sources.mjs';
 import { parseCsv, normalizeAnn, listedBans, readRaw, parseTax } from './lib.mjs';
 import { parseAnnouncement } from '../site/lib/announce.js';
+import { twDate } from '../site/lib/normalize.js';
+import { groupBy } from '../site/lib/search.js';
 
 const root = join(import.meta.dirname, '..'), raw = join(root, '.cache/raw');
 const only = process.argv.slice(2);
 await mkdir(raw, { recursive: true });
 const statusFile = join(raw, 'status.json');
 const status = existsSync(statusFile) ? JSON.parse(await readFile(statusFile)) : {};
+/** 先寫暫存檔再改名：中途被中斷時，累積資料不會只剩半個檔。 */
+const save = async (f, text) => { await writeFile(`${f}.tmp`, text); await rename(`${f}.tmp`, f); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function download(url, timeout) {
@@ -67,11 +71,13 @@ async function load(s) {
   return rows;
 }
 
-const saveStatus = () => writeFile(statusFile, JSON.stringify(status, null, 1));
+const saveStatus = () => save(statusFile, JSON.stringify(status, null, 1));
+let chain = Promise.resolve();
+const queueStatus = () => (chain = chain.then(saveStatus)); // 多條線同時完成時依序寫
 async function run(s) {
   const t = Date.now(), last = status[s.id];
   // 每天只需要抓一次的來源，近期成功過就略過；指定來源時一律重抓。
-  if (!only.length && last?.ok && !['mops', 'trading'].includes(s.group) && t - Date.parse(last.fetchedAt) < (s.maxAgeH ?? 20) * 3600e3) return console.log(`skip ${s.id} 近期已更新`);
+  if (!only.length && last?.ok && !['mops', 'trading'].includes(s.group) && t - Date.parse(last.fetchedAt) < (s.maxAgeH ?? 20) * 3600e3) { console.log(`skip ${s.id} 近期已更新`); return false; }
   let err;
   for (let i = 0; i < 4; i++) {
     try {
@@ -96,27 +102,28 @@ async function run(s) {
 }
 
 // 同一主機依序抓、不同主機並行，避免造成對方負擔。
-const lanes = Map.groupBy(FILES.filter((s) => !only.length || only.includes(s.id)), (s) => (typeof s.url === 'string' ? new URL(s.url).host : s.group));
-await Promise.all([...lanes.values()].map(async (l) => { for (const s of l) { await run(s); await saveStatus(); await sleep(800); } }));
+const lanes = groupBy(FILES.filter((s) => !only.length || only.includes(s.id)), (s) => (typeof s.url === 'string' ? new URL(s.url).host : s.group));
+await Promise.all([...lanes.values()].map(async (l) => { for (const s of l) { if (await run(s) === false) continue; await queueStatus(); await sleep(800); } }));
 
 // ── 累積：重大訊息（只留設備、擴產、信用事件，保存官方全文）
 await mkdir(join(root, 'data/announcements'), { recursive: true });
 for (const [id, market] of [['ann_L', '上市'], ['ann_O', '上櫃']]) {
   if (!status[id]?.ok || (only.length && !only.includes(id))) continue;
   const rows = (await readRaw(id)).map((r, i) => normalizeAnn(r, market, i));
-  const byMonth = Map.groupBy(rows.filter((r) => r.date && parseAnnouncement(r)), (r) => r.date.slice(0, 7));
+  const byMonth = groupBy(rows.filter((r) => r.date && parseAnnouncement(r)), (r) => r.date.slice(0, 7));
   for (const [m, list] of byMonth) {
     const f = join(root, `data/announcements/${m}.json`);
     const all = new Map((existsSync(f) ? JSON.parse(await readFile(f)) : []).map((r) => [`${r.code}|${r.date}|${r.time}|${r.subject}`, r]));
-    for (const r of list) all.set(`${r.code}|${r.date}|${r.time}|${r.subject}`, r);
+    // 同一則重抓時沿用原本的序號，公告編號才不會每次都變。
+    for (const r of list) { const k = `${r.code}|${r.date}|${r.time}|${r.subject}`; all.set(k, { ...r, seq: all.get(k)?.seq ?? r.seq }); }
     const out = [...all.values()].sort((a, b) => `${a.date}${a.time}${a.code}`.localeCompare(`${b.date}${b.time}${b.code}`));
-    await writeFile(f, JSON.stringify(out, null, 1) + '\n');
+    await save(f, JSON.stringify(out, null, 1) + '\n');
   }
   // 記下實際收到哪幾天的公告，畫面才能誠實顯示涵蓋範圍。
   const cf = join(root, 'data/coverage.json');
   const cov = existsSync(cf) ? JSON.parse(await readFile(cf)) : {};
   cov[market] = [...new Set([...(cov[market] ?? []), ...rows.map((r) => r.date).filter(Boolean)])].sort();
-  await writeFile(cf, JSON.stringify(cov) + '\n');
+  await save(cf, JSON.stringify(cov) + '\n');
 }
 
 // ── 累積：公司解散清冊
@@ -124,7 +131,7 @@ if (!only.length || only.some((x) => x.startsWith('diss'))) {
   const f = join(root, 'data/dissolved.json');
   const all = existsSync(f) ? JSON.parse(await readFile(f)) : {};
   for (const id of ['diss_0', 'diss_1']) if (status[id]?.ok) for (const r of await readRaw(id)) all[r['統一編號']] = [r['公司名稱'], r['核准解散日期']];
-  await writeFile(f, '{\n' + Object.entries(all).sort().map(([k, v]) => `${JSON.stringify(k)}:${JSON.stringify(v)}`).join(',\n') + '\n}\n');
+  await save(f, '{\n' + Object.entries(all).sort().map(([k, v]) => `${JSON.stringify(k)}:${JSON.stringify(v)}`).join(',\n') + '\n}\n');
 }
 
 // ── 累積：上市櫃公司登記現況，每次更新最舊的一批
@@ -134,22 +141,22 @@ if (!only.length || only.includes('gcis')) {
   const limit = +(process.env.GCIS_LIMIT ?? 250);
   const todo = (await listedBans()).sort((a, b) => (all[a]?.at ?? '').localeCompare(all[b]?.at ?? '')).slice(0, limit);
   let done = 0, bad = 0;
-  const save = () => writeFile(f, '{\n' + Object.keys(all).sort().map((k) => `${JSON.stringify(k)}:${JSON.stringify(all[k])}`).join(',\n') + '\n}\n');
+  const flush = () => save(f, '{\n' + Object.keys(all).sort().map((k) => `${JSON.stringify(k)}:${JSON.stringify(all[k])}`).join(',\n') + '\n}\n');
   await Promise.all([0, 1, 2].map(async () => {
     for (let ban; (ban = todo.pop()) && bad < 15;) {
       try {
         const u = `https://data.gcis.nat.gov.tw/od/data/api/5F64D864-61CB-4D0D-8AD9-492047CC1EA6?$format=json&$filter=Business_Accounting_NO%20eq%20${ban}&$skip=0&$top=1`;
         const t = (await download(u, 20e3)).toString();
         const r = t.trim() ? JSON.parse(t)[0] : null;
-        all[ban] = { at: new Date().toISOString().slice(0, 10), ...(r && { name: r.Company_Name, status: r.Company_Status_Desc, capital: r.Capital_Stock_Amount, paid: r.Paid_In_Capital_Amount, chair: r.Responsible_Name, changed: r.Change_Of_Approval_Data, case: r.Case_Status_Desc || undefined, suspended: r.Sus_App_Date || undefined }) };
-        if (++done % 100 === 0) await save(); // 中斷時不必全部重來
+        all[ban] = { at: twDate(), ...(r && { name: r.Company_Name, status: r.Company_Status_Desc, capital: r.Capital_Stock_Amount, paid: r.Paid_In_Capital_Amount, chair: r.Responsible_Name, changed: r.Change_Of_Approval_Data, case: r.Case_Status_Desc || undefined, suspended: r.Sus_App_Date || undefined }) };
+        if (++done % 100 === 0) await flush(); // 中斷時不必全部重來
       } catch { bad++; }
       await sleep(150);
     }
   }));
-  await save();
+  await flush();
   const keys = Object.keys(all);
   status.gcis = { ok: bad < 15 && done > 0, rows: keys.length, fetchedAt: new Date().toISOString() };
-  await writeFile(statusFile, JSON.stringify(status, null, 1));
+  await saveStatus();
   console.log(`gcis 更新 ${done} 家，失敗 ${bad} 次`);
 }

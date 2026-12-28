@@ -8,6 +8,8 @@ on:
     - cron: '20 16 * * *'
   push:
     branches: [main]
+    # 只改說明文件時不必重抓資料、重新發布。
+    paths-ignore: ['**.md']
   workflow_dispatch:
 
 permissions:
@@ -49,7 +51,9 @@ jobs:
           git add data
           git diff --cached --quiet && exit 0
           git commit -m "資料更新 $(TZ=Asia/Taipei date +%F)"
-          git push
+          # 執行期間 main 可能有新提交；先接上再推，否則整次發布會失敗。
+          git pull --rebase origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

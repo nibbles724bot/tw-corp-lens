@@ -1,4 +1,5 @@
 // 來源核對：不同機關的紀錄對不上時標出來。只陳述差異與常見原因，不判定誰對誰錯。
+import { taxText } from './risk.js';
 import { nameKey as fullKey, legalEntity, siteSuffix, nfkc, withoutOrigin } from './normalize.js';
 
 const nameKey = (s) => fullKey(withoutOrigin(s));
@@ -8,7 +9,7 @@ const samePerson = (a, b) => { const x = person(a), y = person(b), p = fullKey(a
 const atPlant = (p) => /廠$/.test(siteSuffix(p.name));
 const MAKERS = /水泥|食品|塑膠|紡織|電機|電器|化學|生技|玻璃|造紙|鋼鐵|橡膠|汽車|半導體|電腦|光電|通信|電子零組件|其他電子|綠能|運動|居家/;
 
-/** c: {registry, filing, name, ban, code, industry, factories[], penalties[], announcements[], tenders[]|null, sameName} */
+/** c: {tax, registry, filing, name, ban, code, industry, factories[], penalties[], announcements[], tenders[]|null, sameName} */
 export function reconcile(c) {
   const out = [];
   const add = (type, title, evidence, causes) => out.push({ type, title, evidence, causes });
@@ -22,6 +23,12 @@ export function reconcile(c) {
     ['董事長剛改選，變更登記還在辦理', '法人董事長與其代表人的寫法不同', '外國人姓名的譯名不同', '罕用字被拆開寫，例如「双」寫成「又又」']);
   if (g?.paid && f0?.paid && Math.abs(g.paid - f0.paid) / f0.paid > 0.01) add('capital', '實收資本額相差超過 1%', [`經濟部登記：${g.paid.toLocaleString('en-US')} 元`, `公開資訊觀測站：${f0.paid.toLocaleString('en-US')} 元`],
     ['增資、減資或庫藏股註銷的變更登記有時間差', '可轉換公司債或員工認股權轉換後，尚未辦理登記']);
+
+  const t = c.tax;
+  if (t?.status && fac.length) add('tax-factory', '稅籍已停業或非營業中，工廠登記卻還在生產中', [`財政部稅籍：${taxText(t)}`, `工廠登記：生產中 ${fac.length} 筆`],
+    ['停業後工廠登記沒有跟著辦理歇業', '公司已合併或改組，工廠登記還掛在舊統編', '兩個機關的更新時間不同']);
+  if (t?.name && c.code && nameKey(legalEntity(t.name)) !== own) add('name-tax', '稅籍登記與公開資訊的名稱不同', [`財政部稅籍：${t.name}`, `公開資訊觀測站：${c.name}`],
+    ['剛更名，稅籍還沒更新', '用字或外國公司國別的寫法不同']);
 
   const names = (rows, get) => [...new Set(rows.map((r) => legalEntity(get(r))).filter((n) => /公司$/.test(n) && nameKey(n) !== own))];
   const facNames = names(fac, (f) => f.name);
@@ -44,7 +51,7 @@ export function reconcile(c) {
     ['裁罰公告沒有附統一編號，只能用名稱比對', '分公司有自己的統編，名稱與本公司相同', '解散後由他人用同名重新設立']);
 
   const eq = ann.filter((a) => a.kind === 'equip');
-  for (const a of eq.filter((x) => x.status === 'review')) add('amount-review', '設備公告可能重複計算，需要對原文', [`${a.date} ${a.subject}`, a.reason], 
+  for (const a of eq.filter((x) => x.status === 'review')) add('amount-review', '設備公告可能重複計算，需要對原文', [`${a.date} ${a.subject}`, a.reason],
     ['公告金額是一年內累計數', '同一賣方、不同訂單', '重複上傳']);
   const noAmt = eq.filter((a) => a.status !== 'superseded' && a.amount == null);
   if (noAmt.length) add('amount-missing', '設備公告抓不到總金額，未計入合計', noAmt.slice(0, 5).map((a) => `${a.date} ${a.subject}`),

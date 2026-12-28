@@ -1,13 +1,32 @@
-import { nfkc, nameKey, looseKey } from './normalize.js';
+import { nfkc, nameKey, looseKey, validBan } from './normalize.js';
+
+/** Map.groupBy 的替代；較舊的瀏覽器沒有。 */
+export function groupBy(list, key) {
+  const m = new Map();
+  for (const x of list) { const k = key(x); if (m.has(k)) m.get(k).push(x); else m.set(k, [x]); }
+  return m;
+}
+
+/** 公司 id → 明細檔編號。查詢與建置必須用同一個算法。 */
+export const shardOf = (id) => (/^\d{8}$/.test(id) ? +id.slice(-3) : [...id].reduce((h, ch) => (h * 31 + ch.codePointAt(0)) >>> 0, 7) % 1000);
+
+/** 從輸入取出統編：全形數字、前後夾帶文字都可以；試算表吃掉開頭的 0 時補回來。找不到回傳空字串。 */
+export function banIn(input) {
+  const q = nfkc(input), m = q.match(/^\D*(\d{8})\D*$/);
+  if (m) return m[1];
+  return /^\d{7}$/.test(q) && validBan(`0${q}`) ? `0${q}` : '';
+}
 
 /** 輸入公司名、簡稱、統編、股票代號 → 候選清單，附比對方式。 */
 export function createResolver(companies) {
   const ban = new Map(), code = new Map(), full = new Map(), loose = new Map();
+  const index = []; // [公司, 寬鬆名稱, 寬鬆簡稱]：先算好，模糊搜尋才不用每次重算十多萬次
   const push = (m, k, v) => { if (k) (m.get(k) ?? m.set(k, []).get(k)).push(v); };
   for (const c of companies) {
     push(ban, c.ban, c); push(code, c.code, c); push(full, nameKey(c.name), c);
-    const keys = new Set([looseKey(c.name), looseKey(c.short || '')]);
-    for (const k of keys) push(loose, k, c);
+    const a = looseKey(c.name), b = c.short ? looseKey(c.short) : '';
+    push(loose, a, c); if (b !== a) push(loose, b, c);
+    index.push([c, a, b]);
   }
   return function resolve(input, limit = 12) {
     const q = nfkc(input);
@@ -23,7 +42,7 @@ export function createResolver(companies) {
     const l = loose.get(lk);
     if (l) return { how: 'short', hits: [...l].sort(rank(lk)) };
     if (lk.length < 2) return { how: 'none', hits: [] };
-    const part = companies.filter((c) => looseKey(c.name).includes(lk) || looseKey(c.short || '').includes(lk));
+    const part = index.filter(([, a, b]) => a.includes(lk) || b.includes(lk)).map(([c]) => c);
     return { how: part.length ? 'partial' : 'none', hits: part.sort(rank(lk)).slice(0, limit), total: part.length };
   };
 }
@@ -36,12 +55,15 @@ export const nameBucket = (name) => [...[...nameKey(name)].slice(0, 2).join('')]
 export function matchNames(rows, q) {
   const full = nameKey(q), loose = looseKey(q);
   if (loose.length < 2) return { how: 'none', rows: [] };
+  // 營業中的排前面，再來是名稱較短（較接近輸入）的。
+  const order = (l) => l.sort((x, y) => x[2] - y[2] || x[1].length - y[1].length);
   const a = rows.filter((r) => nameKey(r[1]) === full);
-  if (a.length) return { how: 'name', rows: a };
+  if (a.length) return { how: 'name', rows: order(a) };
   const b = rows.filter((r) => looseKey(r[1]) === loose);
-  if (b.length) return { how: 'short', rows: b };
   const c = rows.filter((r) => nameKey(r[1]).startsWith(loose));
-  return { how: c.length ? 'partial' : 'none', rows: c };
+  // 簡稱相同的算「對到」，其餘開頭相同的放 more，讓使用者看得到還有哪些可能。
+  if (b.length) return { how: 'short', rows: order(b), more: order(c.filter((r) => !b.includes(r))) };
+  return { how: c.length ? 'partial' : 'none', rows: order(c) };
 }
 
 /** 同一種設備在公告裡的不同寫法，以及專做這種設備的賣方。依賣方只是推測，畫面要標示。 */

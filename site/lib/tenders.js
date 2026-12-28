@@ -18,9 +18,16 @@ export function mapTenders(j, c) {
   rows.total = j.total_records ?? rows.length;
   return rows;
 }
-export async function fetchTenders(c) {
-  const r = await fetch(tenderSearchUrl(c), { signal: AbortSignal.timeout(20000) });
+const cache = new Map();
+/** 同一家公司在這次瀏覽中只查一次，避免來回切換頁面就被限流；失敗的不記。 */
+export function fetchTenders(c) {
+  if (!cache.has(c.id)) cache.set(c.id, query(c).catch((e) => { cache.delete(c.id); throw e; }));
+  return cache.get(c.id);
+}
+async function query(c) {
+  let r;
+  try { r = await fetch(tenderSearchUrl(c), { signal: AbortSignal.timeout(20000) }); } catch (e) { throw new Error(e.name === 'TimeoutError' ? '對方超過 20 秒沒有回應' : '對方拒絕連線或網路中斷'); }
   if (r.status === 429) throw new Error('查詢太頻繁，請稍後再試');
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  if (!r.ok) throw new Error(`對方回傳錯誤 ${r.status}`);
   return mapTenders(await r.json(), c);
 }

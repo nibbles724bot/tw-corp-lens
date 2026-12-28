@@ -4,15 +4,16 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { FILES, GROUPS } from './sources.mjs';
 import { readRaw, listed, pick, codeOf, penaltyKey, readTax, isStale, partName, plainError } from './lib.mjs';
-import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt } from '../site/lib/normalize.js';
-import { nameBucket } from '../site/lib/search.js';
+import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate } from '../site/lib/normalize.js';
+import { nameBucket, shardOf, groupBy } from '../site/lib/search.js';
 import { parseAnnouncement, markDuplicates } from '../site/lib/announce.js';
-import { riskSignals, taxInfo } from '../site/lib/risk.js';
+import { riskSignals, taxInfo, ORGS } from '../site/lib/risk.js';
 
 const root = join(import.meta.dirname, '..'), out = join(root, 'site/data');
 const json = async (p, d) => (existsSync(join(root, p)) ? JSON.parse(await readFile(join(root, p))) : d);
 const status = await json('.cache/raw/status.json', {});
 const push = (m, k, v) => (m.get(k) ?? m.set(k, []).get(k)).push(v);
+const digits = (s) => (s ?? '').replace(/\d+/g, '').trim(); // 產業與產品欄夾著分類代碼
 const cut = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
 const num = (s) => (s === '' || s == null || !Number.isFinite(+s) ? null : Math.round(+s));
 
@@ -21,25 +22,38 @@ const cos = new Map(), byCode = new Map(), byName = new Map();
 const add = (c) => { cos.set(c.id, c); push(byName, nameKey(c.name), c); return c; };
 for (const c of await listed()) byCode.set(c.code, add({ ...c, id: c.ban || `c${c.code}`, factories: [], penalties: [] }));
 
+// 上市櫃名單是全站的骨架；抓不到就停在這裡，不要用殘缺的網站蓋掉線上版本。
+if (byCode.size < 1500) throw new Error(`上市櫃公司只有 ${byCode.size} 家，資料不完整，停止建置`);
+
 for (const f of await readRaw('factory')) {
   const ban = f['統一編號'];
   if (!validBan(ban)) continue;
   const name = nfkc(f['工廠名稱']);
   const c = cos.get(ban) ?? add({ id: ban, ban, name: legalEntity(name) || name, short: '', code: '', market: '', industry: '', factories: [], penalties: [] });
-  c.factories.push({ name, no: f['工廠登記編號'], address: nfkc(f['工廠地址']), date: isoDate(f['工廠登記核准日期']), industry: f['產業類別'].replace(/\d+/g, '').trim(), products: f['主要產品'].replace(/\d+/g, '').trim() });
+  c.factories.push({ name, no: f['工廠登記編號'], address: nfkc(f['工廠地址']), date: isoDate(f['工廠登記核准日期']), industry: digits(f['產業類別']), products: digits(f['主要產品']) });
 }
 
 // ── 稅籍：營業中 > 停業 > 非營業中，同一統編以前面的為準
 const tax = new Map(), taxName = new Map();
 for (const [id, st] of [['tax_A', 0], ['tax_X', 1], ['tax_Y', 2]]) for await (const [ban, name, addr, cap, date, org, ind, parent, susp] of readTax(id)) {
   if (tax.has(ban)) continue;
-  tax.set(ban, [name, addr, cap, date, org, ind, st, susp, parent]);
+  const o = ORGS.indexOf(org), t = [name, addr, cap, date, o < 0 ? org : o, ind, st, susp, parent];
+  while (t.at(-1) === '') t.pop();
+  tax.set(ban, t);
   if (/分公司|辦事處/.test(org)) continue;
   const k = nameKey(name), old = taxName.get(k);
   // 同名時只認唯一一家營業中的；兩家以上營業中就不猜。
   if (!old) taxName.set(k, { ban, st, dup: false }); else if (old.st === st) old.dup = true;
 }
 const fromTax = (name) => { const t = taxName.get(nameKey(name)); return t && !t.dup ? t.ban : ''; };
+
+// 只有工廠登記的公司，名稱是從廠名推來的；稅籍有正式名稱就改用稅籍的，舊名仍可比對到。
+for (const c of cos.values()) {
+  const t = !c.code && tax.get(c.ban);
+  if (!t || t[0] === c.name) continue;
+  const old = nameKey(c.name); c.name = t[0];
+  if (nameKey(c.name) !== old) push(byName, nameKey(c.name), c);
+}
 
 const LAWS = { lab_lsa: '勞動基準法', lab_osh: '職業安全衛生法', lab_gender: '性別平等工作法', lab_pension: '勞工退休金條例', lab_job: '就業服務法', lab_accident: '勞工職業災害保險及保護法', lab_age: '中高齡者及高齡者就業促進法', lab_union: '工會法' };
 const seen = new Set();
@@ -96,7 +110,7 @@ for (const m of ['L', 'O']) {
   for (const r of await readRaw(`control_${m}`)) { const c = byCode.get(codeOf(r)); if (c) ex(c.id).control = { date: isoDate(pick(r, '經營權異動日期')), detail: cut(pick(r, '經營權異動說明').replace(/\s+/g, ' '), 240) }; }
 }
 const trade = (code, t) => { const c = byCode.get(code); if (c) (ex(c.id).trading ??= []).push(t); };
-const altDate = (status.alter_L?.fetchedAt ?? '').slice(0, 10);
+const altDate = status.alter_L?.fetchedAt ? twDate(status.alter_L.fetchedAt) : '';
 for (const r of await readRaw('alter_L')) if (codeOf(r)) trade(codeOf(r), { title: '列為變更交易方法股票', detail: '財務或資訊揭露未達交易所標準時會被列入', date: altDate });
 for (const r of await readRaw('alter_O')) {
   const yes = (k) => /[YＹ]/i.test(pick(r, k)), date = isoDate(pick(r, 'Date'));
@@ -115,28 +129,30 @@ for (const c of cos.values()) {
 const dir = join(root, 'data/announcements'), rows = [];
 for (const f of existsSync(dir) ? (await readdir(dir)).sort() : []) rows.push(...JSON.parse(await readFile(join(dir, f))));
 const ann = markDuplicates(rows.map((r) => parseAnnouncement(r)).filter(Boolean));
-const annBy = Map.groupBy(ann, (a) => a.code);
+const annBy = groupBy(ann, (a) => a.code);
 
 // ── 輸出
-const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+const today = twDate();
 await rm(out, { recursive: true, force: true });
 await mkdir(join(out, 'shard'), { recursive: true });
-const shardOf = (id) => (/^\d{8}$/.test(id) ? +id.slice(-3) : [...id].reduce((h, ch) => (h * 31 + ch.codePointAt(0)) >>> 0, 7) % 1000);
 const shards = Array.from({ length: 1000 }, () => ({}));
-const cols = ['id', 'ban', 'name', 'short', 'code', 'market', 'industry', 'factories', 'penalties', 'fines', 'alerts', 'watches', 'late', 'sameName', 'shard'];
+const cols = ['id', 'ban', 'name', 'short', 'code', 'market', 'industry', 'factories', 'penalties', 'fines', 'alerts', 'watches', 'late', 'sameName', 'tax'];
 const L = [], O = [];
 for (const c of cos.values()) {
   c.penalties.sort((a, b) => b.date.localeCompare(a.date));
   c.late?.sort((a, b) => b[0].localeCompare(a[0]));
   const x = extra.get(c.id) ?? {}, n = shardOf(c.id);
   const sig = riskSignals({ ...x, tax: taxInfo(tax.get(c.ban)), today, late: c.late, penalties: c.penalties, announcements: annBy.get(c.code) ?? [] });
+  const same = c.code ? 1 : new Set(byName.get(nameKey(c.name))).size;
   const cnt = (l) => sig.filter((s) => s.level === l).length;
-  (c.code ? L : O).push([c.id, c.ban, c.name, c.short, c.code, c.market, c.industry, c.factories.length, c.penalties.length, c.penalties.reduce((s, p) => s + (p.fine ?? 0), 0), cnt('alert'), cnt('watch'), c.late?.length ?? 0, c.code ? 1 : byName.get(nameKey(c.name)).length, n]);
-  const rec = { ...x, ...(c.factories.length && { factories: c.factories }), ...(c.penalties.length && { penalties: c.penalties }), ...(c.late && { late: c.late }) };
+  (c.code ? L : O).push([c.id, c.ban, c.name, c.short, c.code, c.market, c.industry, c.factories.length, c.penalties.length, c.penalties.reduce((s, p) => s + (p.fine ?? 0), 0), cnt('alert'), cnt('watch'), c.late?.length ?? 0, same, tax.get(c.ban)?.[6] ?? null]);
+  // 未上市櫃公司把名稱也放進明細檔，打開公司頁就不必先下載整份清單。
+  const rec = { ...(!c.code && { name: c.name, sameName: same }), ...x, ...(c.factories.length && { factories: c.factories }), ...(c.penalties.length && { penalties: c.penalties }), ...(c.late && { late: c.late }) };
   if (Object.keys(rec).length) shards[n][c.id] = rec;
 }
 const write = (p, d) => writeFile(join(out, p), JSON.stringify(d));
-await Promise.all(shards.map((s, i) => write(`shard/${i}.json`, s)));
+const each = async (fn) => { for (let i = 0; i < 1000; i += 50) await Promise.all(Array.from({ length: 50 }, (_, k) => fn(i + k))); };
+await each((i) => write(`shard/${i}.json`, shards[i]));
 await write('listed.json', { cols, rows: L });
 await write('others.json', { cols, rows: O });
 await write('announcements.json', ann);
@@ -160,7 +176,7 @@ for (const [ban, t] of tax) {
   taxShard[+ban.slice(-3)].push(`${JSON.stringify(ban)}:${JSON.stringify(t)}`);
   names[nameBucket(t[0])].push([ban, t[0], t[6]]);
 }
-for (let i = 0; i < 1000; i++) { await writeFile(join(out, `tax/${i}.json`), `{${taxShard[i].join(',')}}`); await write(`names/${i}.json`, names[i]); }
+await each((i) => Promise.all([writeFile(join(out, `tax/${i}.json`), `{${taxShard[i].join(',')}}`), write(`names/${i}.json`, names[i])]));
 console.log(`稅籍公司 ${tax.size}`);
 const alertN = L.filter((r) => r[10]).length;
 console.log(`裁罰完全相同而略過 ${dropped} 筆`);
