@@ -16,7 +16,7 @@ export function lostOf(plate, l) {
   const a = l.filter((x) => x?.plate === plate), hit = a.find((x) => x.stolen === true), clean = a.length === 3 && a.every((x) => x.stolen === false);
   if (!hit && !clean) return null;
   const x = hit ?? a[2], at = String(x.at ?? '').replace(/^(\d{2,3})\/(\d+)\/(\d+) (\d+:\d+).*$/, (_, y, m, d, t) => `${+y + 1911}-${m.padStart(2, '0')}-${d.padStart(2, '0')} ${t}`);
-  return { bad: !!hit, say: `警政署 ${at} 回覆 ${plate}：${x.result}` };
+  return { bad: !!hit, say: `警政署的失竊資料裡${hit ? '有' : '沒有'} ${plate}（${at} 查，官方回覆「${x.result}」）。` };
 }
 /** 七碼號牌 2012 年底才開始發。 */
 export const NEW_FROM = '2012-12';
@@ -44,8 +44,8 @@ export function readKm(now, last, months) {
   if (last != null && now < last) return { level: 'bad', title: '里程比驗車紀錄少', say: `上次驗車 ${last.toLocaleString('en-US')} 公里，現在只有 ${now.toLocaleString('en-US')} 公里，很可能調過表。先確認有沒有抄錯，沒抄錯就不要收。` };
   const year = months >= 12 ? now / (months / 12) : null;
   if (year > 30000) return { level: 'ask', title: '每年跑得比較多', say: `平均一年約 ${Math.round(year / 1000) * 1000 / 1e4} 萬公里，可能是營業或長途使用，請問清楚用途。` };
-  if (year != null && year < 3000 && months >= 36) return { level: 'ask', title: '里程偏少', say: `平均一年約 ${Math.round(year / 100) * 100} 公里。可能真的少開，也可能調過表，請對照驗車和保養紀錄。` };
-  return { level: '', title: last != null ? '里程比驗車紀錄多，合理' : '里程', say: `${now.toLocaleString('en-US')} 公里${year != null ? `，平均一年約 ${Math.round(year / 100) * 100} 公里` : ''}。${last == null ? '還沒和驗車紀錄比對。' : ''}` };
+  if (year != null && year < 3000 && months >= 36) return { level: 'ask', title: '里程偏少', say: `平均一年約 ${(Math.round(year / 100) * 100).toLocaleString('en-US')} 公里。可能真的少開，也可能調過表，請對照驗車和保養紀錄。` };
+  return { level: '', title: last != null ? '里程比驗車紀錄多，合理' : '里程', say: `${now.toLocaleString('en-US')} 公里${year != null ? `，平均一年約 ${(Math.round(year / 100) * 100).toLocaleString('en-US')} 公里` : ''}。${last == null ? '還沒和驗車紀錄比對。' : ''}` };
 }
 
 /** 要到官方網站查的項目：[代號, 名稱, 說明, 網址, 網站, 要準備, 沒問題的說法, 有問題的說法, 有問題時怎麼辦, 嚴重] */

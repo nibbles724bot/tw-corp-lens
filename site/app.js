@@ -795,7 +795,7 @@ async function car(alive) {
   if (/^\d{4}-\d{2}$/.test(ym0)) s.ym = ym0;
   const opt = (l, v) => l.map(([k, t]) => `<option value="${k}"${String(k) === String(v) ? ' selected' : ''}>${t}</option>`).join('');
   view.innerHTML = `<section class="head wrap"><h1>收車檢查</h1><p>輸入車牌和車款，自動比對公開名單、推估車價，再把官方查詢結果整理成一份車輛背景報告。</p></section>
-    <section class="body calc"><form class="card cform" id="cf">
+    <section class="body calc carpage"><div class="side"><form class="card cform" id="cf">
       <p class="mute">知道多少填多少，每一格都可以不填。</p>
       <fieldset><legend>車子</legend>
         <label class="full">車牌<input type="text" id="cl" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="例如 ABC-1235" value="${esc(s.plate)}"><small>會自動比對公開名單，並送到警政署查失竊。不會存起來。</small></label>
@@ -812,7 +812,8 @@ async function car(alive) {
         <label class="full">賣方開價<input type="text" inputmode="decimal" id="ca" autocomplete="off" placeholder="例如 42" value="${esc(s.ask)}"></label>
         <label class="full">你查到的行情<input type="text" id="cs" autocomplete="off" placeholder="例如 40、43.5、45" value="${esc(s.seen)}"><small>到中古車網站找同年份、同車款、里程相近的車，填幾個價格。只在你的瀏覽器裡計算。</small></label>
       </fieldset>
-    </form><div class="sheet" id="cb" aria-live="polite"></div></section>`;
+    </form><div class="more"><details open><summary>請賣方提供</summary><h3 class="paper">請賣方提供</h3><ul>${CARASK.map((x) => `<li>${x}</li>`).join('')}</ul><p class="mute">賣方是車行或公司的話，<a href="#/">先查這家公司</a>有沒有裁罰、判決或停業。</p></details><details><summary>價格怎麼算的</summary><h3 class="paper">價格怎麼算的</h3><p>新車價是保險業共用的「重置價格」，由保險事業發展中心向車商蒐集，每月更新。同一台車的每個等級、限量版各一筆，停產的也會留著。官方沒有標明停售時間，上市和最後變動的年份是從登錄、調價和換款的日期推出來的；沒有變動不代表停售。推估範圍用車體險條款的折舊：每年減 25%（常見，較低的數字）和每年減 15%（較高的數字），未滿一年按月平均。</p>
+      <p class="mute">來源：${ext('https://data.gov.tw/dataset/156804', '汽車重置價格資料')}、${ext('https://www.cathay-ins.com.tw/cathayins/-/media/e6b1d22e426449fc8aed363c16559543.pdf', '25% 折舊條款')}、${ext('https://www.ctbcins.com/uploads/files/86dceea5ea9b49418ca464ce50202cfe.pdf', '15% 折舊條款')}</p></details></div></div><div class="sheet" id="cb" aria-live="polite"></div></section>`;
   const $ = (x) => document.getElementById(x), short = (c) => `${c.maker ? `${c.maker.split(' ')[0]} ` : ''}${c.model}`, full = (c) => `${short(c)}${c.spec ? ` ${c.spec}` : ''}`;
   let wide = false, shown = 30;
   const paint = () => {
@@ -828,38 +829,37 @@ async function car(alive) {
     const lists = { no: known?.l.filter((l, i) => l[2] && !hit.some((h) => h[0] === i)) ?? [], miss: known?.l.filter((l) => !l[2]) ?? [] }, notes = auto.filter((x) => !x.level);
     const report = `<div class="crep"><div class="bar"><h2>車輛背景報告</h2><span class="btns">${any || c ? '<button class="plain" data-print>匯出 PDF</button>' : ''}</span></div>
       ${s.plate.trim() && !pl.ok ? '<p class="note">看不懂這個車牌，請再確認。例如 ABC-1235 或 1235-AB。</p>' : ''}
-      ${!any ? '<p>輸入車牌就會開始比對。下面的項目查完選好結果，也會整理到這裡。</p>' : `<div class="vd ${tone}"><b>${v.title}</b><span>官方項目查了 ${v.n} / ${v.total} 項${v.left ? `，還有 ${v.left} 項沒查，不能當成沒問題` : ''}</span></div>
+      ${!any ? '<p>先輸入車牌，系統會自動查失竊、比對官方名單。再選出廠年月和車款，就會推估車價。</p>' : `<div class="vd ${tone}"><b>${v.title}</b><progress max="${v.total}" value="${v.n}" aria-hidden="true"></progress><span>官方項目查了 ${v.n} / ${v.total} 項${v.left ? `，還有 ${v.left} 項沒查，不能當成沒問題` : ''}</span></div>
       ${v.issues.length ? `<ol class="asks">${v.issues.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}
-      <h3>官方項目</h3><ul class="chk">${CHECKS.map(([k, t, , , , , good, no]) => { const r = skip.includes(k) ? ['good', '不用查'] : s.done[k] === 'bad' ? ['alert', no] : s.done[k] ? ['good', good] : ['', k === 'lost' && s.lost?.run ? '查詢中…' : '還沒查']; return `<li><span>${t}</span><span class="tag ${r[0]}">${r[1]}</span></li>`; }).join('')}</ul>${s.lost?.say ? `<p class="mute">${esc(s.lost.say)}</p>` : ''}
-      ${pl.ok ? `<h3>特殊用途車名單</h3>${known ? `<p>${hit.length ? `<b>在 ${new Set(hit.map((h) => h[0])).size} 份名單裡查到這個車牌。</b>` : ''}${lists.no.length ? `${lists.no.length} 份名單${hit.length ? '沒有' : '都沒有這個車牌'}。` : ''}${lists.miss.length ? `${lists.miss.length} 份這次沒有取得，還沒比對。` : ''}</p>
+      <div class="onpaper"><h3>官方項目</h3><ul class="chk">${CHECKS.map(([k, t, , , , , good, no]) => { const r = skip.includes(k) ? ['good', '不用查'] : s.done[k] === 'bad' ? ['alert', no] : s.done[k] ? ['good', good] : ['', k === 'lost' && s.lost?.run ? '查詢中…' : '還沒查']; return `<li><span>${t}</span><span class="tag ${r[0]}">${r[1]}</span></li>`; }).join('')}</ul>${s.lost?.say ? `<p class="mute">${esc(s.lost.say)}</p>` : ''}</div>`}</div>`;
+    const found = !any ? '' : `<div class="crep">${pl.ok ? `<h3>特殊用途車名單</h3>${known ? `<p>${hit.length ? `<b>在 ${new Set(hit.map((h) => h[0])).size} 份名單裡查到這個車牌。</b>` : ''}${lists.no.length ? `${lists.no.length} 份名單${hit.length ? '沒有' : '都沒有這個車牌'}。` : ''}${lists.miss.length ? `${lists.miss.length} 份這次沒有取得，還沒比對。` : ''}</p>
       <details><summary>看是哪些名單</summary><ul class="rows calcs">${known.l.map(([t, u, n], i) => `<li><div><b>${esc(t)}</b><p class="sub">${hit.some((h) => h[0] === i) ? '有這個車牌。' : n ? `${int(n)} 台裡沒有這個車牌。` : '這次沒有取得，還沒比對。'}　${ext(u, '來源')}</p></div></li>`).join('')}</ul></details>` : '<p>名單暫時下載不到，沒有比對。</p>'}<p class="mute">一般自用車不會在這些名單裡，沒有列名不代表沒有事故或抵押。</p>` : ''}
       ${notes.length ? `<h3>從你填的資料看</h3><ul class="rows calcs">${notes.map((x) => `<li><div><b>${esc(x.title)}</b><p class="sub">${esc(x.say)}</p></div></li>`).join('')}</ul>` : ''}
-      ${s.who.trim() || s.role ? `<h3>車主</h3><dl class="kv">${[[s.firm?.name ? '公司' : '車主', esc(s.firm?.name || s.who.trim() || '沒有填')], s.firm?.name && ['統編', `${esc(s.firm.ban)}　<a href="#/c/${esc(s.firm.ban)}">看公司資料</a>`], s.firm?.name && ['登記狀態', esc(s.firm.status)], s.firm?.error && ['查詢結果', esc(s.firm.error)], ['賣方', { self: s.firm?.name ? '車主公司' : '車主本人', agent: '受委託代賣', other: '不是車主' }[s.role] ?? '還沒確認'], ['要核對', s.firm?.name ? '公司大小章、負責人證件' : '行照、身分證正本']].filter(Boolean).map(([t, x]) => `<div><dt>${t}</dt><dd>${x}</dd></div>`).join('')}</dl>` : ''}`}</div>`;
+      ${s.who.trim() || s.role ? `<h3>車主</h3><dl class="kv">${[[s.firm?.name ? '公司' : '車主', esc(s.firm?.name || s.who.trim() || '沒有填')], s.firm?.name && ['統編', `${esc(s.firm.ban)}　<a href="#/c/${esc(s.firm.ban)}">看公司資料</a>`], s.firm?.name && ['登記狀態', esc(s.firm.status)], s.firm?.error && ['查詢結果', esc(s.firm.error)], ['賣方', { self: s.firm?.name ? '車主公司' : '車主本人', agent: '受委託代賣', other: '不是車主' }[s.role] ?? '還沒確認'], ['要核對', s.firm?.name ? '公司大小章、負責人證件' : '行照、身分證正本']].filter(Boolean).map(([t, x]) => `<div><dt>${t}</dt><dd>${x}</dd></div>`).join('')}</dl>` : ''}</div>`;
     const gap = ask && mid ? ask / mid - 1 : null, pc = (x) => `${Math.abs(x * 100).toFixed(0)}%`;
     const verdict = gap != null ? (Math.abs(gap) < 0.05 ? '開價和你查到的行情差不多。' : gap < -0.2 ? `開價比行情的中間值低 ${pc(gap)}。便宜太多，要問清楚原因，特別是事故、泡水和貸款。` : `開價比行情的中間值${gap > 0 ? '高' : '低'} ${pc(gap)}。`)
       : ask && est ? (ask > est[1] ? '開價比推估範圍高。熱門車款常常這樣，請再填幾筆中古車網站的價格比較。' : ask < est[0] ? '開價比推估範圍低，要問清楚原因。' : '開價在推估範圍內。') : '';
     box.innerHTML = `<div class="paper">${paperHead('車輛背景報告')}<h1>${pl.ok ? `${esc(plateText(s.plate))}　` : ''}${c ? esc(full(c)) : '車輛背景報告'}</h1>${s.ym ? `<p class="mute">${year} 年 ${+s.ym.slice(5)} 月出廠。</p>` : ''}${s.who.trim() ? `<p class="mute">車主：${esc(s.firm?.name ? `${s.firm.name}（統編 ${s.who.trim()}）` : s.who.trim())}</p>` : ''}</div>
       ${report}
-      <div><div class="bar"><h2>${c ? '大概值多少' : '先選車款'}</h2></div>
+      <div class="each"><div class="bar"><h2>逐項結果</h2>${ownerMsg('', s.done, skip) ? '<span class="btns"><button type="button" class="plain" id="co">複製給車主的訊息</button></span>' : ''}</div><p class="mute">失竊由系統自動查，其他要本人證號、登入或驗證碼。最省事的方法：複製訊息傳給車主，收到截圖後在這裡點結果。</p><ul class="rows carq">${CHECKS.map(([k, t, say, u, site, need, good, no, , , extra = []]) => {
+    const r = s.done[k], sys = k === 'lost' && (s.lost?.run || (r && s.lost?.say)), tag = (c, x) => `<span class="tag ${c}">${x}</span>`;
+    if (skip.includes(k)) return `<li><div class="hd"><b>${t}</b>${tag('good', '不用查')}</div><p class="sub">出廠未滿五年還沒驗過車，直接看儀表板和保養紀錄。</p></li>`;
+    return `<li${r && !(k === 'lost' && s.lost?.err) ? ' class="set"' : ''}><div class="hd"><b>${t}</b>${sys ? tag(s.lost.run ? '' : r === 'bad' ? 'alert' : 'good', s.lost.run ? '查詢中…' : r === 'bad' ? no : good) : `<span class="yn" role="group" aria-label="${t}的結果">${[['ok', good], ['bad', no]].map(([v, x]) => `<button type="button" data-res="${k}" data-v="${v}" aria-pressed="${r === v}">${x}</button>`).join('')}</span>`}</div>
+      <p class="sub">${k === 'lost' && s.lost?.say ? esc(s.lost.say) : say}</p>
+      ${sys && !s.lost.run ? '<p class="go"><button type="button" class="link" id="cz">再查一次</button></p>' : sys ? '' : `<p class="go">${k === 'lost' && pl.ok ? `<button type="button" class="link" id="cz">${s.lost ? '再查一次' : '現在查'}</button>` : ''}${[[site, u], ...extra].map(([n, h]) => `<a href="${esc(h)}" target="_blank" rel="noopener" class="ext" data-go>${esc(n)}</a>`).join('')}<span>需要${need}</span></p>`}</li>`;
+  }).join('')}</ul></div>
+      ${c || bad.length ? `<div><div class="bar"><h2>大概值多少</h2></div>
       ${bad.length ? `<p class="note">看不懂${esc(bad.join('、'))}，先略過。價格填萬元，例如 42；里程填公里，例如 85000。</p>` : ''}
-      ${!c ? '<p>輸入廠牌和車名，再從清單點選。選好就會列出新車價和推估範圍。不選車款也可以先查背景。</p>' : !p ? '<p>這款車沒有價格資料。</p>' : `<div class="figures rev">${[
+      ${!c ? '<p>選好車款，就會推估車價。</p>' : !p ? '<p>這款車沒有價格資料。</p>' : `<div class="figures rev">${[
     mid && ['你查到的行情', q.ok.length > 1 ? `${wanRange(q.ok[0], q.ok.at(-1))}元` : `${wan(mid)}元`], mid && q.ok.length > 1 && ['行情中間值', `${wan(mid)}元`],
     est && ['用保險折舊推估', `${wanRange(...est)}元`], ask && ['賣方開價', `${wan(ask)}元`], [p.year ? `${p.year} 年新車價` : '新車價', `${wan(p.price)}元`], m >= 0 && m != null && ['車齡', m < 12 ? `${m} 個月` : `${Math.floor(m / 12)} 年${m % 12 ? ` ${m % 12} 個月` : ''}`],
   ].filter(Boolean).map(([t, v]) => `<div><small>${t}</small><b>${v}</b></div>`).join('')}</div>
       ${verdict ? `<p><b>${verdict}</b></p>` : ''}${s.ym ? '' : '<p>再選出廠年月，才能推估現在的車價。</p>'}${m < 0 ? '<p class="note">出廠年月還沒到，請確認。</p>' : ''}
       ${c.note ? `<p class="note">${esc(c.note)}。</p>` : ''}${far ? `<p class="note">這款車 ${c.from} 年才有資料，和 ${year} 年出廠的可能不是同一款，請再確認。</p>` : gone ? `<p class="note">這款車最近一次登錄是 ${c.last} 年，${year} 年可能已經停售，請再確認車款。</p>` : year && p.year && !p.exact ? `<p class="mute">沒有 ${year} 年的價格，用最接近的 ${p.year} 年。</p>` : ''}
       ${m >= 120 ? '<p class="note">車齡超過 10 年，車況的影響比年份大，請以實際看車和查到的行情為準。</p>' : ''}
-      <p class="mute">${c.kind === 0 ? '推估範圍不是中古車成交價，沒有算進里程、車況和事故。熱門車款常常比較高，冷門車款可能更低。' : `${KINDS[c.kind]}沒有找到可以引用的折舊規則，所以不推估，請填查到的行情比較。`}政府沒有公開中古車成交價。</p>`}</div>
-      <div class="each"><div class="bar"><h2>逐項查，再選結果</h2>${ownerMsg('', s.done, skip) ? '<span class="btns"><button type="button" class="plain" id="co">複製給車主的訊息</button></span>' : ''}</div><p class="mute">失竊由系統自動查，其他要本人證號、登入或驗證碼。最省事的方法：複製訊息傳給車主，收到截圖後在這裡點結果。</p><ul class="rows carq">${CHECKS.map(([k, t, say, u, site, need, good, no, , , extra = []]) => {
-    const r = s.done[k], sys = k === 'lost' && (s.lost?.run || (r && s.lost?.say)), tag = (c, x) => `<span class="tag ${c}">${x}</span>`;
-    if (skip.includes(k)) return `<li><div class="hd"><b>${t}</b>${tag('good', '不用查')}</div><p class="sub">出廠未滿五年還沒驗過車，直接看儀表板和保養紀錄。</p></li>`;
-    return `<li><div class="hd"><b>${t}</b>${sys ? tag(s.lost.run ? '' : r === 'bad' ? 'alert' : 'good', s.lost.run ? '查詢中…' : r === 'bad' ? no : good) : `<span class="yn" role="group" aria-label="${t}的結果">${[['ok', good], ['bad', no]].map(([v, x]) => `<button type="button" data-res="${k}" data-v="${v}" aria-pressed="${r === v}">${x}</button>`).join('')}</span>`}</div>
-      <p class="sub">${k === 'lost' && s.lost?.say ? esc(s.lost.say) : say}</p>
-      ${sys && !s.lost.run ? '<p class="go"><button type="button" class="link" id="cz">再查一次</button></p>' : sys ? '' : `<p class="go">${k === 'lost' && pl.ok ? `<button type="button" class="link" id="cz">${s.lost ? '再查一次' : '現在查'}</button>` : ''}${[[site, u], ...extra].map(([n, h]) => `<a href="${esc(h)}" target="_blank" rel="noopener" class="ext" data-go>${esc(n)}</a>`).join('')}<span>需要${need}</span></p>`}</li>`;
-  }).join('')}</ul></div>
-      <div><h2>請賣方提供</h2><ul>${CARASK.map((x) => `<li>${x}</li>`).join('')}</ul><p class="mute">賣方是車行或公司的話，<a href="#/">先查這家公司</a>有沒有裁罰、判決或停業。</p></div>
-      <div><h2>怎麼算的</h2><p>新車價是保險業共用的「重置價格」，由保險事業發展中心向車商蒐集，每月更新。同一台車的每個等級、限量版各一筆，停產的也會留著。官方沒有標明停售時間，上市和最後變動的年份是從登錄、調價和換款的日期推出來的；沒有變動不代表停售。推估範圍用車體險條款的折舊：每年減 25%（常見，較低的數字）和每年減 15%（較高的數字），未滿一年按月平均。</p>
-      <p class="mute">來源：${ext('https://data.gov.tw/dataset/156804', '汽車重置價格資料')}、${ext('https://www.cathay-ins.com.tw/cathayins/-/media/e6b1d22e426449fc8aed363c16559543.pdf', '25% 折舊條款')}、${ext('https://www.ctbcins.com/uploads/files/86dceea5ea9b49418ca464ce50202cfe.pdf', '15% 折舊條款')}</p></div>`;
+      <p class="mute">${c.kind === 0 ? '推估範圍不是中古車成交價，沒有算進里程、車況和事故。熱門車款常常比較高，冷門車款可能更低。' : `${KINDS[c.kind]}沒有找到可以引用的折舊規則，所以不推估，請填查到的行情比較。`}政府沒有公開中古車成交價。</p>`}</div>` : ''}
+      ${found.includes('<h3>') ? found : ''}
+`;
     wirePrint();
     box.querySelectorAll('[data-res]').forEach((e) => { e.onclick = () => { const { res, v } = e.dataset; s.done[res] = s.done[res] === v ? '' : v; if (res === 'lost') s.lost = null; paint(); box.querySelector(`[data-res=${res}][data-v=${v}]`).focus({ preventScroll: true }); }; }); // 再點一次就取消
     if ($('cz')) $('cz').onclick = lost;
@@ -880,7 +880,7 @@ async function car(alive) {
   const calm = () => { if (box.querySelector('button:active,a:active')) setTimeout(() => alive() && calm(), 200); else paint(); };
   // 車牌打完就自動查；停一下才問，免得把打到一半的車牌送出去。同一塊車牌不重複問。
   const autoLost = () => { if (alive() && !s.lost && !s.done.lost && readPlate(s.plate).ok) lost(); };
-  const pick = (c) => `<div class="chosen"><div><b>${esc(short(c))}</b><p class="sub">${esc([c.brand, c.spec].filter(Boolean).join('　'))}</p>${c.was.length ? `<p class="sub">官方也登記過：${esc([...new Set(c.was)].join('、'))}</p>` : ''}</div><button type="button" class="link" id="cx">換車款</button></div>`;
+  const pick = (c) => `<div class="chosen"><div><b>${esc(short(c))}</b><p class="sub">${esc([c.brand, c.spec].filter(Boolean).join('　'))}</p></div><button type="button" class="link" id="cx">換車款</button></div>${c.was.length ? `<details class="was"><summary>官方也用過這些名稱</summary><p class="sub">${esc([...new Set(c.was)].join('、'))}</p></details>` : ''}`;
   const search = () => {
     const c = byCar.get(s.id); $('cql').hidden = !!c; $('cr').classList.toggle('on', !!c);
     if (c) { $('cr').innerHTML = pick(c); $('cx').onclick = () => { s.id = ''; search(); paint(); $('cq').focus(); }; return; }

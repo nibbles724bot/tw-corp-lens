@@ -378,3 +378,13 @@ ul.carq{margin-top:6px}ul.carq>li{display:block;padding:14px 0}.carq .hd{display
 .carq .go{display:flex;flex-wrap:wrap;align-items:center;gap:0 18px;margin:0;font-size:14.5px}.carq .go>:is(a,button){display:inline-flex;align-items:center;min-height:40px;margin:0;padding:0}.carq .go>span{color:var(--mute);font-size:13.5px}
 @media(max-width:560px){.carq .hd:has(.yn){display:block}.carq .yn{margin-top:8px}.carq .yn button{flex:1 1 50%;min-width:0;padding:4px 6px;white-space:normal;line-height:1.3}}
 @media print{.sheet>.each{display:none}}
+/* 收車檢查整頁：左邊填資料與說明，右邊看結果；手機依「填資料、結果、說明」排列 */
+.carpage .side{min-width:0}.more{margin-top:12px}.more>details{margin:0;padding:4px 18px;background:var(--panel);border:1px solid var(--line);border-radius:14px}.more>details+details{margin-top:12px}.more summary{min-height:48px;display:flex;align-items:center;margin:0;font-weight:700;font-size:16px;color:var(--ink)}.more summary::before{content:"▸";margin-right:8px;color:var(--link)}.more [open]>summary::before{content:"▾"}.more ul{margin:0 0 8px;padding-left:1.3em}.more p{margin:0 0 12px}
+.onpaper{display:none}.vd progress{width:100%;height:6px;margin:6px 0 4px;border:0;border-radius:3px;overflow:hidden;background:var(--line);appearance:none}.vd progress::-webkit-progress-bar{background:var(--line)}.vd progress::-webkit-progress-value{background:var(--blue)}.vd progress::-moz-progress-bar{background:var(--blue)}
+.carq .set :is(.sub,.go){display:none}ul.carq>li.set{padding:8px 0}.carq .set:has(#cz) .sub{display:block}.carq .set:has(#cz) .go{display:flex}
+.was{margin:0 0 4px}.was+*{margin-top:0}.was[open]{padding-bottom:8px}.crep .kv>:last-child{border-bottom:0}.carpage .sheet .bar h2{margin:0}.carpage .sheet .bar{margin-bottom:10px}.crep details{margin:2px 0}.was summary{min-height:36px;display:flex;align-items:center;margin:0;font-size:14px}.crep>h3:first-child{margin-top:0}
+@media(max-width:999px){.carpage{display:flex;flex-direction:column}.carpage .side{display:contents}.carpage .more{order:3}.carpage .sheet{order:2}}
+@media(max-width:760px){.carpage .sheet .bar{flex-wrap:nowrap;align-items:center}.carpage .sheet .bar .btns{flex:none;width:auto;margin:0}.carpage .sheet .bar .btns button{width:auto;flex:none;padding:0 14px;font-size:14.5px;margin:0}}
+@media print{.onpaper{display:block}.vd progress{display:none}.carpage{display:flex!important;flex-direction:column}.carpage .side{display:contents}.more{order:3;margin:0}.more>details{padding:0;border:0}.more h3.paper{display:block!important;margin:0 0 4px}.carpage .more>details:last-child{break-inside:avoid}}
+@media print{.kv{break-inside:avoid}.crep h3:has(+.kv){break-after:avoid}}
+.was>summary::before{content:"▸ "}.was[open]>summary::before{content:"▾ "}

@@ -51,7 +51,8 @@ test('車主：代賣、不是車主、公司不在營業都要問', () => {
 });
 test('失竊：三種車型都查無資料才算沒有，缺一個就是沒查到', () => {
   const r = (stolen, plate = 'JFC-961') => ({ plate, stolen, result: stolen ? '車輛失竊' : '查無資料', at: '115/12/29 15:18:33' }), p = 'JFC-961';
-  assert.deepEqual(lostOf(p, [r(false), r(true), null]), { bad: true, say: '警政署 2026-12-29 15:18 回覆 JFC-961：車輛失竊' });
+  assert.deepEqual(lostOf(p, [r(false), r(true), null]), { bad: true, say: '警政署的失竊資料裡有 JFC-961（2026-12-29 15:18 查，官方回覆「車輛失竊」）。' });
+  assert.equal(lostOf(p, [r(false), r(false), r(false)]).say, '警政署的失竊資料裡沒有 JFC-961（2026-12-29 15:18 查，官方回覆「查無資料」）。');
   assert.equal(lostOf(p, [r(false), r(false), r(false)]).bad, false);
   for (const l of [[r(false), r(false), null], [r(false), r(false), r(null)], [r(false), r(false), r(false, 'ABC-1235')], [null, null, null]]) assert.equal(lostOf(p, l), null);
 });
