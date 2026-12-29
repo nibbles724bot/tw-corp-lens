@@ -10,10 +10,11 @@ import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { FILES } from './sources.mjs';
+import { FILES, fromCatalog } from './sources.mjs';
 import { odsRows } from './slim.mjs';
 import { syncBulk } from './bulk.mjs';
 import { syncDeals } from './deals.mjs';
+import { syncTmark } from './tmark.mjs';
 import { parseCsv, normalizeAnn, listedBans, readRaw, parseTax, parseDirs } from './lib.mjs';
 import { parseAnnouncement } from '../site/lib/announce.js';
 import { twDate } from '../site/lib/normalize.js';
@@ -86,7 +87,11 @@ async function load(s) {
     if (!out.length) throw new Error('沒有任何資料列');
     return s.slim(out);
   }
-  let buf = await download(url.replace(/ /g, '%20'), 600e3);
+  let buf = await download(url.replace(/ /g, '%20'), s.timeout ?? 600e3);
+  if (s.type === 'csvzip') { // 下載不完整時 unzip 會報錯，不會拿半個檔來用
+    const dir = await mkdtemp(join(tmpdir(), 'csvzip-'));
+    try { await writeFile(join(dir, 'a.zip'), buf); buf = (await promisify(execFile)('unzip', ['-p', join(dir, 'a.zip'), '*.csv'], { encoding: 'buffer', maxBuffer: 500e6 })).stdout; } finally { await rm(dir, { recursive: true, force: true }); }
+  }
   if (s.type === 'factoryzip') {
     const link = parseCsv(buf.toString('utf8'))[0]?.['下載連結'];
     if (!link || !/^https:\/\/[\w.-]+\.gov\.tw\//.test(link)) throw new Error('名錄索引裡沒有官方下載連結');
@@ -137,7 +142,7 @@ async function run(s) {
       status[s.id] = { ok: true, rows: rows.length, fetchedAt: new Date().toISOString(), ...(s.slim ? { slim: slimVer } : {}) };
       console.log(`ok   ${s.id} ${rows.length} 筆 ${((Date.now() - t) / 1000).toFixed(1)}s`);
       return;
-    } catch (e) { err = e; if (s.group === 'dirs' && Date.now() - t > 300e3) break; // 一次要好幾分鐘，重試會拖過整次更新的時限
+    } catch (e) { err = e; if (['dirs', 'food'].includes(s.group) && Date.now() - t > 300e3) break; // 一次要好幾分鐘，重試會拖過整次更新的時限
       if (/防護|不是 JSON|次數已用完|HTTP 4/.test(e.message)) break; if (i < 3) await sleep(5000 * (i + 1)); }
   }
   status[s.id] = { ...status[s.id], ok: false, error: String(err.message) };
@@ -148,10 +153,12 @@ const bulk = !only.length || only.includes('bulk') ? syncBulk(raw, { minutes: +(
 
 const deal = !only.length || only.includes('deal') ? syncDeals(raw).then((r) => { status.deal = { ...status.deal, ...r }; console.log(`${r.ok ? 'ok  ' : 'FAIL'} deal ${r.rows} 筆 ${r.error ?? ''}`); }, (e) => { status.deal = { ...status.deal, ok: false, error: e.message }; console.log(`FAIL deal ${e.message}`); }) : null;
 
+const tmark = !only.length || only.includes('tmark') ? fromCatalog(30117, 'JSON').then((u) => syncTmark(raw, u, { minutes: +(process.env.TMARK_MINUTES ?? 8) })).then((r) => { status.tmark = r; console.log(`${r.ok ? 'ok  ' : 'FAIL'} tmark ${r.rows} 筆，${r.got}／${r.all} 批 ${r.error ?? ''}`); }, (e) => { status.tmark = { ...status.tmark, ok: false, error: e.message }; console.log(`FAIL tmark ${e.message}`); }) : null;
+
 // 同一主機依序抓、不同主機並行，避免造成對方負擔。
 const lanes = groupBy(FILES.filter((s) => s.type !== 'bulk').filter((s) => !only.length || only.includes(s.id)), (s) => (typeof s.url === 'string' ? new URL(s.url).host : s.group));
 await Promise.all([...lanes.values()].map(async (l) => { for (const s of l) { if (await run(s) === false) continue; await queueStatus(); await sleep(800); } }));
-await bulk; await deal; await queueStatus();
+await bulk; await deal; await tmark; await queueStatus();
 
 // ── 累積：重大訊息（只留設備、擴產、信用事件，保存官方全文）
 await mkdir(join(root, 'data/announcements'), { recursive: true });

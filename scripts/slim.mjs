@@ -88,6 +88,8 @@ export const slimTruck = (rows) => rows.map((r) => { const m = +(/改裝([\d.]+)
 export const slimCarBrand = (rows) => rows.map((r) => [r['廠牌代號'], nfkc(r['廠牌名稱'])]).filter((r) => r[0] && r[1]);
 export const slimCarSeries = (rows) => rows.map((r) => [r['廠牌代號'], r['車系代號'], nfkc(r['車系名稱說明'])]).filter((r) => r[0] && r[2]);
 
+/** 食品業者登錄：[統編, 地址, 場所種類]。「公司/商業登記」那一筆只是總部，不是門市或工廠，不留。電話與登錄字號不留。 */
+export const slimFood = (rows) => { const m = new Map(); for (const r of rows) { const ban = pad(r['公司統一編號']), kind = nfkc(r['登錄項目'] ?? ''), at = nfkc(r['業者地址'] ?? '').replace(/^臺/, '台'); if (!validBan(ban) || !at || !/^(?:餐飲場所|販售場所|工廠\/製造場所|物流業者)$/.test(kind)) continue; m.set(`${ban}|${at}|${kind}`, [ban, at, kind]); } return [...m.values()]; };
 /** 有車牌的名單：[車牌, 單位, 車種或廠牌型號, 出廠年月, 日期]。電話、引擎號碼與地址都不留。 */
 export const plateKey = (s) => nfkc(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const MON = { Jan: 1, Feb: 2, Mar: 3, Apr: 4, May: 5, Jun: 6, Jul: 7, Aug: 8, Sep: 9, Oct: 10, Nov: 11, Dec: 12 };

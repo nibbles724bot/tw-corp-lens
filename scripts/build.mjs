@@ -155,6 +155,8 @@ for (const r of await readRaw('alter_O')) {
   if (yes('AlteredTrading')) trade(codeOf(r), { title: '列為變更交易方法股票', detail: '財務或資訊揭露未達櫃買中心標準時會被列入', date });
   if (yes('ManagedStock')) trade(codeOf(r), { title: '列為管理股票', date });
 }
+/** 公司名稱 → 統編；同名的有兩家以上就不猜。 */
+const banOf = (name) => { const cs = byName.get(nameKey(name))?.filter((c) => c.ban), one = cs?.filter((c) => c.code); return one?.length === 1 ? one[0].ban : cs?.length === 1 ? cs[0].ban : cs?.length ? '' : fromTax(name); };
 // ── 每個統編的公開事實：登記狀態、變更、健保、採購、職災、進出口、補助
 const reg = await readReg(join(root, '.cache/raw')), hist = await readHistory(join(root, '.cache/raw'));
 for (const [ban, r] of reg) bz(ban).reg = r;
@@ -177,6 +179,19 @@ for (const id of ['lien_A', 'lien_F', 'lien_D']) for (const [who, ...r] of await
   lienSeen.add(k); (bz(ban).lien ??= []).push(r);
 }
 for (const b of biz.values()) b.lien?.sort((x, y) => (x[0] < y[0] ? 1 : -1));
+// 食品業者登錄的場所：[地址, 種類…]；連鎖店家數很多，明細最多存 60 處。
+for (const [ban, at, kind] of await readRaw('food')) { if (!tax.has(ban)) continue; const b = bz(ban), l = (b.food ??= []), x = l.find((r) => r[0] === at); if (x) x.push(kind); else if (l.length < 60) l.push([at, kind]); else b.foodN = (b.foodN ?? 60) + 1; }
+// 註冊商標：名稱對到唯一一家公司才算。
+let marks = 0;
+{
+  const dir = join(root, '.cache/raw/tmark'), had = new Set();
+  for (const f of existsSync(dir) ? (await readdir(dir)).filter((x) => /^\d+\.json$/.test(x)) : []) for (const [no, name, who, , on, end, cls] of JSON.parse(await readFile(join(dir, f)))) {
+    const ban = end < now ? '' : banOf(who); if (!ban || had.has(`${no}|${ban}`)) continue;
+    had.add(`${no}|${ban}`); (bz(ban).tm ??= []).push([name, on, end, cls, no]); marks++;
+  }
+  for (const b of biz.values()) if (b.tm) { b.tm.sort((x, y) => (x[1] < y[1] ? 1 : -1)); if (b.tm.length > 40) { b.tmN = b.tm.length; b.tm.length = 40; } }
+  console.log(`註冊商標對到公司 ${marks} 件`);
+}
 // 裁判書：以公司名稱比對當事人。名稱依法不得相同，但同名（多半已解散）有兩家以上時不猜，不列。
 const courtIdx = await json('data/court/index.json', { months: {} }), court = { months: Object.keys(courtIdx.months).sort(), all: 0, corp: 0, unsure: 0 };
 {
@@ -316,6 +331,7 @@ let shopCount = 0;
 const sources = GROUPS.map((g) => {
   if (g.id === 'shops') return { ...g, status: shopCount ? 'ok' : 'missing', rows: shopCount, fetchedAt: status.tax_A?.fetchedAt };
   if (g.id === 'deal') { const s = status.deal; return { ...g, status: !deals ? 'missing' : s?.ok ? 'ok' : 'partial', rows: deals ? deals.houses + deals.lands : 0, fetchedAt: s?.fetchedAt, failed: deals && !s?.ok ? [{ id: 'deal', part: '部分期別', error: s?.error ?? '', stale: s?.fetchedAt ?? null }] : [], note: `${deals ? `收錄 ${deals.from} 以後成交、${deals.to} 前完成登記的案件。` : ''}${g.note}` }; }
+  if (g.id === 'tmark') { const s = status.tmark, part = s?.got < s?.all; return { ...g, status: !marks ? 'missing' : s?.ok ? 'ok' : 'partial', rows: marks, fetchedAt: s?.fetchedAt, failed: marks && !s?.ok ? [{ id: 'tmark', part: '', error: plainError(s?.error), stale: s?.fetchedAt ?? null }] : [], part: part ? Math.floor(s.got / s.all * 100) : null, note: `${part ? `已收錄 ${Math.floor(s.got / s.all * 100)}%，較早註冊的還在補。` : ''}${g.note}` }; }
   if (g.id === 'gcis') { const v = Object.values(gcis); return { ...g, status: v.length ? 'ok' : 'missing', rows: v.length, fetchedAt: v.map((x) => x.at).sort().at(-1) }; }
   if (g.id === 'court') return { ...g, status: court.months.length ? 'ok' : 'missing', rows: court.corp, fetchedAt: courtIdx.at, note: `${court.months.length ? `收錄 ${court.months[0]} 到 ${court.months.at(-1)}，共 ${court.months.length} 個月。` : ''}${g.note}` };
   const fs = FILES.filter((f) => f.group === g.id), got = fs.filter((f) => status[f.id]?.rows), bad = fs.filter((f) => isStale(f, status[f.id]));
@@ -384,9 +400,32 @@ for (const [ban, b] of biz) if (tax.has(ban) || cos.has(ban)) bizShard[+ban.slic
     const m = shard[+ban.slice(-3)], l = m.get(ban) ?? m.set(ban, []).get(ban), row = [tNo.get(t), name, sh, ...(corp ? [corp] : [])];
     if (!l.some((x) => x.join() === row.join())) { l.push(row); n++; }
   }
+  // 代表人同名的公司。常見姓名會撞名：全台六家以內才全列，更多時只列還有其他線索的。
+  const boss = new Map(), crew = new Map(), byBoss = new Map(), pledge = new Set();
+  for (const m of shard) for (const [ban, l] of m) {
+    const all = [...new Set(l.map((x) => x[1]))], chair = l.find((x) => T[x[0]] === '董事長')?.[1], act = [...new Set(l.filter((x) => /^(?:董事|執行業務股東)$/.test(T[x[0]])).map((x) => x[1]))];
+    const who = hist.rep.get(ban)?.[0] ?? chair ?? (act.length === 1 ? act[0] : ''); crew.set(ban, all);
+    if (who && who.length > 1 && !/公司|分公司$/.test(who)) { boss.set(ban, who); push(byBoss, who, ban); }
+  }
+  for (const [ban, b] of biz) for (const x of b.lien ?? []) { const o = x[9] && x[9] !== '個人' ? banOf(x[9]) : ''; if (o && o !== ban) { pledge.add(`${ban}|${o}`); pledge.add(`${o}|${ban}`); } }
+  let linked = 0;
+  for (const [who, l] of byBoss) if (l.length > 1 && l.length <= 3000) {
+    const room = new Map(l.map((b) => [b, roomKey(tax.get(b)[1])]));
+    for (const a of l) {
+      const mine = crew.get(a).filter((x) => x !== who), rows = [];
+      for (const b of l) {
+        if (a === b) continue;
+        const clue = (room.get(a) && room.get(a) === room.get(b) ? 1 : 0) | (pledge.has(`${a}|${b}`) ? 2 : 0) | (mine.some((x) => crew.get(b).includes(x)) ? 4 : 0);
+        if (!clue && l.length > 6) continue;
+        const t = tax.get(b), fd = biz.get(b)?.food; rows.push([b, t[0], t[2] ?? 0, areaOf(t[1]), clue, ...(fd ? [biz.get(b).foodN ?? fd.length] : [])]);
+      }
+      if (rows.length) { linked++; rows.sort((x, y) => (y[4] ? 1 : 0) - (x[4] ? 1 : 0) || y[2] - x[2]); shard[+a.slice(-3)].set(`k${a}`, [who, l.length, rows.length, rows.slice(0, 20)]); }
+    }
+  }
+  console.log(`有代表人同名公司可列的 ${linked} 家`);
   let firms = 0;
   await mkdir(join(out, 'dirs'), { recursive: true });
-  for (const m of shard) for (const [ban, l] of m) { firms++; const rep = hist.rep.get(ban)?.[0]; if (rep) { cmp++; if (l.some((x) => x[1] === rep)) same++; } }
+  for (const m of shard) for (const [ban, l] of m) { if (ban[0] === 'k') continue; firms++; const rep = hist.rep.get(ban)?.[0]; if (rep) { cmp++; if (l.some((x) => x[1] === rep)) same++; } }
   await each((i) => put(`dirs/${i}.json`, JSON.stringify(Object.fromEntries(shard[i]))));
   await write('titles.json', T);
   console.log(`董監事 ${n} 筆、${firms} 家；代表人在名單裡的 ${same}／${cmp}`);

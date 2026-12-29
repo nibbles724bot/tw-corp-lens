@@ -1,4 +1,4 @@
-import { slimBad, slimGood, slimOsha, slimTrade, slimCitd, slimMkt, slimOversea, slimNhi, slimLienTpe, slimLienNtp, slimLienTnn, slimBoard, slimRev, slimPub, slimCar, slimMoto, slimTruck, slimCarBrand, slimCarSeries, slimPlateWaste, slimPlateToxic, slimPlateKid } from './slim.mjs';
+import { slimBad, slimGood, slimOsha, slimTrade, slimCitd, slimMkt, slimOversea, slimNhi, slimLienTpe, slimLienNtp, slimLienTnn, slimBoard, slimRev, slimPub, slimCar, slimMoto, slimTruck, slimCarBrand, slimCarSeries, slimPlateWaste, slimPlateToxic, slimPlateKid, slimFood } from './slim.mjs';
 import { twDate } from '../site/lib/normalize.js';
 
 // 所有來源。url 為函式時，執行期向 data.gov.tw 查目前的官方下載網址。
@@ -51,6 +51,8 @@ export const FILES = [
   f('rev_O', 'revenue', TPEX + 'mopsfin_t187ap05_O', 'json', 'https://www.tpex.org.tw/openapi/', { slim: slimRev }),
   f('rev_P', 'revenue', TWSE + 't187ap05_P', 'json', 'https://openapi.twse.com.tw/', { slim: slimRev }),
   f('pub', 'revenue', TWSE + 't187ap03_P', 'json', 'https://openapi.twse.com.tw/', { slim: slimPub, aux: true }),
+  // 對方傳得很慢（約 20 分鐘），一個月抓一次。
+  f('food', 'food', 'https://data.fda.gov.tw/data/opendata/export/97/csv', 'csvzip', ds(8938), { slim: slimFood, maxAgeH: 24 * 27, timeout: 2100e3 }),
   // 有車牌的官方名單，收車檢查用來比對。環境部一次最多給 1,000 筆，要分頁。
   f('plate_waste', 'plate', async () => withKey(await fromCatalog(16023, 'JSON'), process.env.MOENV_API_KEY), 'json', ds(16023), { slim: slimPlateWaste, pages: 1000, key: 'plateno', maxAgeH: 24 * 27 }),
   f('plate_toxic', 'plate', async () => withKey(await fromCatalog(34858, 'JSON'), process.env.MOENV_API_KEY), 'json', ds(34858), { slim: slimPlateToxic, pages: 1000, key: 'plateno', maxAgeH: 24 * 27 }),
@@ -123,7 +125,7 @@ export const GROUPS = [
   { id: 'gcis', name: '公司登記現況（上市櫃與興櫃）', agency: '經濟部商業發展署', page: 'https://findbiz.nat.gov.tw/', note: '每天分批更新。未上市櫃公司看公司登記資料與變更清冊。' },
   { id: 'lien', name: '動產擔保登記（設備抵押、附條件買賣）', agency: '台北市、新北市、台南市政府', page: ds(124012), note: '只有這三個市公開債務人名稱。台北、新北只列還沒到期也沒註銷的；台南沒有金額、到期日與註銷資料，以公司名稱比對。其他縣市與科學園區要到動產擔保公示查詢網站查。' },
   { id: 'board', name: '董監事持股與設質明細', agency: '證交所、櫃買中心', page: ds(22811), note: '只有上市、上櫃與興櫃公司，每月更新。' },
-  { id: 'dirs', name: '全國公司董監事與持股', agency: '經濟部商業發展署', page: ds(96731), note: '每月更新，只收營業中的公司，不含訴訟代理人。沒有當董監事的股東不在裡面。不提供用人名反查公司。' },
+  { id: 'dirs', name: '全國公司董監事與持股', agency: '經濟部商業發展署', page: ds(96731), note: '每月更新，只收營業中的公司，不含訴訟代理人。沒有當董監事的股東不在裡面。公司頁會列出代表人同名的公司，但不提供直接用人名搜尋。' },
   { id: 'reg', name: '公司登記資料：登記狀態與實收資本額', agency: '經濟部商業發展署', page: ds(91681), note: '只含稅籍還在營業的公司，每週更新。不含負責人，也看不出過去曾停業或復業。' },
   { id: 'history', name: '公司設立、變更與解散清冊', agency: '經濟部商業發展署', page: ds(6048), note: '2013 年 2 月起逐月公布。每次變更只列變更後的內容，本站和前一筆比較才知道改了什麼；第一筆沒有前一筆可比。一個月內多次變更只看得到一次。' },
   { id: 'court', name: '法院裁判書（當事人是公司）', agency: '司法院', page: 'https://opendata.judicial.gov.tw/', note: '司法院約晚三個月才整批提供。以公司名稱比對當事人，不含不公開的裁判，也不含改名前的案件；當事人由程式從裁判書開頭抽出，試算時約有 1% 沒抽到；只存案由、字號與稱謂，不存自然人姓名與內文。' },
@@ -136,6 +138,8 @@ export const GROUPS = [
   { id: 'tax', name: '全國營業（稅籍）登記：營業中、停業、非營業中', agency: '財政部財政資訊中心', page: ds(9400), note: '公司組織的部分。「非營業中」清單每月更新一次。' },
   { id: 'shops', name: '獨資與合夥商號（營業中）', agency: '財政部財政資訊中心', page: ds(9400), note: '只有稅籍資料。商號名稱全國可以重複，所以裁罰、判決等以名稱比對的資料不接到商號。' },
   { id: 'deal', name: '不動產買賣實價登錄（近三年）', agency: '內政部', page: 'https://plvr.land.moi.gov.tw/DownloadOpenData', note: '成交後要過一段時間才會公布，最近一兩個月的筆數會偏少。單獨買賣的車位、租賃與尚未交屋的預售屋不收。官方文字備註可能有人名，只標示「另有文字備註」。' },
+  { id: 'tmark', name: '註冊商標（公司持有、有效期內）', agency: '經濟部智慧財產局', page: ds(30117), note: '由新到舊分批收錄，用公司全名比對；登記在個人名下的商標不收。' },
+  { id: 'food', name: '食品業者登錄（餐飲、販售與製造場所）', agency: '衛生福利部食品藥物管理署', page: ds(8938), note: '每月更新。只有做食品生意的公司，場所由業者自己登錄，可能沒更新。' },
   { id: 'plate', name: '有車牌的官方名單（清運車、毒化物運送車、幼童車）', agency: '環境部、台北市與台南市教育局', page: ds(16023), note: '收車檢查用車牌比對。只有這幾種特定用途的車，一般自用車不會在裡面；查不到不代表沒有紀錄。' },
   { id: 'car', name: '汽車、機車與貨車重置價格', agency: '金管會保險局、保險事業發展中心', page: ds(156804), note: '保險公司算保額用的新車價，由保發中心向車商蒐集，每月更新。不是中古車成交價，也可能和實際新車售價不同。' },
   { id: 'factory', name: '登記工廠名錄', agency: '經濟部產業發展署', page: ds(6569), note: '只收生產中的工廠，已歇業的不在裡面。' },
