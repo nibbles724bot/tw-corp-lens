@@ -309,9 +309,11 @@ function courtSec(c, jud, ok) {
       ${more(jud.r, rows, 5)}${all > jud.r.length ? `<p class="mute">只列最近 ${jud.r.length} 件，其餘到司法院看。</p>` : ''}`
       : /分公司|辦事處|營業所$/.test(c.name) ? `<p><b>分公司的案件算在總公司。</b>請查總公司的頁面，或用下面的連結查。</p>`
       : `<p><b>沒有查到。</b>${range} 公開的裁判書中，沒有以這家公司為當事人的案件。更早、最近三個月、改名前或不公開的不在內。</p>`;
+  // 只有真的查過、確定沒有才寫 0；同名無法判斷、分公司、沒算到的都不能寫成 0。
+  const zero = has && !all && !jud?.same && !/分公司|辦事處|營業所$/.test(c.name);
   const tw = c.name.replace(/台/g, '臺');
   const links = `<ul class="outs"><li><a href="${esc(courtUrl(c.name))}" target="_blank" rel="noopener"><b>到司法院查全部年份</b><span>內文提到公司名就會列出，不一定是當事人；顯示「查無資料」就是沒有</span></a></li>${tw !== c.name ? `<li><a href="${esc(courtUrl(tw))}" target="_blank" rel="noopener"><b>改用「臺」字再查</b><span>判決書可能寫成${esc(tw)}</span></a></li>` : ''}</ul>`;
-  return { hid: 'h-court', tab: '判決', html: `<h2 id="h-court">法院判決${all ? `（${int(all)}）` : ''}</h2>${top}${links}` };
+  return { hid: 'h-court', tab: '判決', html: `<h2 id="h-court">法院判決${all || zero ? `（${int(all)}）` : ''}</h2>${top}${links}` };
 }
 
 const lawOf = (p) => (p.src === 'sfb' ? '證券法令與資訊申報' : p.law.replace(/^\d+[.、]\s*/, '').match(/^[^第\d\s;；、,，]*?(?:法|條例|規則|標準|辦法)/)?.[0].replace(/^勞基法$/, '勞動基準法') ?? '其他');
