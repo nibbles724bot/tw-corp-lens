@@ -15,7 +15,7 @@ permissions:
 
 concurrency:
   group: judicial-${{ github.ref_name }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   court:
@@ -37,7 +37,7 @@ jobs:
           fail=0; n=0
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          for i in 1 2 3 4 5 6 7 8 9; do
+          for i in $(seq 15); do
             node scripts/judicial.mjs 4 || fail=1
             git add data/court
             git diff --cached --quiet && break

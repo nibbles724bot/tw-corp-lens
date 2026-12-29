@@ -124,22 +124,24 @@ export const POINTS = {
   lateMany: ['勞退', 20, '近 12 個月 4 批以上勞退滯納'], lateSome: ['勞退', 5, '近 12 個月曾有勞退滯納'],
   young: ['年資', 10, '設立未滿 1 年'], newish: ['年資', 5, '設立未滿 3 年'],
   repMove: ['經營者', 15, '近 12 個月換代表人又搬遷'], repMany: ['經營者', 10, '近 12 個月換代表人 2 次以上'], repOnce: ['經營者', 3, '近 12 個月換過代表人'],
-  capUp: ['資本', 0, '近 12 個月資本額增為 3 倍以上'], capDown: ['資本', 5, '近 3 年曾減資'], noInvoice: ['營收', 0, '免用統一發票'], nhi: ['員工', 0, '健保投保單位停歇業'], pccBad: ['採購', 20, '政府採購停權中'], osha: ['職災', 5, '近 3 年重大職業災害'],
-  sfb: ['證券', 5, '證券法令或資訊申報裁罰'], finesMany: ['裁罰', 10, '近 12 個月勞動或環保裁罰 5 筆以上'], finesSome: ['裁罰', 3, '近 12 個月有勞動或環保裁罰'],
+  capUp: ['資本', 0, '近 12 個月資本額增為 3 倍以上'], capDown: ['資本', 5, '近 3 年曾減資'], noInvoice: ['營收', 0, '免用統一發票'], nhi: ['員工', 0, '健保投保單位停歇業'], pccBad: ['採購', 20, '政府採購停權中'], 
+  // 守法紀錄：和財務好壞沒有直接關係，只列出，不扣分。
+  osha: ['守法', 0, '近 3 年重大職業災害'], sfb: ['守法', 0, '證券法令或資訊申報裁罰'],
 };
+/** 守法類訊號，畫面上另外列。 */
+export const isLaw = (key) => POINTS[key]?.[0] === '守法';
 /** 分數會用到的資料類別。最後一類只有上市櫃公司才有，未上市櫃公司不算缺。 */
-export const COVER = ['稅籍', '勞動裁罰與勞退', '公司登記狀態', '登記變更紀錄', '財務報表', '重大訊息與交易狀態'];
+export const COVER = ['稅籍', '勞工退休金滯納', '公司登記狀態', '登記變更紀錄', '財務報表', '重大訊息與交易狀態'];
 export const coverOf = (code) => (code ? COVER : COVER.slice(0, -1));
 
 /** 健檢分數。cover 是這個分數實際用到的資料類別；沒有財報的公司分數高，不代表財務健全。 */
 export function healthScore(signals, { biz, history, ban, tax, registry, finance, code, penalties = [], today = twDate() }) {
-  const n = penalties.filter((p) => !p.void && p.group !== 'sfb' && p.date >= monthsAgo(today, 12)).length;
-  const keys = [...signals.map((s) => s.key), ...(n ? [n >= 5 ? 'finesMany' : 'finesSome'] : [])];
+  const fines = penalties.filter((p) => !p.void && p.group !== 'sfb' && p.date >= monthsAgo(today, 12)).length; // 只回報筆數，不扣分
   const worst = new Map();
-  for (const k of keys) { const [g, pts] = POINTS[k]; if (pts && !(worst.get(g)?.points >= pts)) worst.set(g, { key: k, points: pts, title: POINTS[k][2] }); }
+  for (const { key: k } of signals) { const [g, pts] = POINTS[k]; if (pts && !(worst.get(g)?.points >= pts)) worst.set(g, { key: k, points: pts, title: POINTS[k][2] }); }
   const items = [...worst.values()].sort((a, b) => b.points - a.points);
   const has = [!!tax, true, !!(registry?.status || biz?.reg?.[0]), !!(history && ban), !!finance, !!code], all = coverOf(code);
-  return { score: Math.max(0, 100 - items.reduce((s, x) => s + x.points, 0)), items, total: all.length, cover: all.filter((_, i) => has[i]), missing: all.filter((_, i) => !has[i]) };
+  return { score: Math.max(0, 100 - items.reduce((s, x) => s + x.points, 0)), items, fines, total: all.length, cover: all.filter((_, i) => has[i]), missing: all.filter((_, i) => !has[i]) };
 }
 
 /** 未上市櫃公司沒有公開財報，可請對方提供的文件。 */
@@ -159,7 +161,7 @@ export const MANUAL_CHECKS = [
   { byBan: true, name: '動產擔保（設備抵押、附條件買賣）', why: '本站只收台北、新北、台南，其他縣市到這裡查', url: 'https://ppstrq.nat.gov.tw/' },
   { asked: true, name: '退票與拒絕往來戶', why: '向票據交換所申請', url: 'https://www.twnch.org.tw/' },
   { asked: true, name: '聯徵中心信用紀錄', why: '須取得當事人同意', url: 'https://www.jcic.org.tw/' },
-  { asked: true, name: '欠稅', why: '一般欠稅不公開；欠稅超過 5,000 萬元的，每年 7 月 1 日公告', url: 'https://www.mof.gov.tw/singlehtml/384fb3077bb349ea973e7fc6f13b6974?cntId=eb7a8fd6b01b48f4ba29264359c6cc00' },
+  { asked: true, name: '欠稅', why: '一般欠稅不公開；公司欠稅超過 5,000 萬元的，每年 7 月 1 日到 12 月 31 日公告，點進去選國稅局', url: 'https://www.mof.gov.tw/majorTaxRefund/d0fb3bf1cf344458b5ad2bde0b18b1c0' },
   { name: '不動產抵押', why: '用地號或建號申請登記謄本', url: 'https://ep.land.nat.gov.tw/' },
 ];
 

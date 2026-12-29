@@ -9,7 +9,7 @@ import { Readable } from 'node:stream';
 import { join } from 'node:path';
 import { parties, courtName } from './court.mjs';
 
-const U = 'https://opendata.judicial.gov.tw', KEEP = 36, dir = join(import.meta.dirname, '../data/court'), tmp = join(import.meta.dirname, '../.cache/court');
+const U = 'https://opendata.judicial.gov.tw', KEEP = 60, dir = join(import.meta.dirname, '../data/court'), tmp = join(import.meta.dirname, '../.cache/court');
 const { JUDICIAL_USER: user, JUDICIAL_PASSWORD: pwd } = process.env, max = +process.argv[2] || 1;
 if (!user || !pwd) { console.log('沒有設定司法院帳號，略過'); process.exit(0); }
 /** 對方主機偶爾連不上；隔 15 秒、45 秒、2 分鐘、4 分鐘各再試一次。 */

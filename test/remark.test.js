@@ -24,10 +24,10 @@ test('救濟狀態', () => {
   assert.equal(r('1150921提起訴願').st, '曾提起訴願');
   for (const s of ['王小明', '', undefined, '無', '勞檢處移案(申訴)', '職業災害']) assert.deepEqual(r(s), {}, String(s));
 });
-test('已撤銷的裁罰不扣分', () => {
+test('已撤銷的裁罰不算筆數', () => {
   const p = { group: 'labor', date: '2026-10-01', fine: 1e5 }, o = { today: '2026-12-28', ban: '1' };
-  assert.ok(healthScore([], { ...o, penalties: [p] }).score < 100);
-  assert.equal(healthScore([], { ...o, penalties: [{ ...p, void: 1 }] }).score, healthScore([], { ...o, penalties: [] }).score);
+  assert.equal(healthScore([], { ...o, penalties: [p] }).fines, 1);
+  assert.equal(healthScore([], { ...o, penalties: [{ ...p, void: 1 }] }).fines, 0);
 });
 test('工廠負責人不同時提醒，且不帶出姓名', () => {
   const c = { name: '甲有限公司', factories: [{ name: '甲有限公司一廠', no: '99000001', alt: 1 }, { name: '甲有限公司二廠', no: '99000002' }] };

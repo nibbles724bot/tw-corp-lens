@@ -18,12 +18,12 @@ test('分數：同一類只扣最重的一項，不同類相加，最低 0', () 
   const r = run({ finance: { ...fin, net: -5, operating: -5, liabilities: 80 } }); // 淨損與本業虧損只扣 10，負債比再扣 10
   assert.equal(r.score, 80);
 });
-test('分數：裁罰只看近 12 個月，證券裁罰不重複扣', () => {
+test('分數：守法紀錄只列出，不扣分；勞退滯納要扣分', () => {
   const p = (date, group = 'labor') => ({ date, group, fact: 'x' });
-  assert.equal(run({ penalties: [p('2020-01-01')] }).score, 100);
-  assert.equal(run({ penalties: [p('2026-06-01')] }).score, 97);
-  assert.equal(run({ penalties: Array(5).fill(p('2026-06-01')) }).score, 90);
-  assert.equal(run({ penalties: [p('2026-06-01', 'sfb')] }).score, 95);
+  const r = run({ penalties: [...Array(5).fill(p('2026-06-01')), p('2020-01-01'), p('2026-06-01', 'sfb')], biz: { osha: [['2026-01-01', 'x', 1, '']] } });
+  assert.equal(r.score, 100);
+  assert.equal(r.fines, 5);
+  assert.ok(run({ late: [['2026-12-01', 1]] }).score < 100);
 });
 test('每一種訊號都有對應的扣分標準', () => {
   for (const k of Object.keys(RISK_LABEL)) assert.ok(POINTS[`mops-${k}`], k);

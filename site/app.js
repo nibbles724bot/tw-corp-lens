@@ -3,7 +3,7 @@ import { isoDate, nameKey, validBan, twDate, twTime, looseKey, roomKey, roomBuck
 import { createResolver, nameBucket, matchNames, shardOf, banIn, groupBy, parseList, monthsAgo, besides, agrees } from './lib/search.js';
 import { brandBan } from './lib/brands.js';
 import { totals } from './lib/announce.js';
-import { riskSignals, bigChanges, healthScore, POINTS, COVER, coverOf, EV, regInfo, regOk, taxInfo, taxText, ratios, ASK_FOR, askText, MANUAL_CHECKS, courtUrl, LIMITS } from './lib/risk.js';
+import { riskSignals, bigChanges, healthScore, POINTS, COVER, coverOf, isLaw, EV, regInfo, regOk, taxInfo, taxText, ratios, ASK_FOR, askText, MANUAL_CHECKS, courtUrl, LIMITS } from './lib/risk.js';
 import { reconcile } from './lib/reconcile.js';
 import { lifeData, lifeSvg } from './lib/life.js';
 import { xlsx } from './lib/xlsx.js';
@@ -368,16 +368,19 @@ async function company(id, alive) {
   const hs = healthScore(sig, { ...facts0, history: bizOk && db.meta.histFrom }), pts = (key) => hs.items.find((x) => x.key === key)?.points;
   const f = rec.finance, rt = ratios(f), p1 = (x) => (x == null ? '—' : `${(x * 100).toFixed(1)}%`), k = (x) => (x == null ? '—' : x < 0 ? `-${money(-x * 1000)}` : money(x * 1000));
   const g = rec.registry, reg = regInfo(biz.reg), since = c.since || reg?.since || tax?.since, taxSince = !c.since && !reg?.since && !(biz.ev ?? []).some((e) => e[1] & EV.start), ev = biz.ev ?? [];
-  const noted = new Set(hs.items.map((x) => x.key)), fines = hs.items.find((x) => /^fines/.test(x.key));
+  const noted = new Set(hs.items.map((x) => x.key)), fines = hs.fines, finesText = `近 12 個月有 ${int(fines)} 筆勞動或環保裁罰`;
+  const law = sig.filter((x) => isLaw(x.key)), money1 = sig.filter((x) => !isLaw(x.key)), lawN = law.length + (fines ? 1 : 0);
+  const sigRow = (s) => `<li><time>${esc(s.date)}</time><div>${isLaw(s.key) ? '' : `<span class="tag ${s.level === 'alert' ? 'alert' : 'warn'}">${s.level === 'alert' ? '警示' : '留意'}</span>`}<b>${esc(s.title)}</b><p class="sub">${esc(s.detail)}</p><p class="sub">來源：${ext(src(s.src)?.page, src(s.src)?.name.split('：')[0])}</p></div><span class="num">${noted.has(s.key) && pts(s.key) ? `−${pts(s.key)} 分` : ''}</span></li>`;
 
   const alertN = sig.filter((x) => x.level === 'alert').length;
-  const found = sig.length + (fines ? 1 : 0), cut = 100 - hs.score, noFin = hs.missing.includes('財務報表'), lack = hs.missing.filter((x) => x !== '財務報表');
+  const found = money1.length, cut = 100 - hs.score, noFin = hs.missing.includes('財務報表'), lack = hs.missing.filter((x) => x !== '財務報表');
   const mix = c.code ? [] : bigChanges(ev, today());
   const risk = `<h2 id="h-risk">要注意的事</h2><div class="score">
-      <p class="say">${found ? `${!alertN ? `查到 ${found} 件` : alertN === found ? `查到 ${found} 件，${found > 1 ? '都' : ''}比較嚴重` : `查到 ${found} 件，其中 ${alertN} 件比較嚴重`}。${cut ? `健檢分數扣 ${cut} 分。` : '不一定是壞事，所以沒有扣分。'}` : mix.length ? '沒有要扣分的事，但有幾個變動值得一起看。' : '公開紀錄裡沒有查到。'}</p><svg class="meter" aria-hidden="true"><rect class="full" width="100%" height="6"/><rect class="got ${tone(hs.score)}" width="${hs.score}%" height="6" rx="3"/></svg>
+      <p class="say">${found ? `${!alertN ? `查到 ${found} 件` : alertN === found ? `查到 ${found} 件，${found > 1 ? '都' : ''}比較嚴重` : `查到 ${found} 件，其中 ${alertN} 件比較嚴重`}。${cut ? `健檢分數扣 ${cut} 分。` : '不一定是壞事，所以沒有扣分。'}` : mix.length ? '沒有要扣分的事，但有幾個變動值得一起看。' : lawN ? '沒有查到要扣分的事，只有下面的守法紀錄。' : '公開紀錄裡沒有查到。'}</p><svg class="meter" aria-hidden="true"><rect class="full" width="100%" height="6"/><rect class="got ${tone(hs.score)}" width="${hs.score}%" height="6" rx="3"/></svg>
       <p class="sub">${cut ? '' : '100 分只代表公開紀錄沒有扣分的項目，不代表公司安全。'}${noFin ? `<b class="mid">看不到財報，所以不知道賺不賺錢、欠多少債</b>，分數也沒有算進去。` : cut ? '分數只看公開紀錄，不代表全部的狀況。' : ''}${lack.length ? `這次也沒有${esc(lack.join('、'))}的資料。` : ''}<a href="#/sources/score">分數怎麼算</a></p></div>
     ${mix.length ? `<div class="mix"><b>近兩年的變動，放在一起看</b><ol>${mix.map(([d, t]) => `<li><time>${esc(d)}</time><span>${esc(t)}</span></li>`).join('')}</ol><p>每一件單獨看都很常見。一起出現時，經營的人或做的生意可能已經不同，建議問清楚現在由誰經營、主要做什麼。</p></div>` : ''}
-    ${sig.length || fines ? `<ul class="rows sig">${sig.map((s) => `<li><time>${esc(s.date)}</time><div><span class="tag ${s.level === 'alert' ? 'alert' : 'warn'}">${s.level === 'alert' ? '警示' : '留意'}</span><b>${esc(s.title)}</b><p class="sub">${esc(s.detail)}</p><p class="sub">來源：${ext(src(s.src)?.page, src(s.src)?.name.split('：')[0])}</p></div><span class="num">${noted.has(s.key) && pts(s.key) ? `−${pts(s.key)} 分` : ''}</span></li>`).join('')}${fines ? `<li><time></time><div><span class="tag warn">留意</span><b>${esc(fines.title)}</b><p class="sub">明細見下方裁罰紀錄</p></div><span class="num">−${fines.points} 分</span></li>` : ''}</ul>` : ''}
+    ${money1.length ? `<ul class="rows sig">${money1.map(sigRow).join('')}</ul>` : ''}
+    ${lawN ? `<h3 class="law">守法紀錄 <small>和財務沒有直接關係，不扣分</small></h3><ul class="rows sig">${law.map(sigRow).join('')}${fines ? `<li><time></time><div><b>${esc(finesText)}</b><p class="sub">明細見下方裁罰紀錄</p></div><span class="num"></span></li>` : ''}</ul>` : ''}
     ${bizOk ? '' : '<p class="note">公司登記與變更紀錄這次沒有載入成功，重新整理可以再試一次。</p>'}`;
   // 稅籍檔的資本額常沒跟著更新；沒有登記現況時，以最近一次增減資後的金額為準。
   const lastCap = ev.find((e) => e[1] & (EV.up | EV.down)), cap = g?.paid || reg?.paid || reg?.capital || lastCap?.[3] || tax?.capital;
@@ -499,7 +502,7 @@ async function company(id, alive) {
   view.querySelectorAll('[data-to]').forEach((b) => { b.onclick = () => { const h = document.getElementById(b.dataset.to); h.tabIndex = -1; h.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); h.focus({ preventScroll: true }); }; });
   document.getElementById('print').onclick = () => print();
   document.getElementById('share').onclick = async (e) => {
-    const b = e.target, text = `${c.name}${c.ban ? `（統編 ${c.ban}）` : ''}\n健檢 ${hs.score} 分，用到 ${hs.cover.length}／${hs.total} 類資料${sig.length || fines ? `\n${[...sig, ...(fines ? [fines] : [])].map((s) => `・${s.level === 'alert' ? '警示' : '留意'}：${s.title}`).join('\n')}` : '，公開紀錄裡沒有風險訊號'}`;
+    const b = e.target, text = `${c.name}${c.ban ? `（統編 ${c.ban}）` : ''}\n健檢 ${hs.score} 分，用到 ${hs.cover.length}／${hs.total} 類資料${sig.length || fines ? `\n${[...money1, ...law, ...(fines ? [{ key: 'osha', title: finesText }] : [])].map((s) => `・${isLaw(s.key) ? '守法紀錄' : s.level === 'alert' ? '警示' : '留意'}：${s.title}`).join('\n')}` : '，公開紀錄裡沒有風險訊號'}`;
     if (navigator.share) { try { await navigator.share({ title: c.name, text, url: location.href }); } catch { /* 使用者取消 */ } return; }
     try { await navigator.clipboard.writeText(`${text}\n${location.href}`); b.textContent = '已複製摘要'; } catch { b.textContent = '無法複製'; }
     setTimeout(() => { b.textContent = '分享'; }, 2000);
@@ -612,6 +615,7 @@ function sources() {
     ${[...db.meta.sources].sort((a, b) => /ok|live/.test(a.status) - /ok|live/.test(b.status)).map((s) => `<tr${/ok|live/.test(s.status) ? ' class="fine"' : ''}>${td('資料', ext(s.page, s.name))}${td('機關', esc(s.agency))}${td('狀態', s.status === 'ok' ? `<span class="tag good">已取得</span> <span class="mute">${esc(/T/.test(s.fetchedAt ?? '') ? twTime(s.fetchedAt) : s.fetchedAt ?? '')}</span>` : s.status === 'live' ? '<span class="tag">即時連線</span>' : `<span class="tag ${s.status === 'partial' ? 'warn' : 'alert'}">${s.status === 'partial' ? '部分未更新' : '未取得'}</span><p class="sub">${(s.failed ?? []).map((x) => esc(`${x.part ? `${x.part}：` : ''}${x.error}${x.stale ? `，沿用 ${twDate(x.stale)} 的資料` : ''}`)).join('<br>')}</p>`)}${td('筆數', s.rows == null ? '' : int(s.rows), 'num')}${td('限制', esc(s.note))}</tr>`).join('')}</tbody></table></div></div>
     <div><h2 id="score">健檢分數怎麼算</h2>
     <p>滿分 100，從公開紀錄裡找到下列情況就扣分，最低 0 分。同一類只扣最重的一項，避免同一件事重複扣。</p>
+    <p>勞動、環保、證券裁罰與重大職災屬於守法紀錄，和財務沒有直接關係，會列出但不扣分。勞工退休金滯納是該付的錢晚付，所以會扣分。</p>
     <p>這些分數由本站設定，沒有用實際違約資料驗證過。沒取得的資料不扣分，所以每個分數都會標明用了幾類資料：${COVER.join('、')}（最後一類只有上市櫃公司才有）。負債比提醒線 ${LIMITS.debtRatio * 100}%、流動比率 ${LIMITS.currentRatio * 100}%、董監設質 ${LIMITS.pledge}%。</p>
     <div class="scroll"><table class="pts"><thead><tr><th scope="col">類別</th><th scope="col">情況</th><th scope="col" class="num">扣分</th></tr></thead><tbody>${Object.values(POINTS).filter((x) => x[1]).map(([g, n, t]) => `<tr><td>${g}</td><td>${t}</td><td class="num">${n}</td></tr>`).join('')}</tbody></table></div></div>
     <div><h2>金額怎麼避免重複計算</h2>
