@@ -866,7 +866,10 @@ async function car(alive) {
   $('cy').onchange = $('cm').onchange = () => { fresh(); s.ym = $('cy').value ? `${$('cy').value}-${$('cm').value}` : ''; search(); paint(); };
   $('cq').oninput = (e) => { s.q = e.target.value; later('q', () => { const had = s.id; s.id = ''; fresh(); search(); if (had) paint(); }); };
   // 換一台車就重新開始，前一台的查詢結果不能留著。
-  $('cl').oninput = (e) => { const old = readPlate(s.plate).key; s.plate = e.target.value; if (old && readPlate(s.plate).key !== old) s.done = {}; later('p', paint); };
+  const upper = (e) => { const t = e.target, at = t.selectionStart, v = t.value.toUpperCase(); if (v !== t.value) { t.value = v; t.setSelectionRange(at, at); } };
+  $('cl').onchange = (e) => { const p = readPlate(e.target.value); if (p.ok) s.plate = e.target.value = plateShow(p.key); }; // 離開欄位時補上橫線
+  $('cl').addEventListener('compositionend', (e) => { upper(e); s.plate = e.target.value; });
+  $('cl').oninput = (e) => { if (!e.isComposing) upper(e); const old = readPlate(s.plate).key; s.plate = e.target.value; if (old && readPlate(s.plate).key !== old) s.done = {}; later('p', paint); };
   $('ce').oninput = (e) => { s.km = e.target.value; later('p', paint); };
   $('cg').oninput = (e) => { s.km0 = e.target.value; later('p', paint); };
   $('ca').oninput = (e) => { s.ask = e.target.value; later('p', paint); };
