@@ -86,21 +86,27 @@ export const plainError = (e = '尚未抓取') => (/terminated|fetch failed|abor
 
 /**
  * 稅籍 CSV 串流 → 每行一筆 [統編, 名稱, 地址, 資本額, 設立日, 組織別, 行業, 總機構統編, 停業日, 免用發票]。
- * 只留公司組織；回傳筆數。
+ * 只留公司組織；回傳公司筆數。給了 shops 就把獨資與合夥另外存一份，只留公開頁用得到的欄位。
  */
-export async function parseTax(stream, file) {
-  const out = createWriteStream(file);
+export async function parseTax(stream, file, shops) {
+  const out = createWriteStream(file), small = shops && createWriteStream(shops);
   let head, n = 0;
   for await (const line of createInterface({ input: stream, crlfDelay: Infinity })) {
     const v = [...line.replace(/^\ufeff/, '').matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,]*))/g)].map((m) => (m[1] != null ? m[1].replace(/""/g, '"') : m[2]).trim());
     if (!head) { head = Object.fromEntries(v.map((h, i) => [h, i])); if (head['統一編號'] == null || head['組織別名稱'] == null) throw new Error('稅籍檔欄位與預期不同'); continue; }
     const g = (k) => v[head[k]] ?? '', ban = g('統一編號').padStart(8, '0');
-    if (!/公司/.test(g('組織別名稱')) || !validBan(ban)) continue;
+    if (!validBan(ban)) continue;
+    if (small && /^(?:獨資|合夥|有限合夥)$/.test(g('組織別名稱'))) {
+      const row = [ban, nfkc(unescapeNum(g('營業人名稱'))), nfkc(unescapeNum(g('營業地址'))).replace(/(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])/g, ''), +g('資本額') || 0, isoDate(g('設立日期')), g('組織別名稱'), g('名稱'), g('使用統一發票') === 'N' ? 1 : 0];
+      if (!small.write(JSON.stringify(row) + '\n')) await once(small, 'drain');
+    }
+    if (!/公司/.test(g('組織別名稱'))) continue;
     const rec = [ban, nfkc(unescapeNum(g('營業人名稱'))), nfkc(unescapeNum(g('營業地址'))).replace(/(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])/g, ''), +g('資本額') || 0, isoDate(g('設立日期')), g('組織別名稱'), g('名稱'), g('總機構統一編號'), isoDate(g('停業日期')), /^N/i.test(g('使用統一發票')) ? 1 : ''];
     n++;
     if (!out.write(JSON.stringify(rec) + '\n')) await once(out, 'drain');
   }
   out.end(); await once(out, 'finish');
+  if (small) { small.end(); await once(small, 'finish'); }
   return n;
 }
 export async function* readTax(id) {

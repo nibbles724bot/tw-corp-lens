@@ -66,7 +66,7 @@ export const FILES = [
   f('lab_age', 'labor', MOL + 'A17000000J-030472-56W', 'csv', ds(156904)),
   f('lab_union', 'labor', MOL + 'A17000000J-030542-tEK', 'csv', ds(166670)),
   // 稅籍檔很大（最大約 370 MB），逐行處理，只留公司組織。
-  f('tax_A', 'tax', 'https://eip.fia.gov.tw/data/BGMOPEN1.zip', 'taxzip', ds(9400)),
+  f('tax_A', 'tax', 'https://eip.fia.gov.tw/data/BGMOPEN1.zip', 'taxzip', ds(9400), { shops: true }),
   f('tax_X', 'tax', 'https://eip.fia.gov.tw/data/BGMOPEN1X.csv', 'taxcsv', ds(75140)),
   f('tax_Y', 'tax', 'https://eip.fia.gov.tw/data/BGMOPEN1Y.csv', 'taxcsv', ds(75141), { maxAgeH: 24 * 20 }),
   // 目錄上的金鑰是所有人共用，每日 5,000 次常被用完；有設 MOENV_API_KEY 就用自己的。
@@ -112,7 +112,8 @@ export const GROUPS = [
   { id: 'trade', name: '出進口廠商登記', agency: '經濟部國際貿易署', page: ds(79641), note: '有登記資格不代表實際有進出口。' },
   { id: 'subsidy', name: '政府補助：傳統產業技術開發、海外市場開發', agency: '經濟部產業發展署、國際貿易署', page: ds(146650), note: '只含三項計畫，SBIR 等其他補助未納入。' },
   { id: 'award', name: '政府採購優良廠商', agency: '公共工程委員會', page: ds(6411), note: '只列獎勵期間內的廠商。' },
-  { id: 'tax', name: '全國營業（稅籍）登記：營業中、停業、非營業中', agency: '財政部財政資訊中心', page: ds(9400), note: '只收公司組織，獨資與合夥商號未納入。「非營業中」清單每月更新一次。' },
+  { id: 'tax', name: '全國營業（稅籍）登記：營業中、停業、非營業中', agency: '財政部財政資訊中心', page: ds(9400), note: '公司組織的部分。「非營業中」清單每月更新一次。' },
+  { id: 'shops', name: '獨資與合夥商號（營業中）', agency: '財政部財政資訊中心', page: ds(9400), note: '只有稅籍資料。商號名稱全國可以重複，所以裁罰、判決等以名稱比對的資料不接到商號。' },
   { id: 'factory', name: '登記工廠名錄', agency: '經濟部產業發展署', page: ds(6569), note: '只收生產中的工廠，已歇業的不在裡面。' },
   { id: 'labor', name: '違反勞動法令事業單位', agency: '勞動部', page: 'https://announcement.mol.gov.tw/', note: '來源沒有統一編號，以公司全名比對。個人商號不列。' },
   { id: 'moenv', name: '環境部裁罰處分', agency: '環境部', page: ds(10165), note: '只有中央環境部的裁處；地方環保局的裁處要到環境部列管污染源資料查詢系統查。' },

@@ -14,10 +14,11 @@ const CSV = `\ufeff營業地址,統一編號,總機構統一編號,營業人名�
 "新北市八里區中華路１段３７－１號",82872427,,"奇岩實業有限公司",9000000,1080516,有限公司,,Y,465311,汽車零件、汽車百貨批發
 "某地",87003412,,"某某商行",248000,1090305,獨資,1150101,Y,462011,肥料批發
 `;
-test('稅籍檔：只留公司，日期列與獨資略過', async () => {
+test('稅籍檔：公司與商號分開存', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'tt-'));
   try {
-    assert.equal(await parseTax(Readable.from([CSV]), join(dir, 'o')), 1);
+    assert.equal(await parseTax(Readable.from([CSV]), join(dir, 'o'), join(dir, 's')), 1);
+    assert.deepEqual(JSON.parse((await readFile(join(dir, 's'), 'utf8')).trim()), ['87003412', '某某商行', '某地', 248000, '2020-03-05', '獨資', '肥料批發', 0]);
     const r = JSON.parse((await readFile(join(dir, 'o'), 'utf8')).trim());
     assert.equal(r[0], '82872427'); assert.equal(r[1], '奇岩實業有限公司'); assert.equal(r[3], 9000000); assert.equal(r[4], '2019-05-16');
   } finally { await rm(dir, { recursive: true }); }

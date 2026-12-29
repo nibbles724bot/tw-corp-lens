@@ -44,9 +44,10 @@ async function loadTax(s) {
     await pipeline(Readable.fromWeb(r.body), createWriteStream(src));
     if (s.type === 'taxzip') await promisify(execFile)('unzip', ['-tq', src]);
     const input = s.type === 'taxzip' ? spawn('unzip', ['-p', src, '*.csv']).stdout : createReadStream(src);
-    const n = await parseTax(input, out);
+    const n = await parseTax(input, out, s.shops && `${out}.shops`);
     if (n < 1000 || n < (status[s.id]?.rows ?? 0) / 2) throw new Error(`公司筆數異常：${n}`);
     await rename(out, join(raw, `${s.id}.ndjson`));
+    if (s.shops) await rename(`${out}.shops`, join(raw, 'shops.ndjson'));
     return n;
   } finally { await rm(dir, { recursive: true, force: true }); }
 }
@@ -85,7 +86,7 @@ const queueStatus = () => (chain = chain.then(saveStatus)); // 多條線同時�
 async function run(s) {
   const t = Date.now(), last = status[s.id];
   // 每天只需要抓一次的來源，近期成功過就略過；指定來源時一律重抓。
-  if (!only.length && last?.ok && !['mops', 'trading'].includes(s.group) && t - Date.parse(last.fetchedAt) < (s.maxAgeH ?? 20) * 3600e3) { console.log(`skip ${s.id} 近期已更新`); return false; }
+  if (!only.length && last?.ok && (!s.shops || existsSync(join(raw, 'shops.ndjson'))) && !['mops', 'trading'].includes(s.group) && t - Date.parse(last.fetchedAt) < (s.maxAgeH ?? 20) * 3600e3) { console.log(`skip ${s.id} 近期已更新`); return false; }
   let err;
   for (let i = 0; i < 4; i++) {
     try {

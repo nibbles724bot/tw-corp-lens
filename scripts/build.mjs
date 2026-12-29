@@ -259,7 +259,21 @@ await write('announcements.json', ann);
 
 const cov = await json('data/coverage.json', {});
 const days = [...new Set(Object.values(cov).flat())].sort();
+// 獨資與合夥商號：和公司分開存，查公司時不會被淹沒。
+await mkdir(join(out, 'shops'), { recursive: true }); await mkdir(join(out, 'shopn'), { recursive: true });
+let shopCount = 0;
+{
+  const a = Array.from({ length: 1000 }, () => []), b = Array.from({ length: 1000 }, () => []), at = (addr) => { const x = areaOf(addr); if (!x) return -1; if (!areas.has(x)) areas.set(x, areas.size); return areas.get(x); };
+  for await (const [ban, name, addr, ...r] of readTax('shops')) {
+    if (tax.has(ban)) continue;
+    shopCount++; a[+ban.slice(-3)].push(`${JSON.stringify(ban)}:${JSON.stringify([name, tidy(addr), ...r])}`); b[nameBucket(name)].push([ban, name, 0, at(addr)]);
+  }
+  await Promise.all(a.map((x, i) => writeFile(join(out, `shops/${i}.json`), `{${x.join(',')}}`)));
+  await Promise.all(b.map((x, i) => writeFile(join(out, `shopn/${i}.json`), JSON.stringify(x))));
+  console.log(`獨資與合夥商號 ${shopCount} 家`);
+}
 const sources = GROUPS.map((g) => {
+  if (g.id === 'shops') return { ...g, status: shopCount ? 'ok' : 'missing', rows: shopCount, fetchedAt: status.tax_A?.fetchedAt };
   if (g.id === 'gcis') { const v = Object.values(gcis); return { ...g, status: v.length ? 'ok' : 'missing', rows: v.length, fetchedAt: v.map((x) => x.at).sort().at(-1) }; }
   if (g.id === 'court') return { ...g, status: court.months.length ? 'ok' : 'missing', rows: court.corp, fetchedAt: courtIdx.at, note: `${court.months.length ? `收錄 ${court.months[0]} 到 ${court.months.at(-1)}，共 ${court.months.length} 個月。` : ''}${g.note}` };
   const fs = FILES.filter((f) => f.group === g.id), got = fs.filter((f) => status[f.id]?.rows), bad = fs.filter((f) => isStale(f, status[f.id]));
