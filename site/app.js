@@ -825,7 +825,7 @@ async function deal(alive) {
   const st = { city: c0?.[0] ?? '', dist: c0?.[1].find(([d]) => d === c0[0] || d === want.slice(c0[0].length))?.[0] ?? '', land: k0 === 'land', road: dec(r0), type: -1, age: 0, years: 1, size: '', sort: '', page: { use: 1, skip: 1 }, key: '' };
   { const q = new URLSearchParams(q0), n = (k, max) => (/^\d$/.test(q.get(k) ?? '') && +q.get(k) <= max ? +q.get(k) : null); st.type = n('t', 7) ?? -1; st.age = n('a', AGES.length - 1) ?? 0; st.years = n('y', 3) || 1; if (+q.get('s') > 0) st.size = q.get('s'); if (/^(?:hi|lo|like)$/.test(q.get('o'))) st.sort = q.get('o'); if (/^\d{1,4}$/.test(q.get('p') ?? '')) st.page.use = +q.get('p'); }
   const opt = (list, v) => list.map(([k, t]) => `<option value="${esc(k)}"${String(k) === String(v) ? ' selected' : ''}>${esc(t)}</option>`).join('');
-  view.innerHTML = `<section class="head wrap"><h1>成交行情</h1><p>房子和土地近三年的實際成交，資料來自內政部實價登錄。這是別人的成交價，不是估價結果。車子請看<a href="#/car">收車檢查</a>。</p></section>
+  view.innerHTML = `<section class="head wrap"><h1>成交行情</h1><p>房子和土地近三年的實際成交，資料來自內政部實價登錄。這是別人的成交價，不是估價結果。</p></section>
     <section class="body"><form class="card deal" id="df">
       <label>縣市<select id="dc"><option value="">選擇縣市</option>${opt(idx.cities.map(([c]) => [c, c]), st.city)}</select></label>
       <label>行政區<select id="dd"></select></label>
@@ -972,7 +972,7 @@ let turn = 0;
 async function render() {
   const mine = ++turn, alive = () => mine === turn; // 慢的查詢回來時若已換頁，就不要蓋掉新頁面
   const { page, arg } = route();
-  const tab = ['check', 'deal', 'sources'].includes(page) ? page : page === 'car' ? 'deal' : 'home';
+  const tab = ['check', 'deal', 'car', 'sources'].includes(page) ? page : 'home';
   document.querySelectorAll('nav a').forEach((a) => (a.dataset.tab === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   const front = page === '' || page === 'home';
   document.body.dataset.page = front ? 'home' : 'in';
