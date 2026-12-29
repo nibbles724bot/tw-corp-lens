@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { penaltyRemark as r } from '../site/lib/normalize.js';
+import { penaltyRemark as r, ownUnit } from '../site/lib/normalize.js';
 import { reconcile } from '../site/lib/reconcile.js';
-import { ratios, healthScore, bigChanges, EV } from '../site/lib/risk.js';
+import { ratios, healthScore, riskSignals, bigChanges, EV } from '../site/lib/risk.js';
 
 test('備註的更正金額', () => {
   assert.equal(r('正確處分金額為300000元。').fixed, 300000);
@@ -62,8 +62,18 @@ test('同一張裁處書重複登打：只差標點或括號附註的視為相�
   assert.notEqual(sameText('勞動基準法第24條'), sameText('勞動基準法第32條'));
 });
 test('被勒令停工的工廠不算生產中，並列為守法紀錄、不扣分', async () => {
-  const { running, riskSignals, healthScore } = await import('../site/lib/risk.js');
+  const { running } = await import('../site/lib/risk.js');
   const f = [{ name: '一廠' }, { name: '二廠', st: '勒令停工-環保主管機關' }, { name: '三廠', st: '部分停工-環保主管機關' }];
   assert.deepEqual(running(f).map((x) => x.name), ['一廠', '三廠']);
   const s = riskSignals({ factories: f }); assert.equal(s.length, 1); assert.match(s[0].title, /2 座/); assert.equal(healthScore(s, {}).score, 100);
+});
+
+test('健保投保單位：統編相同時，改過名或缺字仍算公司本身，分公司不算', () => {
+  assert.ok(ownUnit('甲科技有限公司', '甲科技股份有限公司'));
+  assert.ok(ownUnit('?沁科技有限公司', '鋭沁科技有限公司'));
+  assert.ok(ownUnit('甲有限公司台中分公司', '甲有限公司台中分公司'));
+  assert.ok(!ownUnit('甲有限公司台中分公司', '甲有限公司'));
+  assert.ok(!ownUnit('甲有限公司二廠', '甲有限公司'));
+  const say = riskSignals({ biz: { nhi: '2026-08-27', nhiAs: '?沁科技有限公司' }, tax: null, today: '2026-12-29' }).find((x) => x.key === 'nhi').detail;
+  assert.match(say, /「\?沁科技有限公司」，統編相同/);
 });

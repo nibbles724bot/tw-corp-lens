@@ -77,7 +77,7 @@ export function riskSignals({ factories = [], biz = {}, code, tax, finance: f, r
   const up = !code && y.find((e) => e[1] & EV.up && e[3] >= e[2] * LIMITS.capSurge);
   if (up) add('capUp', 'watch', `近 12 個月資本額增為 ${+(up[3] / up[2]).toFixed(1)} 倍`, `從 ${wan(up[2])}增加到 ${wan(up[3])}。可能真的在擴大營運，也可能只是讓公司看起來比較有規模。可以請對方提供股款存入的證明`, 'history', up[0]);
   if (tax?.noInvoice && !tax.status) add('noInvoice', 'watch', '免用統一發票', '多半是每月營業額很小的營業人，請用存摺或報稅資料核對營收', 'tax');
-  if (biz.nhi) add('nhi', 'watch', '健保投保單位已停歇業', '同名的投保單位已註銷，名單裡也沒有看到重新成立。可能已沒有員工，也可能併入其他投保單位', 'nhi', biz.nhi);
+  if (biz.nhi) add('nhi', 'watch', '健保投保單位已停歇業', `${biz.nhiAs ? `名單上寫的是「${biz.nhiAs}」，統編相同，可能是改名前的名稱或缺字。這個投保單位已註銷` : '同名的投保單位已註銷'}，名單裡也沒有看到重新成立。可能已沒有員工，也可能併入其他投保單位`, 'nhi', biz.nhi);
   for (const b of (biz.bad ?? []).slice(0, 1)) if (b[1] >= today) add('pccBad', 'alert', '政府採購停權中（拒絕往來廠商）', `${b[2]}。${b[3]}刊登，停權到 ${b[1]}。這不是票據的拒絕往來戶`, 'pccbad', b[0]);
   const halt = factories.filter((x) => x.st);
   if (halt.length) add('halt', 'watch', `有 ${halt.length} 座工廠被要求停工`, `${halt[0].name}：${halt[0].st.replace('-', '，')}`, 'factory');

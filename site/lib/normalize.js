@@ -136,3 +136,6 @@ export function penaltyRemark(text) {
   else if (/訴願/.test(s)) out.st = '曾提起訴願';
   return out;
 }
+
+/** 統編相同的投保單位是不是公司本身：名稱相同，或是另一個完整的公司名（改過名、缺字）；分公司與廠不算。 */
+export const ownUnit = (unit, name) => nameKey(unit) === nameKey(name) || (/公司$/.test(unit) && !/分公司|公司.+公司$/.test(unit));

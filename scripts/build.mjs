@@ -9,7 +9,7 @@ import { FILES, GROUPS } from './sources.mjs';
 import { sideOf } from './court.mjs';
 import { readRaw, listed, pick, codeOf, penaltyKey, readTax, isStale, partName, plainError } from './lib.mjs';
 import { readReg, readHistory } from './bulk.mjs';
-import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roomKey, roomBucket, penaltyRemark, areaOf, penalized, sameText } from '../site/lib/normalize.js';
+import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roomKey, roomBucket, penaltyRemark, areaOf, penalized, sameText, ownUnit } from '../site/lib/normalize.js';
 import { nameBucket, shardOf, groupBy, monthsAgo } from '../site/lib/search.js';
 import { parseAnnouncement, markDuplicates } from '../site/lib/announce.js';
 import { peerTable } from '../site/lib/peers.js';
@@ -220,12 +220,23 @@ const courtIdx = await json('data/court/index.json', { months: {} }), court = { 
   if (same.size + hit.size) for (const [ban, t] of tax) { const n = !by.has(ban) && (same.get(nameKey(t[0])) ?? hit.get(nameKey(t[0]))); if (n) { bz(ban).jud = { same: n }; twins++; } }
   console.log(`裁判書 ${court.months.length} 個月，公司當事人 ${court.corp} 件，對到 ${by.size} 家，名稱對不到或不只一家 ${court.unsure} 次，同名待確認 ${twins} 家`);
 }
-// 健保：單位名稱和公司全名相同才算，之後（同月或更晚）又成立的不列。
+// 健保：統編相同、單位名稱是公司（不是分公司或廠）才算；名稱不同的多半是改過名或缺字，要把名單上的名稱一起存。之後（同月或更晚）又成立的不列。
 const opened = new Map();
 for (const [ban, ym] of await readRaw('nhi_open')) if (!(opened.get(ban) >= ym)) opened.set(ban, ym);
 for (const [ban, d, name] of await readRaw('nhi_close')) {
   const t = tax.get(ban);
-  if (t && d >= monthsAgo(twDate(), 12) && nameKey(name) === nameKey(t[0]) && !(opened.get(ban) >= d.slice(0, 7)) && !(biz.get(ban)?.nhi >= d)) bz(ban).nhi = d;
+  if (t && d >= monthsAgo(twDate(), 12) && ownUnit(name, t[0]) && !(opened.get(ban) >= d.slice(0, 7)) && !(biz.get(ban)?.nhi >= d)) { const b = bz(ban); b.nhi = d; if (nameKey(name) === nameKey(t[0])) delete b.nhiAs; else b.nhiAs = name; }
+}
+// 裁罰名單只有舊名、對不到統編的公司：健保名單若寫明那個名稱的統編，兩頁互相連結。舊名可能被別家用過，所以不併入件數與分數；目前全國還有公司用這個名稱的不連。
+{
+  const prior = new Map(); let n = 0;
+  for (const [ban, , name] of [...await readRaw('nhi_close'), ...await readRaw('nhi_open')]) if (tax.has(ban) && /公司$/.test(name) && !name.includes('?')) { const k = nameKey(name); (prior.get(k) ?? prior.set(k, new Set()).get(k)).add(ban); }
+  for (const c of cos.values()) {
+    const k = nameKey(c.name), b = !c.ban && !c.code && !taxName.has(k) && prior.get(k);
+    if (b?.size !== 1) continue;
+    const [ban] = b; ex(c.id).now = [ban, tax.get(ban)[0]]; (bz(ban).was ??= []).push([c.id, c.name, c.penalties.length, c.late?.length ?? 0]); n++;
+  }
+  console.log(`只有舊名的裁罰，由健保名單找到現在的公司 ${n} 家`);
 }
 // 解散後又恢復登記的，以現在的登記狀態為準。
 const gcis = await json('data/gcis.json', {}), dissolvedAt = (ban) => { const d = hist.dissolved.get(ban); return d && !regOk(gcis[ban]?.status ?? reg.get(ban)?.[0] ?? '') ? d : undefined; };

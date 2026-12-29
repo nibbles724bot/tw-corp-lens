@@ -473,6 +473,8 @@ async function company(id, alive) {
     ${mix.length ? `<div class="mix"><b>近兩年的變動，放在一起看</b><ol>${mix.map(([d, t]) => `<li><time>${esc(d)}</time><span>${esc(t)}</span></li>`).join('')}</ol><p>每一件單獨看都很常見。一起出現時，經營的人或做的生意可能已經不同，建議問清楚現在由誰經營、主要做什麼。</p></div>` : ''}
     ${money1.length ? `<ul class="rows sig">${money1.map(sigRow).join('')}</ul>` : ''}
     ${lawN ? `<h3 class="law">守法紀錄 <small>和財務沒有直接關係，不扣分</small></h3><ul class="rows sig">${law.map(sigRow).join('')}${fines ? `<li><time></time><div><b>${esc(finesText)}</b><p class="sub">明細見下方裁罰紀錄</p></div><span class="num"></span></li>` : ''}</ul>` : ''}
+    ${rec.now ? `<p class="note">健保名單上，這個名稱的統編是 ${esc(rec.now[0])}，現在的公司名稱是<a href="#/c/${esc(rec.now[0])}">${esc(rec.now[1])}</a>。</p>` : ''}
+    ${biz.was ? `<p class="note">健保名單上，這個統編用過別的名稱：${biz.was.map(([k, t, p, l]) => `<a href="#/c/${encodeURIComponent(k)}">${esc(t)}</a>（${[p && `裁罰 ${int(p)} 筆`, l && `勞退滯納 ${int(l)} 筆`].filter(Boolean).join('、')}）`).join('、')}。那些紀錄沒有寫統編，所以沒有算進這一頁的件數與分數。</p>` : ''}
     ${bizOk ? '' : '<p class="note">公司登記與變更紀錄這次沒有載入成功，重新整理可以再試一次。</p>'}`;
   // 稅籍檔的資本額常沒跟著更新；沒有登記現況時，以最近一次增減資後的金額為準。
   const lastCap = ev.find((e) => e[1] & (EV.up | EV.down)), cap = g?.paid || reg?.paid || reg?.capital || lastCap?.[3] || tax?.capital;
