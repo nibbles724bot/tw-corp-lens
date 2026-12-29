@@ -4,6 +4,7 @@ import { createResolver, nameBucket, matchNames, shardOf, banIn, groupBy, parseL
 import { brandBan } from './lib/brands.js';
 import { plainCode, toTrad } from './lib/variant.js';
 import { totals } from './lib/announce.js';
+import { closest, other } from './lib/nearby.js';
 import { place } from './lib/address.js';
 import { KINDS, find as findCar, load as loadCars, middle as midOf, monthsOld, priceAt, quotes, range } from './lib/cars.js';
 import { FIELDS, LINES, amount, analyse, conflicts } from './lib/calc.js';
@@ -105,7 +106,9 @@ const nameRow = ([b, n, st, ar, ...sum]) => { const c = fromTax(b, n, st, sum.le
 async function nearest(q, n = 5) {
   const k = [...looseKey(q)];
   if (k.length < 3 || /^[\d-]/.test(k.join(''))) return [];
-  const rows = await lazy(`names/${nameBucket(k.join(''))}.json`);
+  const alt = other(q), [rows, more] = await Promise.all([lazy(`names/${nameBucket(k.join(''))}.json`), alt ? lazy(`names/${nameBucket(alt)}.json`) : []]);
+  const m2 = alt ? matchNames(more, alt) : { how: 'none' }, like = [...(m2.how === 'short' || m2.how === 'name' ? m2.rows : []), ...closest(rows, q, n)];
+  if (like.length) return [...new Map(like.map((x) => [x[0], x])).values()].slice(0, n).map(nameRow);
   for (let i = k.length - 1; i >= 2; i--) { const m = matchNames(rows, k.slice(0, i).join('')); if (m.how !== 'none') return [...m.rows, ...(m.more ?? [])].sort((a, b) => a[2] - b[2]).slice(0, n).map(nameRow); }
   return [];
 }
@@ -148,7 +151,13 @@ async function findBy(q, limit, quick) {
     const enough = quick && (r.how === 'name' || (r.how === 'short' && r.hits[0].code) || matchNames(await lazy(`names/${nameBucket(q)}.json`), q).how !== 'none');
     if (enough) light = true; else { await full(); r = db.resolve(q, limit); }
   }
-  if (r.how === 'name' || (r.how === 'short' && r.hits[0].code)) return r;
+  if (r.how === 'short' && r.hits[0].code) return r;
+  if (r.how === 'name') {
+    // 整份清單沒有收「只有稅籍」的公司；名稱完全相同的可能不只一家，要一起列出來讓人選。
+    if (r.hits.some((c) => c.code)) return r;
+    const m = matchNames(await lazy(`names/${nameBucket(q)}.json`), q), have = new Set(r.hits.map((c) => c.id)), twin = m.how === 'name' ? m.rows.filter((x) => !have.has(x[0])).map(nameRow) : [];
+    return twin.length ? { ...r, hits: [...r.hits, ...twin].sort((a, b) => (a.tax ?? 0) - (b.tax ?? 0)).slice(0, limit), total: r.hits.length + twin.length } : r;
+  }
   const m = matchNames(await lazy(`names/${nameBucket(q)}.json`), q);
   if (m.how === 'none') return r;
   if (r.how === 'partial' && m.how !== 'partial') r.hits = [];
@@ -274,7 +283,7 @@ async function home(q, alive = () => true) {
     wireShops = () => { const b = document.getElementById('shopb'); if (b) b.onclick = async () => { b.disabled = true; try { const l = await shopsBy(q), box = b.closest('.deep'); if (l.length) { const d = document.createElement('div'); box.replaceWith(d); paintShops(d, l); } else box.textContent = `沒有名稱開頭是「${q}」的商號。`; } catch { b.disabled = false; b.textContent = '下載失敗，再試一次'; } }; };
     body = r.hits.length
       ? (brand ? brandNote : '') + (typed ? `<p class="note">「${esc(typed)}」是簡體字，已改用「${esc(q)}」查。</p>` : '') + '<div id="hits"></div>' + (r.light ? `<p class="deep"><button class="plain" id="deep">也找名稱中間有「${esc(q)}」的公司</button><span class="sub">多下載約 3 MB，只含上市櫃、有工廠登記或裁罰的公司</span></p>` : '') + (looseKey(q).length > 1 && !r.clash ? `<p class="deep"><button class="plain" id="shopb">也找獨資、合夥商號</button><span class="sub">商行、企業社、小吃店等，不是公司</span></p>` : '')
-      : brand ? brandNote : shops.length ? `<p class="note">沒有這個名稱的公司，以下是獨資與合夥商號。</p><div id="hits"></div>` : `<h2>找不到「${esc(q)}」</h2>${/^\d{8}$/.test(banIn(q)) && !validBan(banIn(q)) ? '<p class="note">這組統編的檢查碼不對，可能打錯了一個數字。</p>' : /^\d{7}$|^\d{9,10}$/.test(num) ? `<p class="note">統編是 8 碼，你輸入了 ${num.length} 碼。</p>` : looseKey(q).length < 2 ? '<p class="note">這個字太籠統，請加上公司名稱的前兩個字。</p>' : ''}${near.length ? `<p>名稱開頭最接近的是：</p><ul class="rows found">${near.map(li).join('')}</ul>` : ''}<p>這裡收錄上市櫃與興櫃公司、有工廠登記或裁罰的公司，以及財政部稅籍資料裡的公司與營業中的商號。可以改用統編或名稱開頭的字查，或到 ${ext('https://findbiz.nat.gov.tw/', '經濟部商工登記公示資料')}確認正式名稱。</p>`;
+      : brand ? brandNote : shops.length ? `<p class="note">沒有這個名稱的公司，以下是獨資與合夥商號。</p><div id="hits"></div>` : `<h2>找不到「${esc(q)}」</h2>${/^\d{8}$/.test(banIn(q)) && !validBan(banIn(q)) ? '<p class="note">這組統編的檢查碼不對，可能打錯了一個數字。</p>' : /^\d{7}$|^\d{9,10}$/.test(num) ? `<p class="note">統編是 8 碼，你輸入了 ${num.length} 碼。</p>` : looseKey(q).length < 2 ? '<p class="note">這個字太籠統，請加上公司名稱的前兩個字。</p>' : ''}${near.length ? `<p>名稱最接近的是：</p><ul class="rows found">${near.map(li).join('')}</ul>` : ''}<p>這裡收錄上市櫃與興櫃公司、有工廠登記或裁罰的公司，以及財政部稅籍資料裡的公司與營業中的商號。可以改用統編或名稱開頭的字查，或到 ${ext('https://findbiz.nat.gov.tw/', '經濟部商工登記公示資料')}確認正式名稱。</p>`;
   } else {
     const last = seen.get(), recent = db.ann.filter((a) => a.kind === 'equip' && a.status !== 'superseded').sort(newest).slice(0, 8);
     body = `<div class="ways"><a href="#/check">${ICON('M9 6h11M9 12h11M9 18h11M3 6l1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2')}<b>名單健檢</b><span>貼上一串公司，一次比對分數與風險</span></a><a href="#/calc">${ICON('M6 3h12v18H6zM9 7h6M9 12h1M14 12h1M9 16h1M14 16h1')}<b>財報試算</b><span>填入對方給的報表數字，自動算財務狀況</span></a><a href="#/deal">${ICON('M4 11l8-7 8 7M6 10v10h12V10M10 20v-6h4v6')}<b>成交行情</b><span>各地房子和土地近三年的成交價</span></a><a href="#/car">${ICON('M3 16v-4l2-6h14l2 6v4zM3 12h18M6 16v3M18 16v3')}<b>收車檢查</b><span>輸入車牌查失竊，順便推估車價</span></a><a href="#/sources">${ICON('M4 6c0-4 16-4 16 0v12c0 4-16 4-16 0zM4 6c0 4 16 4 16 0M4 12c0 4 16 4 16 0')}<b>資料來源</b><span>更新時間、筆數與已知限制</span></a></div>

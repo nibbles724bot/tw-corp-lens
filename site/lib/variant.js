@@ -8,5 +8,5 @@ export const PAIRS = T;
 export function plainCode(s) {
   // 試算表把統編當成數字時，會變成 82872427.0，或少掉開頭的 0（檢查碼要對才補）。
   const n = s.trim().match(/^(\d{7,8})(?:\.0+)?$/)?.[1]; if (n) return n.length === 7 && validBan(`0${n}`) ? `0${n}` : n;
-  return s.trim().match(/^(?:(?:TPE|TWSE|TPEX|TWO)\s*[:：]\s*)?(\d{4,6}[A-Z]?)(?:\.(?:TW|TWO))?$/i)?.[1] ?? s.replace(/\s*[(（]總公司[)）]\s*$/, '');
+  return s.trim().match(/^(?:(?:TPE|TWSE|TPEX|TWO)\s*[:：]\s*)?(\d{4,6}[A-Z]?)(?:\.(?:TW|TWO))?$/i)?.[1] ?? s.replace(/\s*[(（]總公司[)）]\s*$/, '').replace(/[(（]有[)）]\s*公司/, '有限公司');
 }
