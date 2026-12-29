@@ -15,8 +15,9 @@ export const FIELDS = [
   ['401／403 營業稅申報書', [['vat', '同一段期間的銷售額合計', '每兩個月一張，全部加起來']]],
 ];
 
-/** 輸入文字 → 數字。接受逗號、全形、「(1,234)」「△1,234」等負數寫法；看不懂回傳 NaN，空白回傳 null。 */
-export function amount(s) {
+/** 輸入文字 → 數字。接受逗號、全形、「(1,234)」「△1,234」等負數寫法；看不懂回傳 NaN，空白回傳 null。有給 unit（填表單位是幾元）時，也接受「1,200萬」「1.5億」。 */
+export function amount(s, unit) {
+  const big = unit && /^(.*\d)\s*([萬億])\s*元?$/.exec(nfkc(s ?? '').trim()); if (big) return amount(big[1]) * (big[2] === '萬' ? 1e4 : 1e8) / unit;
   const t = nfkc(s ?? '').replace(/[,\s元$]/g, '').replace(/^NT/i, '');
   if (!t) return null;
   const m = /^(\()?([-−–△▲])?(\d+(?:\.\d+)?|\.\d+)(\))?$/.exec(t);
@@ -47,6 +48,7 @@ export function conflicts(f, { regCap, unit = 1 } = {}) {
   if (over(f.cl, f.liab)) add('流動負債比總負債還多', '流動負債只是總負債的一部分，請檢查有沒有填錯。');
   if (f.ca != null && over(parts, f.ca)) add('現金、應收帳款加存貨，超過流動資產', '這三項都包含在流動資產裡，請檢查有沒有填錯。');
   if (over(f.gp, f.rev)) add('毛利比營收還多', '毛利是營收扣掉成本，不會比營收多，請檢查有沒有填錯。');
+  if (f.assets > 0 && f.rev > f.assets * 100) add('營收是總資產的 100 倍以上', '很少見，可能有一格的單位填錯，請檢查每一格是不是同一個單位。', 1);
   if (f.cap > 0 && regCap > 0 && Math.abs(f.cap * unit / regCap - 1) > LINES.gap) add('股本和官方登記的資本額不同', '可能是報表日期之後才增減資，也可能是單位選錯。請對照最近一次變更日期。', 1);
   if (f.vat > 0 && f.rev > 0 && Math.abs(f.vat / f.rev - 1) > LINES.vat) add(`報稅的銷售額比財報營收${f.vat > f.rev ? '多' : '少'} ${p(Math.abs(f.vat / f.rev - 1))}`, '賣設備、預收款或跨月開發票都會造成差異，差很多時請對方說明。', 1);
   return out;

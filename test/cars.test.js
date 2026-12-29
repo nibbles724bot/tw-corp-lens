@@ -74,3 +74,15 @@ test('資料缺少期間時用登錄年，不會出現 null', () => {
   const [c] = load({ base: 2026, b: ['甲'], s: ['乙'], c: [[0, 0, 0, '1', '甲 1499c.c.', [1, 1, 1, 1, 1], '2024-03', null, null]] });
   assert.deepEqual([c.from, c.last], [2024, 2024]);
 });
+test('照一般人的打法找車：沒打橫線、中文俗名、多打年份都找得到，完整相符的排前面', () => {
+  const l = load({ b: ['Honda本田(國產)', 'Mazda馬自達(日本)', 'Benz賓士(德國)', 'TESLA(美國)', '三陽(國產)', 'Peugeot寶獅(法國)', '裕隆(國產)'], s: [''], c: [
+    [0, 0, 0, '1', 'CR-V 1.5 S', 1, '2020-01', 2020, 2020], [0, 1, 0, '2', 'Mazda 3 20S', 1, '2020-01', 2020, 2020], [0, 1, 0, '3', 'CX-30 20S', 1, '2020-01', 2020, 2020],
+    [0, 2, 0, '4', 'CLA180', 1, '2024-01', 2024, 2024], [0, 2, 0, '5', 'A180', 1, '2020-01', 2020, 2020], [0, 3, 0, '6', 'Model Y', 1, '2022-01', 2022, 2022],
+    [0, 4, 0, '7', 'Tucson', 1, '2020-01', 2020, 2020], [0, 4, 0, '8', '新喜美 1.6', 1, '1998-01', 1998, 1999], [0, 5, 0, '9', '2008 GT', 1, '2020-01', 2020, 2020], [0, 6, 0, '10', '好馬:261DL', 1, '1999-01', 1999, 1999], [0, 2, 0, '11', 'C300 Hybrid', 1, '2020-01', 2020, 2020]] });
+  const f = (q) => find(l, q).map((c) => c.model);
+  for (const q of ['crv', 'CR V', 'cr-v', '2021 crv', '2021年 crv']) assert.deepEqual(f(q), ['CR-V 1.5 S'], q);
+  for (const q of ['mazda3', '馬3', '馬自達3', '马自达3']) assert.deepEqual(f(q), ['Mazda 3 20S'], q);
+  assert.deepEqual(f('特斯拉 modely'), ['Model Y']); assert.deepEqual(f('a180'), ['A180', 'CLA180']);
+  assert.deepEqual(f('hyundai tucson'), ['Tucson']); assert.deepEqual(f('本田 civic'), ['新喜美 1.6']); assert.deepEqual(f('現代 喜美'), []);
+  assert.deepEqual(f('寶獅 2008'), ['2008 GT']); assert.deepEqual(f('賓士 c300油電'), ['C300 Hybrid']); assert.deepEqual(f('2021'), []);
+});

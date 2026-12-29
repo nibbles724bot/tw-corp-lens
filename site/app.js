@@ -777,9 +777,9 @@ async function calc(ban, alive) {
   const $ = (id) => document.getElementById(id), box = $('kr');
   const show = (kind, v) => ({ money: () => (v < 0 ? `-${money(Math.round(-v * s.unit))}` : money(Math.round(v * s.unit))), pct: () => `${(v * 100).toFixed(1)}%`, month: () => `${v < 0 ? '—' : `${+v.toFixed(1)} 個月`}`, times: () => `${+v.toFixed(1)} 倍`, day: () => `${int(Math.round(v))} 天`, change: () => `${v < 0 ? '▼' : '▲'} ${(Math.abs(v) * 100).toFixed(1)}%`, point: () => `${v < 0 ? '▼' : '▲'} ${(Math.abs(v) * 100).toFixed(1)} 個百分點` }[kind]());
   const paint = () => {
-    const wrong = [], read = (side) => Object.fromEntries(FIELDS.flatMap((x) => x[1]).map(([key, name]) => { const v = amount(s[side][key]); if (Number.isNaN(v)) wrong.push(`${side === 'now' ? '本期' : '前一期'}「${name}」`); return [key, Number.isNaN(v) ? null : v]; }));
+    const wrong = [], read = (side) => Object.fromEntries(FIELDS.flatMap((x) => x[1]).map(([key, name]) => { const v = amount(s[side][key], s.unit); if (Number.isNaN(v)) wrong.push(`${side === 'now' ? '本期' : '前一期'}「${name}」`); return [key, Number.isNaN(v) ? null : v]; }));
     const now = read('now'), before = read('before'), bad = conflicts(now, { regCap, unit: s.unit }), old = conflicts(before, { unit: s.unit }).filter((x) => !x.soft), items = analyse(now, before, { months: s.months });
-    view.querySelectorAll('#kf input').forEach((e) => { const x = Number.isNaN(amount(e.value)); e.toggleAttribute('aria-invalid', x); });
+    view.querySelectorAll('#kf input').forEach((e) => { const x = Number.isNaN(amount(e.value, s.unit)); e.toggleAttribute('aria-invalid', x); });
     const mark = rate(now, before, { months: s.months, credit: s.credit, open, broken: bad.some((x) => !x.soft) });
     if (!items.length && !bad.length && !wrong.length && !Object.values(s.credit).some(Boolean) && now.cfo == null) { box.innerHTML = `<div><h2>結果會出現在這裡</h2><p>至少填「資產總計」和「負債總計」，就能算負債比。要看賺不賺錢，再填營業收入、營業利益和稅後淨利。</p></div>`; return; }
     const asks = [...bad.map((x) => (x.soft ? `${x.title}，原因是什麼？` : `報表${x.title}，請確認數字。`)), ...items.filter((x) => x.ask).map((x) => x.ask)], n = asks.length;

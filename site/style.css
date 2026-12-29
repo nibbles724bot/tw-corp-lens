@@ -396,3 +396,4 @@ ul.carq{margin-top:6px}ul.carq>li{display:block;padding:14px 0}.carq .hd{display
 @media(min-width:761px){.maybe{max-width:640px}.maybe button{min-height:38px}}
 @media print{.maybe button,.redo{display:none}}
 @media(max-width:760px){.brief td:has(.maybe){flex:1 1 100%!important;width:100%}.brief td:has(.maybe)>div{width:100%}.redo{margin-left:0;padding:0}}
+@media print{.card:has(>#cf){display:none}}

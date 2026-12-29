@@ -1,5 +1,6 @@
 // 收車檢查：重置價格（新車價）＋保險折舊推估，全部在瀏覽器裡計算。
 import { nfkc } from './normalize.js';
+import { toTrad } from './variant.js';
 
 /** 國產廠牌登記的是製造商，搜尋時一般人打的是品牌。 */
 export const MAKER = { 國瑞: 'Toyota 豐田', 裕隆: 'Nissan 日產', 中華: 'Mitsubishi 三菱', 太子: 'Suzuki 鈴木' };
@@ -10,6 +11,26 @@ export const KINDS = ['汽車', '機車', '貨車與特種車'];
 const norm = (s) => nfkc(s ?? '').toLowerCase().replace(/臺/g, '台');
 /** 「豐田altis 1.8」→ [豐田, altis, 1.8]；中文和英數字分開，順序不限。 */
 export const words = (q) => norm(q).match(/[㐀-鿿]+|[a-z0-9.+-]+/g) ?? [];
+
+/** 一般人的說法 → 官方資料的寫法。官方只登記英文車名，或用另一個中文譯名。 */
+const SAID = [[/馬(?:自達)?\s?([2356])(?!\d)/g, ' mazda$1 '], [/特斯拉/g, 'tesla'], [/丰田/g, '豐田'], [/雷霆/g, 'racing'], [/春天/g, 'primavera'], [/凌志|雷克薩斯/g, 'lexus'], [/寶馬/g, 'bmw'], [/奔馳/g, '賓士'], [/捷豹/g, '積架'], [/路虎/g, '路華'], [/攬勝/g, 'range rover'], [/標緻|標致/g, '寶獅'], [/沃爾沃/g, '富豪'], [/斯巴魯/g, '速霸陸'], [/藍寶堅尼/g, '林寶堅尼'], [/賓利/g, 'bentley'], [/麥拉倫/g, 'mclaren'], [/極致|英菲尼迪/g, 'infiniti'], [/斯柯達/g, 'skoda'],
+  [/凱燕/g, 'cayenne'], [/卡羅拉/g, 'corolla'], [/阿[提鐵]斯|神a(?![a-z])/g, 'altis'], [/冠美麗/g, 'camry'], [/雅力士/g, 'yaris'], [/森林人/g, 'forester'], [/高爾夫/g, 'golf'], [/多瓦悠/g, 'tourneo'], [/喜美|思域/g, 'civic'], [/雅哥/g, 'accord']];
+/** 這幾個詞在官方名稱裡有不同寫法，有一種對上就算。 */
+const EITHER = { 油電: ['油電', 'hybrid', 'hev', 'e-power'], 柴油: ['柴油', 'diesel', 'tdi', 'hdi', 'dci'], civic: ['civic', '喜美'], accord: ['accord', '雅哥'] };
+/** 不影響是哪一款的詞；整串找不到時才拿掉，因為「2008」也是車名。 */
+const EXTRA = /^(?:(?:19[89]|20[0-3])\d|進口|國產|中古|二手|中古車|二手車|年|年份|年式|款|車)$/;
+const make = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** 一個詞 → [有沒有出現, 是不是完整的一個詞]。英數字之間的空格和橫線可有可無：crv 找得到 CR-V。 */
+function matcher(w) {
+  const l = (EITHER[w] ?? [w]).map((t) => {
+    if (!/^[a-z0-9-]+$/.test(t)) return [(k) => k.includes(t), (k) => k.includes(t)];
+    const body = [...t.replace(/-/g, '')].map(make).join('[\\s-]?'), end = /\d$/.test(t) ? '(?!\\.?\\d)' : '(?![a-z])', re = body && new RegExp(`(?<![a-z0-9])${body}${end}`);
+    return [(k) => k.includes(t) || (re && re.test(k)), (k) => !!re && re.test(k)];
+  });
+  return [(k) => l.some((x) => x[0](k)), (k) => l.some((x) => x[1](k))];
+}
+/** 三陽從 2002 年起由代理本田改為代理現代，官方只寫「三陽」。 */
+const sold = (brand, from, last) => (brand !== '三陽(國產)' ? '' : `${from <= 2002 ? ' honda 本田' : ''}${last >= 2002 ? ' hyundai 現代' : ''}`);
 
 /** 「MINI 3-Door Cooper C 1499c.c. 3D 4人座」→ [車名, 規格]。沒有排氣量或馬力的舊寫法不拆。 */
 export function split(name) {
@@ -28,7 +49,7 @@ export function load(d) {
     // 沒有期間資料時退回登錄那一年，不能讓畫面出現 null。
     const from = a ?? +filed.slice(0, 4), last = z ?? from;
     const brand = d.b[b], series = d.s[s] ?? '', maker = MAKER[brand.replace(/\(.*/, '')] ?? '', [model, spec] = split(name), p = JSON.stringify(price);
-    const key = norm(`${brand} ${maker} ${series} ${name}`), twin = `${kind}|${b}|${name}|${p}`, id = `${kind}-${code}`, l = codes.get(id) ?? codes.set(id, []).get(id);
+    const key = norm(`${brand} ${maker} ${series} ${name}${sold(brand, from, last)}`), twin = `${kind}|${b}|${name}|${p}`, id = `${kind}-${code}`, l = codes.get(id) ?? codes.set(id, []).get(id);
     if (same.has(twin)) { const x = same.get(twin); if (filed > x.filed) x.filed = filed; x.from = Math.min(x.from, from); x.last = Math.max(x.last, last); x.key += ` ${key}`; if (!l.includes(x)) l.push(x); continue; }
     const old = l.find((x) => x.p === p), car = old ?? { id: l.length ? `${id}-${l.length + 1}` : id, was: [] };
     if (old) old.was.push(old.model);
@@ -53,8 +74,12 @@ export function priceAt(car, year, base) {
  * now 那一年有登錄、調價或換款；prev 最近一次是前一年；old 更早之後就沒有動靜；later 那一年之後才有。
  */
 export function find(list, q, { kind = 0, year = 0 } = {}) {
-  const w = words(q), r = { now: [], prev: [], old: [], later: [] }; if (!w.length) return r;
-  const l = list.filter((c) => c.kind === kind && w.every((x) => c.key.includes(x))).sort((a, b) => b.last - a.last || b.filed.localeCompare(a.filed));
+  const said = SAID.reduce((t, [a, b]) => t.replace(a, (_, n) => ` ${b.replace('$1', n)} `), norm(toTrad(nfkc(q ?? ''))));
+  const w = words(said).flatMap((x) => x.split(/(油電|柴油)/).filter(Boolean)), r = { now: [], prev: [], old: [], later: [] }; if (!w.length) return r;
+  const look = (ws) => { const m = ws.map(matcher); return list.filter((c) => c.kind === kind && m.every((x) => x[0](c.key))).map((c) => [c, m.every((x) => x[1](c.key)) ? 0 : 1]); };
+  let hit = look(w); const less = w.filter((x) => !EXTRA.test(x)); if (!hit.length && less.length && less.length < w.length) hit = look(less);
+  // 打「a180」時，A180 排在 CLA180 前面。
+  const l = hit.sort(([a, x], [b, y]) => x - y || b.last - a.last || b.filed.localeCompare(a.filed)).map((x) => x[0]);
   for (const c of l) r[!year || (c.from <= year && c.last >= year) ? 'now' : c.from > year ? 'later' : c.last === year - 1 ? 'prev' : 'old'].push(c);
   r.later.sort((a, b) => a.from - b.from);
   return r;

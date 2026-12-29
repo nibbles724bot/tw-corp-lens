@@ -7,6 +7,7 @@ import { riskSignals, healthScore } from '../site/lib/risk.js';
 const f = { cash: 100, ar: 300, inv: 200, ca: 800, assets: 2000, cl: 400, liab: 1000, cap: 500, eq: 1000, rev: 3650, gp: 1650, op: 365, interest: 73, net: 200 };
 test('輸入的數字：逗號、全形、負數寫法；看不懂的不猜', () => {
   assert.deepEqual(['1,234', '１２３４', '(500)', '（500）', '-5', '△5', ' ', '', '0', '12.5'].map(amount), [1234, 1234, -500, -500, -5, -5, null, null, 0, 12.5]);
+  assert.equal(amount('1,200萬', 1), 12000000); assert.equal(amount('1.5億元', 1000), 150000); assert.equal(amount('-30萬', 1), -300000); assert.ok(Number.isNaN(amount('萬', 1)));
   for (const x of ['12萬', '1-2', '(5', 'abc', '1.2.3']) assert.ok(Number.isNaN(amount(x)), x);
 });
 test('指標算法', () => {
