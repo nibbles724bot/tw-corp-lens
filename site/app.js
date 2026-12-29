@@ -522,14 +522,15 @@ async function company(id, alive) {
   };
   view.innerHTML = `<section class="hero mini wrap">${searchForm()}</section>
   <section class="body">
-    <div class="who"><div><h1>${coName(c.name)}</h1><p class="id">${[c.code && `${esc(c.market)} ${esc(c.code)}`, c.ban ? `統編 ${esc(c.ban)}` : '來源未附統編', esc(c.industry)].filter(Boolean).map((x) => `<span>${x}</span>`).join('')}</p><p class="paper">列印日期 ${today()}　${esc(location.href)}</p></div>
+    ${paperHead('公司公開紀錄報告')}
+    <div class="who"><div><h1>${coName(c.name)}</h1><p class="id">${[c.code && `${esc(c.market)} ${esc(c.code)}`, c.ban ? `統編 ${esc(c.ban)}` : '來源未附統編', esc(c.industry)].filter(Boolean).map((x) => `<span>${x}</span>`).join('')}</p></div>
       <div class="acts">${c.ban ? '<button id="copy">複製統編</button>' : ''}<button id="share">分享</button><button data-print>匯出 PDF</button></div></div>
     ${tiles}
     <div class="tools"><nav aria-label="本頁段落">${secs.filter((x) => x.tab).map((x) => `<button class="link" data-to="${x.hid}"${x.dyn ? ' hidden' : ''}>${x.tab}</button>`).join('')}</nav></div>
     <div class="co">${[0, 1].map((k) => `<div class="col${k ? ' side' : ''}">${secs.filter((x) => !!x.side === !!k).map((x) => `<div class="sec${x.o ? ` o${x.o}` : ''}"${x.dyn ? ' hidden' : ''}>${x.html}</div>`).join('')}</div>`).join('')}</div>
   </section>`;
   bindSearch();
-  drawLife = () => { const el = document.getElementById('life'); if (life && el) el.innerHTML = lifeSvg(life, el.clientWidth, money); };
+  drawLife = (w) => { const el = document.getElementById('life'); if (life && el) el.innerHTML = lifeSvg(life, w || el.clientWidth, money); };
   drawLife();
   const jump = (h) => { h.tabIndex = -1; h.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); h.focus({ preventScroll: true }); };
   view.querySelectorAll('[data-to]').forEach((b) => { b.onclick = () => jump(document.getElementById(b.dataset.to)); });
@@ -713,14 +714,14 @@ async function deal(alive) {
     const hv = halves(got.use, land).filter(([, s]) => s.mid), few = !sum.mid;
     box.innerHTML = `<div class="bare figures pick" role="group" aria-label="${land ? '土地分區' : '房屋型態'}">${NAMES.map((t, i) => (count[i] ? `<button data-t="${i}" aria-pressed="${i === type}"${land ? '' : ` title="${HOUSE_HINT[i]}"`}><span>${t}</span><b>${int(count[i])}</b></button>` : '')).join('')}</div>
       ${!near.use.length && !near.skip.length ? `<div><h2>沒有符合的成交紀錄</h2><p>${road ? `「${esc(road)}」在${esc(area)}近 ${st.years} 年沒有符合條件的成交。可以改短路名、清空路名看全區，或把期間拉長。` : '把期間拉長，或把屋齡改成不限再看看。'}</p></div>` : `
-      <p class="paper">${esc(cond)}。資料來源：內政部實價登錄，${esc(idx.to)} 前完成登記的案件；匯出日期 ${today()}。</p>
+      <div class="paper">${paperHead('成交行情報告')}<h1>${esc(cond)}</h1><p class="mute">資料來源：內政部實價登錄，${esc(idx.to)} 前完成登記的案件。這是別人的成交價，不是估價結果。</p></div>
       <div class="bare kpis">${tile('main', whole ? '總價中間值' : '每坪中間值', few ? '筆數太少' : `${wan(sum.mid)}<small>${u}</small>`, few ? `只有 ${sum.n} 筆可比，少於 ${MIN_DEALS} 筆不給數字` : '一半比這個高，一半比這個低')}
       ${tile('in', '常見範圍', few ? '—' : `${wanRange(sum.low, sum.high)}<small>${u}</small>`, few ? '' : '中間一半的成交落在這裡')}
       ${whole && per.mid ? tile('in', '每坪中間值', `${wan(per.mid)}<small>元／坪</small>`, '總價除以建物坪數，已含土地價') : ''}
       ${tile(few ? 'no' : sum.n < 10 ? 'hm' : 'ok', '計入筆數', `${int(sum.n)}<small>筆</small>`, `${got.skip.length ? `另有 ${int(got.skip.length)} 筆不計入` : '沒有排除任何一筆'}${!few && sum.n < 10 ? '，筆數偏少' : ''}`)}
       ${road ? tile('in', '全區同類', ws.mid ? `${wan(ws.mid)}<small>${u}</small>` : '筆數太少', `${esc(st.dist)}共 ${int(ws.n)} 筆`) : ''}
       ${est ? tile('in', `${int(size)} 坪換算`, `${wanRange(Math.round(sum.low * size / 1e4) * 1e4, Math.round(sum.high * size / 1e4) * 1e4)}<small>元</small>`, `坪數乘上常見範圍${land ? '' : '，不含車位'}；不是估價`) : ''}</div>
-      <div><div class="bar"><h2>${esc(cond)}</h2><span class="btns"><button class="plain" id="dx">下載 Excel</button><button class="plain" data-print>匯出 PDF</button></span></div>
+      <div><div class="bar"><h2 class="cond">${esc(cond)}</h2><span class="btns"><button class="plain" id="dx">下載 Excel</button><button class="plain" data-print>匯出 PDF</button></span></div>
       <p class="mute">${few ? `筆數太少，中間值沒有參考價值。${st.years < 3 ? '可以把期間拉長' : ''}${st.years < 3 && road ? '，或' : ''}${road ? '清空路名看全區' : ''}${st.years < 3 || road ? '。' : ''}` : ''}${size && whole ? '透天厝的價格主要看土地，不用坪數換算。' : ''}${land ? '土地的單價受臨路、地形和分區影響很大，只能當起點。' : '每坪價格用權狀面積算，車位有另列價格的已經扣掉。'}實價登錄約晚一到兩個月，最近的筆數會偏少。</p>
       ${hv.length > 1 && !whole ? `<table class="half"><thead><tr><th scope="col">成交時間</th><th scope="col" class="num">每坪中間值</th><th scope="col" class="num">筆數</th></tr></thead><tbody>${hv.map(([k, s]) => `<tr><td>${k}</td><td class="num">${wan(s.mid)}元</td><td class="num">${int(s.n)}</td></tr>`).join('')}</tbody></table>` : ''}</div>
       <div><h2>計入的成交（${int(got.use.length)}）</h2>${list(got.use, 'use', (r) => li(r)) || '<p class="mute">沒有可以計入的成交。</p>'}</div>
@@ -748,6 +749,8 @@ async function deal(alive) {
   $('ds').oninput = (e) => { st.size = e.target.value; later(paint); };
   dists(); await paint();
 }
+/** 只在列印時出現的報告抬頭。 */
+const paperHead = (kind) => `<div class="paper rep"><b>台灣公司公開紀錄</b><span>${kind}</span><time>${today()}</time></div>`;
 /** 用瀏覽器的列印功能存成 PDF：文字可以選取，也不必另外下載中文字型。 */
 const wirePrint = () => view.querySelectorAll('[data-print]').forEach((b) => { b.onclick = () => print(); });
 function saveXlsx(rows, sheet, name) {
@@ -806,7 +809,16 @@ async function render() {
   }
 }
 // 列印時把收合的紀錄展開，存檔才完整；公告全文與查詢入口除外。
-addEventListener('beforeprint', () => view.querySelectorAll('details:not(.orig):not([open])').forEach((d) => { d.open = true; d.dataset.auto = ''; }));
+// 報告要先看公司概況，圖表也要重畫成紙張的寬度；印完再放回原位。
+let unprint = null;
+addEventListener('beforeprint', () => {
+  view.querySelectorAll('details:not(.orig):not([open])').forEach((d) => { d.open = true; d.dataset.auto = ''; });
+  const about = document.getElementById('h-about')?.closest('.sec'), co = view.querySelector('.co');
+  if (unprint || !about || !co) return;
+  const spot = document.createComment(''); about.before(spot); co.before(about); drawLife?.(900);
+  unprint = () => { if (spot.isConnected) spot.replaceWith(about); drawLife?.(); unprint = null; };
+});
+addEventListener('afterprint', () => unprint?.());
 addEventListener('afterprint', () => view.querySelectorAll('details[data-auto]').forEach((d) => { d.open = false; delete d.dataset.auto; }));
 document.getElementById('theme').onclick = () => {
   const on = document.documentElement.dataset.theme !== 'dark';
