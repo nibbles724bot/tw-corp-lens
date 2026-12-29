@@ -2,6 +2,7 @@ import { rank, middle } from './lib/peers.js';
 import { isoDate, nameKey, validBan, twDate, twTime, looseKey, roomKey, roomBucket, areaOf, nfkc } from './lib/normalize.js';
 import { createResolver, nameBucket, matchNames, shardOf, banIn, groupBy, parseList, monthsAgo, besides, agrees } from './lib/search.js';
 import { brandBan } from './lib/brands.js';
+import { plainCode, toTrad } from './lib/variant.js';
 import { totals } from './lib/announce.js';
 import { KINDS, find as findCar, load as loadCars, middle as midOf, monthsOld, priceAt, quotes, range } from './lib/cars.js';
 import { FIELDS, LINES, amount, analyse, conflicts } from './lib/calc.js';
@@ -118,12 +119,20 @@ async function byId(id) {
 /** 使用者要求連名稱中間的字也找的查詢。 */
 const deep = new Set();
 async function find(q, limit = 12, quick = false) {
+  q = plainCode(q.normalize('NFKC'));
+  // 貼上簡體字時，先確定沒有真的用這個字的公司，再換成正體字找，並在結果上說明。
+  const t = toTrad(q);
+  if (t !== q && !db.resolve(q, 1).hits.length && matchNames(await lazy(`names/${nameBucket(q)}.json`), q).how === 'none') { const r = await findBy(t, limit, quick); if (r.hits.length) return { ...r, as: t }; }
+  return findBy(q, limit, quick);
+}
+async function findBy(q, limit, quick) {
   q = q.normalize('NFKC').trim().replace(/^\([股有]\)\s*/, '').replace(/金控(?=(?:公司)?$)/, '金融控股');
   const fin = q.match(/^(.+)金融控股(?:公司)?$/)?.[1]; // 「中信金控」的簡稱是「中信金」
   if (fin) { const l = db.listed.filter((c) => c.short.replace(/控$/, '') === `${nfkc(fin)}金`); if (l.length === 1) return { how: 'name', hits: l }; }
   const host = q.match(/^(?:https?:\/\/)?(?:www\.)?((?:[a-z\d-]+\.)+[a-z]{2,})(?:\/.*)?$/i)?.[1].toLowerCase();
   if (host) { const l = db.listed.filter((c) => c.web && c.web.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0] === host); if (l.length) return { how: 'name', hits: l }; }
   let r = db.resolve(q, limit), light = false;
+  if (r.how === 'short' && r.hits.length > 1) { const own = (c) => (c.web ?? '').toLowerCase().includes(`${q.toLowerCase()}.`); r.hits.sort((a, b) => own(b) - own(a)); } // 英文簡稱相同時，網址也用這個簡稱的排前面
   if (r.clash || ['ban', 'code'].includes(r.how)) return r;
   if (deep.has(q)) { await full(); const x = db.resolve(q, 200, true), m = matchNames(await lazy(`names/${nameBucket(q)}.json`), q), all = [...new Map([...x.hits, ...[...m.rows, ...(m.more ?? [])].map(nameRow)].map((c) => [c.id, c])).values()].sort((a, b) => (a.tax ?? 0) - (b.tax ?? 0)); if (all.length) return { how: 'partial', wide: true, hits: all.slice(0, Math.max(limit, 50)), total: all.length }; }
   const ban = banIn(q);
@@ -162,7 +171,8 @@ const gap = (...ids) => missing(...ids).map((s) => `<p class="note">「${esc(s.n
 
 /** 打字時的建議：上市櫃依簡稱、名稱或代號，其他公司依名稱開頭。 */
 async function suggest(v) {
-  const q = v.normalize('NFKC').toUpperCase(), isNum = /^\d+$/.test(q);
+  v = plainCode(v.normalize('NFKC')); if (toTrad(v) !== v && matchNames(await lazy(`names/${nameBucket(v)}.json`), v).how === 'none') v = toTrad(v);
+  const q = v.toUpperCase(), isNum = /^\d+$/.test(q);
   const l = db.listed.filter((c) => (isNum ? c.code.startsWith(q) || c.ban.startsWith(q) : c.short.toUpperCase().includes(q) || c.name.includes(q) || c.en?.toUpperCase().startsWith(q))).sort((a, b) => (isNum ? b.code.startsWith(q) - a.code.startsWith(q) : 0) || a.code.length - b.code.length || a.code.localeCompare(b.code)).slice(0, isNum ? 6 : 3);
   if (isNum) return l;
   const m = matchNames(await lazy(`names/${nameBucket(v)}.json`), v), ids = new Set(l.map((c) => c.ban));
@@ -224,7 +234,7 @@ const seen = {
   clear() { try { localStorage.removeItem('recent'); } catch { /* 同上 */ } },
 };
 /** 只有一家確定對到才自動帶入。只寫簡稱時，如果還有其他開頭相同的公司、那家已停業，或是品牌名，就讓使用者自己選。 */
-const certain = (r, q) => r.hits.length === 1 && r.how !== 'partial' && (r.how !== 'short' || !!r.hits[0].code || !(r.more?.length || r.hits[0].tax || brandBan(q)));
+const certain = (r, q) => !r.as && r.hits.length === 1 && r.how !== 'partial' && (r.how !== 'short' || !!r.hits[0].code || !(r.more?.length || r.hits[0].tax || brandBan(q)));
 const statusTag = (n) => (n ? ` <span class="tag alert">稅籍${['', '列停業名單', '非營業中'][n]}</span>` : '');
 const big = (n) => (n >= 1e4 ? `${int(+(n / 1e4).toFixed(n >= 1e6 ? 0 : 1))} 萬` : int(n));
 /** 搜尋結果清單。完全相符的都已停業、但有名稱相近的營業中公司時，營業中的排前面。 */
@@ -252,8 +262,9 @@ async function home(q, alive = () => true) {
     if (certain(r, q)) return location.replace(link(r.hits[0])); // 分享的查詢網址只對到一家時直接打開
     if (!r.hits.length && banIn(q)) { const s = await shopOf(banIn(q)); if (!alive()) return; if (s) return location.replace(link(s)); }
     title(q);
+    const typed = r.as ? q : ''; q = r.as ?? q; // 簡體字換成正體字後，下面的按鈕也用正體字
     const li = (c) => `<li><div><a href="${link(c)}">${esc(c.name)}</a>${statusTag(c.tax)}<p class="sub">${c.code ? `${esc(c.code)}　` : ''}${c.ban ? `統編 ${esc(c.ban)}` : '來源未附統編'}${c.area ? `　${esc(c.area)}` : ''}</p></div>${c.shop ? '<span class="mute">商號</span>' : `<span class="mute">健檢 <b class="${tone(c.score)}">${c.score}</b></span>`}</li>`;
-    const brand = brandBan(q) && await byId(brandBan(q)), shops = r.hits.length || brand ? [] : await shopsBy(q).catch(() => []), near = r.hits.length || brand || shops.length ? [] : await nearest(q);
+    const own = brandBan(q) || brandBan(toTrad(q)), brand = own && await byId(own), shops = r.hits.length || brand ? [] : await shopsBy(q).catch(() => []), near = r.hits.length || brand || shops.length ? [] : await nearest(q);
     if (!alive()) return;
     const brandNote = brand ? `<h2>「${esc(q)}」是品牌名，常見的經營公司是</h2><ul class="rows found">${li(brand)}</ul><p class="note">這是本站整理的對照，不是官方資料，加盟店也可能是別家公司。要確定是哪一家，請看發票或收據上的公司名稱與統編。</p>` : '';
     const paintShops = (box, l) => result(box, { how: 'partial', shop: 1, hits: l }, q, li);
@@ -261,7 +272,7 @@ async function home(q, alive = () => true) {
     else if (shops.length) paint = () => paintShops(document.getElementById('hits'), shops);
     wireShops = () => { const b = document.getElementById('shopb'); if (b) b.onclick = async () => { b.disabled = true; try { const l = await shopsBy(q), box = b.closest('.deep'); if (l.length) { const d = document.createElement('div'); box.replaceWith(d); paintShops(d, l); } else box.textContent = `沒有名稱開頭是「${q}」的商號。`; } catch { b.disabled = false; b.textContent = '下載失敗，再試一次'; } }; };
     body = r.hits.length
-      ? (brand ? brandNote : '') + '<div id="hits"></div>' + (r.light ? `<p class="deep"><button class="plain" id="deep">也找名稱中間有「${esc(q)}」的公司</button><span class="sub">多下載約 3 MB，只含上市櫃、有工廠登記或裁罰的公司</span></p>` : '') + (looseKey(q).length > 1 && !r.clash ? `<p class="deep"><button class="plain" id="shopb">也找獨資、合夥商號</button><span class="sub">商行、企業社、小吃店等，不是公司</span></p>` : '')
+      ? (brand ? brandNote : '') + '${typed ? `<p class="note">「${esc(typed)}」是簡體字，已改用「${esc(q)}」查。</p>` : ''}<div id="hits"></div>' + (r.light ? `<p class="deep"><button class="plain" id="deep">也找名稱中間有「${esc(q)}」的公司</button><span class="sub">多下載約 3 MB，只含上市櫃、有工廠登記或裁罰的公司</span></p>` : '') + (looseKey(q).length > 1 && !r.clash ? `<p class="deep"><button class="plain" id="shopb">也找獨資、合夥商號</button><span class="sub">商行、企業社、小吃店等，不是公司</span></p>` : '')
       : brand ? brandNote : shops.length ? `<p class="note">沒有這個名稱的公司，以下是獨資與合夥商號。</p><div id="hits"></div>` : `<h2>找不到「${esc(q)}」</h2>${/^\d{8}$/.test(banIn(q)) && !validBan(banIn(q)) ? '<p class="note">這組統編的檢查碼不對，可能打錯了一個數字。</p>' : /^\d{7}$|^\d{9,10}$/.test(num) ? `<p class="note">統編是 8 碼，你輸入了 ${num.length} 碼。</p>` : looseKey(q).length < 2 ? '<p class="note">這個字太籠統，請加上公司名稱的前兩個字。</p>' : ''}${near.length ? `<p>名稱開頭最接近的是：</p><ul class="rows found">${near.map(li).join('')}</ul>` : ''}<p>這裡收錄上市櫃與興櫃公司、有工廠登記或裁罰的公司，以及財政部稅籍資料裡的公司與營業中的商號。可以改用統編或名稱開頭的字查，或到 ${ext('https://findbiz.nat.gov.tw/', '經濟部商工登記公示資料')}確認正式名稱。</p>`;
   } else {
     const last = seen.get(), recent = db.ann.filter((a) => a.kind === 'equip' && a.status !== 'superseded').sort(newest).slice(0, 8);
@@ -409,6 +420,8 @@ async function company(id, alive) {
   title(c.name); seen.add(c);
   view.innerHTML = `<section class="hero mini wrap">${searchForm()}</section><section class="wrap"><div class="who"><h1>${coName(c.name)}</h1></div><p class="loading">載入中…</p></section>`;
   const room = tax ? roomKey(tax.address) : '';
+  // 後面要用的檔先一起開始下載，不要一個等一個。
+  for (const p of [`shard/${shardOf(c.id)}.json`, isBan(c.ban) && `biz/${+c.ban.slice(-3)}.json`, 'peers.json', room && `room/${roomBucket(room)}.json`]) if (p) lazy(p).catch(() => {});
   // 董監事與職稱表；沒載到時不影響其他資料，但不能說成沒有。
   let folk = null; // 代表人同名的公司：[姓名, 全台同名家數, 可列家數, 明細]
   const dirs = src('dirs')?.rows && tax && !tax.status ? await Promise.all([lazy(`dirs/${+id.slice(-3)}.json`), lazy('titles.json')]).then(([d, t]) => { folk = d[`k${id}`] ?? null; return (d[id] ?? []).map(([k, name, sh, corp]) => ({ title: /請選擇/.test(t[k]) ? '' : t[k], name, sh, corp: corp ?? '' })); }, () => null) : null;

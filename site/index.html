@@ -16,8 +16,6 @@
 <meta property="og:description" content="查公司的工廠、裁罰、設備採購、政府標案與風險訊號，每筆都附官方來源。">
 <meta name="description" content="輸入公司名、統編或股票代號，在同一頁查設備採購公告、工廠登記、裁罰與政府標案，每筆都連回政府原始來源。">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%232861f0' rx='5'/><path d='M7 25V13M13 25V7M19 25v-9M25 25v-5' stroke='%23fff' stroke-width='3' stroke-linecap='round'/></svg>">
-<script src="theme.js"></script>
-<script src="boot.js"></script>
 <link rel="stylesheet" href="style.css">
 <link rel="apple-touch-icon" href="icons/180.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -36,7 +34,19 @@
 <link rel="modulepreload" href="lib/plate.js">
 <link rel="modulepreload" href="lib/marks.js">
 <link rel="modulepreload" href="lib/cars.js">
+<link rel="modulepreload" href="lib/peers.js">
+<link rel="modulepreload" href="lib/brands.js">
+<link rel="modulepreload" href="lib/variant.js">
+<link rel="modulepreload" href="app.js">
 <link rel="preload" href="fonts/schibsted.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="data/meta.json" as="fetch" crossorigin>
+<link rel="preload" href="data/listed.json" as="fetch" crossorigin>
+<link rel="preload" href="data/announcements.json" as="fetch" crossorigin>
+<link rel="preload" href="theme.js" as="script">
+<link rel="preload" href="boot.js" as="script">
+<!-- 有安全設定（CSP）時瀏覽器不會提前掃描檔案，所以下載清單要排在會擋住解析的程式前面 -->
+<script src="theme.js"></script>
+<script src="boot.js"></script>
 </head>
 <body>
 <a class="skip" href="#view">跳到主要內容</a>

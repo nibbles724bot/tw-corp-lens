@@ -6,7 +6,7 @@ import { join } from 'node:path';
 const V = '(?:\\?v=[\\w-]+)?';
 /** 改寫一個檔案的內容；重複執行只會換掉版本號。 */
 export function stamp(file, text, v) {
-  if (file.endsWith('.html')) return text.replace(new RegExp(`((?:href|src)=")((?!https?:|data:|#)[^"?]+\\.(?:js|css|webmanifest|png))${V}"`, 'g'), `$1$2?v=${v}"`);
+  if (file.endsWith('.html')) return text.replace(new RegExp(`((?:href|src)=")((?!https?:|data:|#)[^"?]+\\.(?:js|json|css|webmanifest|png))${V}"`, 'g'), `$1$2?v=${v}"`);
   if (file.endsWith('.js')) return text.replace(new RegExp(`(from ')(\\.\\.?/[^'?]+\\.js)${V}'`, 'g'), `$1$2?v=${v}'`);
   return text;
 }

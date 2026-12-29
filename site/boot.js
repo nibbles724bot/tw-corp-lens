@@ -18,3 +18,9 @@
   addEventListener('error', (e) => { if (!e.target?.tagName || e.target.tagName === 'SCRIPT') broken(); }, true);
   setTimeout(() => say('比平常久。可能是網路比較慢，可以再等一下，或重新載入。'), 8000);
 })();
+// 直接打開公司頁、收車檢查或成交行情時，先開始下載那一頁的資料，不必等程式跑起來。
+(() => {
+  const v = new URL(document.currentScript.src).search, [, page, id] = location.hash.split('/'), n = /^\d{8}$/.test(id) ? +id.slice(-3) : -1;
+  const files = page === 'c' && n >= 0 ? [...['shard', 'biz', 'tax', 'dirs'].map((d) => `${d}/${n}.json.gz`), 'titles.json', 'peers.json'] : page === 'car' ? ['car/all.json.gz', 'car/plates.json.gz'] : page === 'deal' ? ['deals.json'] : [];
+  for (const f of files) { const l = document.createElement('link'); l.rel = 'preload'; l.as = 'fetch'; l.crossOrigin = 'anonymous'; l.href = `data/${f}${v}`; document.head.append(l); }
+})();
