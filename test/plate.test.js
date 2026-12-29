@@ -1,11 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CHECKS, km, plateKey, plateShow, readKm, readPlate, verdict } from '../site/lib/plate.js';
+import { CHECKS, km, plateKey, plateShow, plateText, readOwner, stolenLinks, readKm, readPlate, verdict } from '../site/lib/plate.js';
 import { madeOf, slimPlateKid, slimPlateWaste, slimPlateToxic } from '../scripts/slim.mjs';
 
 test('車牌整理：全形、空白、橫線都可以', () => {
   assert.deepEqual(['abc-1234', 'ＡＢＣ－１２３４', ' AB 1234 '].map(plateKey), ['ABC1234', 'ABC1234', 'AB1234']);
   assert.deepEqual(['ABC1234', 'AB1234', '1234AB', '438BH', 'ABC123'].map(plateShow), ['ABC-1234', 'AB-1234', '1234-AB', '438-BH', 'ABC-123']);
+});
+test('查失竊的網址：橫線位置不對會查不到，自己打的優先', () => {
+  assert.deepEqual(['cgt1399', 'ＡＢ－1234', '12-3456', 'abc 1235'].map(plateText), ['CGT-1399', 'AB-1234', '12-3456', 'ABC-1235']);
+  assert.match(stolenLinks('CGT-1399', 0)[0][1], /vehType=A&vehNumber=CGT-1399$/); assert.equal(stolenLinks('CGT-1399', 1).length, 2); assert.deepEqual(stolenLinks('438BH?', 0), []);
 });
 test('看不懂的車牌不猜', () => { for (const x of ['', '台北', '12345', 'ABCDEFG', 'AB12345', 'ABC12345']) assert.equal(readPlate(x).ok, false, x); });
 test('車牌看得出來的事', () => {
@@ -28,7 +32,7 @@ test('結論：沒查的不當成沒問題', () => {
   assert.equal(verdict({ lost: 'bad' }).level, 'stop'); assert.equal(verdict({ fine: 'bad' }).level, 'ask');
   assert.equal(verdict(all('ok'), [{ level: 'bad', title: 'x', say: '' }]).level, 'stop'); assert.equal(verdict(all('ok'), [{ level: '', title: 'x', say: '' }]).level, 'ok');
   const noKm = all('ok'); delete noKm.km; assert.equal(verdict(noKm).level, 'open'); assert.equal(verdict(noKm, [], ['km']).level, 'ok'); assert.equal(verdict({ ...all('ok'), km: 'bad' }, [], ['km']).level, 'ok', '不用查的項目不影響結論');
-  assert.ok(CHECKS.every((c) => c.length === 10 && /^https:/.test(c[3])));
+  assert.ok(CHECKS.every((c) => c.length >= 10 && /^https:/.test(c[3])));
 });
 test('名單：還原出廠年月；不留電話、地址與引擎號碼；不是車牌的不收', () => {
   assert.deepEqual(['25-Jul', 'Jul-25', '99-Jan', '110/5', ''].map(madeOf), ['2025-07', '2025-07', '1999-01', '', '']);
@@ -36,4 +40,12 @@ test('名單：還原出廠年月；不留電話、地址與引擎號碼；不�
   assert.deepEqual(r, [['BYV2163', '甲幼兒園', '中華', '2024-10', '']]);
   assert.deepEqual(slimPlateWaste([{ plateno: '438-BH', factoryname: '甲', factoryaddress: '乙路', vehiclestyle: '罐式', ckeyindate: '2023-04-19T09:13:33' }]), [['438BH', '甲', '罐式', '', '2023-04-19']]);
   assert.deepEqual(slimPlateToxic([{ plateno: 'KLA-1235', facname: '甲', vehiclemodel: '曳引車', permitdate: '2024/01/02' }])[0], ['KLA1235', '甲', '曳引車', '', '2024-01-02']);
+});
+test('車主：代賣、不是車主、公司不在營業都要問', () => {
+  const t = (...a) => readOwner(...a).map((x) => x.title);
+  assert.deepEqual(t('王小明', 'self', null), []); assert.deepEqual(t('', 'other', null), ['賣方不是行照上的車主']);
+  const f = { ban: '1', name: '乙公司', status: '營業中', gone: false };
+  assert.deepEqual(t('1', 'self', { ...f, liens: [] }), []);
+  assert.match(t('1', 'self', { ...f, gone: true, status: '已解散', liens: [] })[0], /不在營業/);
+  assert.deepEqual(t('1', 'self', { ban: '1', error: 'x' }), []);
 });
