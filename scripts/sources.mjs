@@ -74,6 +74,8 @@ export const FILES = [
   // 經濟部大批檔案由 bulk.mjs 處理。
   f('reg_all', 'reg', null, 'bulk', ds(91681)),
   f('hist_all', 'history', null, 'bulk', ds(6048)),
+  // 內政部實價登錄由 deals.mjs 處理。
+  f('deal', 'deal', null, 'bulk', 'https://plvr.land.moi.gov.tw/DownloadOpenData'),
   f('pcc_bad', 'pccbad', 'https://web.pcc.gov.tw/vms/rvlm/rvlmPublicSearch/queryRVFile/json', 'json', ds(5988), { slim: slimBad }),
   f('pcc_good', 'award', 'https://web.pcc.gov.tw/vms/emlm/emlmPublicSearch/queryEMFile/xml', 'xml', ds(6411), { slim: slimGood }),
   f('osha', 'osha', () => allFiles(126835, 'CSV'), 'csv', ds(126835), { slim: slimOsha }),
@@ -114,6 +116,7 @@ export const GROUPS = [
   { id: 'award', name: '政府採購優良廠商', agency: '公共工程委員會', page: ds(6411), note: '只列獎勵期間內的廠商。' },
   { id: 'tax', name: '全國營業（稅籍）登記：營業中、停業、非營業中', agency: '財政部財政資訊中心', page: ds(9400), note: '公司組織的部分。「非營業中」清單每月更新一次。' },
   { id: 'shops', name: '獨資與合夥商號（營業中）', agency: '財政部財政資訊中心', page: ds(9400), note: '只有稅籍資料。商號名稱全國可以重複，所以裁罰、判決等以名稱比對的資料不接到商號。' },
+  { id: 'deal', name: '不動產買賣實價登錄（近三年）', agency: '內政部', page: 'https://plvr.land.moi.gov.tw/DownloadOpenData', note: '成交後要過一段時間才會公布，最近一兩個月的筆數會偏少。單獨買賣的車位、租賃與尚未交屋的預售屋不收。官方文字備註可能有人名，只標示「另有文字備註」。' },
   { id: 'factory', name: '登記工廠名錄', agency: '經濟部產業發展署', page: ds(6569), note: '只收生產中的工廠，已歇業的不在裡面。' },
   { id: 'labor', name: '違反勞動法令事業單位', agency: '勞動部', page: 'https://announcement.mol.gov.tw/', note: '來源沒有統一編號，以公司全名比對。個人商號不列。' },
   { id: 'moenv', name: '環境部裁罰處分', agency: '環境部', page: ds(10165), note: '只有中央環境部的裁處；地方環保局的裁處要到環境部列管污染源資料查詢系統查。' },

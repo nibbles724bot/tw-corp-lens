@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { FILES } from './sources.mjs';
 import { odsRows } from './slim.mjs';
 import { syncBulk } from './bulk.mjs';
+import { syncDeals } from './deals.mjs';
 import { parseCsv, normalizeAnn, listedBans, readRaw, parseTax } from './lib.mjs';
 import { parseAnnouncement } from '../site/lib/announce.js';
 import { twDate } from '../site/lib/normalize.js';
@@ -112,10 +113,12 @@ async function run(s) {
 
 const bulk = !only.length || only.includes('bulk') ? syncBulk(raw, { minutes: +(process.env.BULK_MINUTES ?? 12) }).then((r) => { for (const [id, k] of [['reg_all', 'reg'], ['hist_all', 'history']]) { status[id] = r[k]; console.log(`${r[k].ok ? 'ok  ' : 'FAIL'} ${id} ${r[k].rows} 筆 ${r[k].error ?? ''}`); } }, (e) => console.log(`FAIL bulk ${e.message}`)) : null;
 
+const deal = !only.length || only.includes('deal') ? syncDeals(raw).then((r) => { status.deal = { ...status.deal, ...r }; console.log(`${r.ok ? 'ok  ' : 'FAIL'} deal ${r.rows} 筆 ${r.error ?? ''}`); }, (e) => { status.deal = { ...status.deal, ok: false, error: e.message }; console.log(`FAIL deal ${e.message}`); }) : null;
+
 // 同一主機依序抓、不同主機並行，避免造成對方負擔。
 const lanes = groupBy(FILES.filter((s) => s.type !== 'bulk').filter((s) => !only.length || only.includes(s.id)), (s) => (typeof s.url === 'string' ? new URL(s.url).host : s.group));
 await Promise.all([...lanes.values()].map(async (l) => { for (const s of l) { if (await run(s) === false) continue; await queueStatus(); await sleep(800); } }));
-await bulk; await queueStatus();
+await bulk; await deal; await queueStatus();
 
 // ── 累積：重大訊息（只留設備、擴產、信用事件，保存官方全文）
 await mkdir(join(root, 'data/announcements'), { recursive: true });

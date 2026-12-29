@@ -2,7 +2,9 @@
 import { mkdir, readFile, writeFile, readdir, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { gunzipSync } from 'node:zlib';
+import { gunzipSync, gzip } from 'node:zlib';
+import { promisify } from 'node:util';
+import { buildDeals } from './deals.mjs';
 import { FILES, GROUPS } from './sources.mjs';
 import { sideOf } from './court.mjs';
 import { readRaw, listed, pick, codeOf, penaltyKey, readTax, isStale, partName, plainError } from './lib.mjs';
@@ -215,6 +217,11 @@ const annBy = groupBy(ann, (a) => a.code);
 const today = twDate();
 await rm(out, { recursive: true, force: true });
 await mkdir(join(out, 'shard'), { recursive: true });
+// 分檔與大檔先壓縮再存，網站才放得下（GitHub Pages 上限 1 GB）；瀏覽器用 app.js 的 get() 解開。
+const zip = promisify(gzip), put = async (p, text) => (/\/|^others/.test(p) ? writeFile(join(out, `${p}.gz`), await zip(text, { level: 7 })) : writeFile(join(out, p), text));
+await mkdir(join(out, 'deal'), { recursive: true });
+const deals = await buildDeals(join(root, '.cache/raw'), put);
+if (deals) await put('deals.json', JSON.stringify(deals));
 const shards = Array.from({ length: 1000 }, () => ({}));
 const cols = ['id', 'ban', 'name', 'short', 'code', 'market', 'industry', 'factories', 'penalties', 'fines', 'alerts', 'watches', 'late', 'sameName', 'tax', 'score', 'cover', 'en', 'web', 'since', 'nofine', 'area'];
 // 縣市鄉鎮市區只存編號，對照表放 meta.json。
@@ -247,7 +254,7 @@ for (const v of biz.values()) {
   for (const r of v.bad ?? []) { r[2] = tidy(r[2]).replace(/；\d+ ?/g, '；'); r[4] = tidy(r[4]); }
   for (const r of v.osha ?? []) r[3] = tidy(r[3]);
 }
-const write = (p, d) => writeFile(join(out, p), JSON.stringify(d));
+const write = (p, d) => put(p, JSON.stringify(d));
 const each = async (fn) => { for (let i = 0; i < 1000; i += 50) await Promise.all(Array.from({ length: 50 }, (_, k) => fn(i + k))); };
 await each((i) => write(`shard/${i}.json`, shards[i]));
 console.log(`工廠負責人和公司代表人不同 ${bossDiff} 座`);
@@ -268,12 +275,13 @@ let shopCount = 0;
     if (tax.has(ban)) continue;
     shopCount++; a[+ban.slice(-3)].push(`${JSON.stringify(ban)}:${JSON.stringify([name, tidy(addr), ...r])}`); b[nameBucket(name)].push([ban, name, 0, at(addr)]);
   }
-  await Promise.all(a.map((x, i) => writeFile(join(out, `shops/${i}.json`), `{${x.join(',')}}`)));
-  await Promise.all(b.map((x, i) => writeFile(join(out, `shopn/${i}.json`), JSON.stringify(x))));
+  await Promise.all(a.map((x, i) => put(`shops/${i}.json`, `{${x.join(',')}}`)));
+  await Promise.all(b.map((x, i) => put(`shopn/${i}.json`, JSON.stringify(x))));
   console.log(`獨資與合夥商號 ${shopCount} 家`);
 }
 const sources = GROUPS.map((g) => {
   if (g.id === 'shops') return { ...g, status: shopCount ? 'ok' : 'missing', rows: shopCount, fetchedAt: status.tax_A?.fetchedAt };
+  if (g.id === 'deal') { const s = status.deal; return { ...g, status: !deals ? 'missing' : s?.ok ? 'ok' : 'partial', rows: deals ? deals.houses + deals.lands : 0, fetchedAt: s?.fetchedAt, failed: deals && !s?.ok ? [{ id: 'deal', part: '部分期別', error: s?.error ?? '', stale: s?.fetchedAt ?? null }] : [], note: `${deals ? `收錄 ${deals.from} 以後成交、${deals.to} 前完成登記的案件。` : ''}${g.note}` }; }
   if (g.id === 'gcis') { const v = Object.values(gcis); return { ...g, status: v.length ? 'ok' : 'missing', rows: v.length, fetchedAt: v.map((x) => x.at).sort().at(-1) }; }
   if (g.id === 'court') return { ...g, status: court.months.length ? 'ok' : 'missing', rows: court.corp, fetchedAt: courtIdx.at, note: `${court.months.length ? `收錄 ${court.months[0]} 到 ${court.months.at(-1)}，共 ${court.months.length} 個月。` : ''}${g.note}` };
   const fs = FILES.filter((f) => f.group === g.id), got = fs.filter((f) => status[f.id]?.rows), bad = fs.filter((f) => isStale(f, status[f.id]));
@@ -304,7 +312,7 @@ for (const [ban, t] of tax) {
   names[nameBucket(t[0])].push([ban, t[0], t[6], area(ban), ...(s ?? [])]);
 }
 await write('meta.json', { builtAt: new Date().toISOString(), histFrom: hist.from, court: court.months.length ? { from: court.months[0], to: court.months.at(-1), n: court.months.length } : null, annFrom: days[0] ?? null, annTo: days.at(-1) ?? null, annDays: days.length, areas: [...areas.keys()], sources });
-await each((i) => Promise.all([writeFile(join(out, `tax/${i}.json`), `{${taxShard[i].join(',')}}`), write(`names/${i}.json`, names[i])]));
+await each((i) => Promise.all([put(`tax/${i}.json`, `{${taxShard[i].join(',')}}`), write(`names/${i}.json`, names[i])]));
 await write('peers.json', peerTable([...tax.values()].filter((t) => !t[6] && !/分公司|辦事處/.test(ORGS[t[4]] ?? t[4])).map((t) => [t[5], t[2], t[3]])));
 // 同一門牌與樓層的營業中公司（不含分公司）。只列兩家以上的，每處最多存 30 家。
 const rooms = new Map();
@@ -332,7 +340,7 @@ console.log(`和別家公司同一門牌樓層的公司 ${shared}，其中代表
 const bizShard = Array.from({ length: 1000 }, () => []);
 for (const [ban, b] of biz) if (tax.has(ban) || cos.has(ban)) bizShard[+ban.slice(-3)].push(`${JSON.stringify(ban)}:${JSON.stringify(b)}`);
 await mkdir(join(out, 'biz'), { recursive: true });
-await each((i) => writeFile(join(out, `biz/${i}.json`), `{${bizShard[i].join(',')}}`));
+await each((i) => put(`biz/${i}.json`, `{${bizShard[i].join(',')}}`));
 console.log(`稅籍公司 ${tax.size}；登記狀態 ${reg.size}；變更紀錄 ${hist.ev.size} 家，從 ${hist.from}；主檔外有訊號 ${flagged}`);
 const alertN = L.filter((r) => r[10]).length;
 console.log(`裁罰完全相同而略過 ${dropped} 筆`);
