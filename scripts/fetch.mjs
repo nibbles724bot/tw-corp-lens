@@ -90,7 +90,7 @@ async function load(s) {
   let buf = await download(url.replace(/ /g, '%20'), s.timeout ?? 600e3);
   if (s.type === 'csvzip') { // 下載不完整時 unzip 會報錯，不會拿半個檔來用
     const dir = await mkdtemp(join(tmpdir(), 'csvzip-'));
-    try { await writeFile(join(dir, 'a.zip'), buf); buf = (await promisify(execFile)('unzip', ['-p', join(dir, 'a.zip'), '*.csv'], { encoding: 'buffer', maxBuffer: 500e6 })).stdout; } finally { await rm(dir, { recursive: true, force: true }); }
+    try { await writeFile(join(dir, 'a.zip'), buf); buf = (await promisify(execFile)('unzip', ['-p', join(dir, 'a.zip'), '*.csv'], { encoding: 'buffer', maxBuffer: 500e6 })).stdout; } catch (e) { throw new Error(`下載的檔案不完整（${(buf.length / 1e6).toFixed(1)} MB）：${String(e.stderr ?? e.message).trim().split('\n')[0].replace(/^.*?a\.zip\W*/, '').slice(0, 120)}`); } finally { await rm(dir, { recursive: true, force: true }); }
   }
   if (s.type === 'factoryzip') {
     const link = parseCsv(buf.toString('utf8'))[0]?.['下載連結'];
@@ -142,7 +142,7 @@ async function run(s) {
       status[s.id] = { ok: true, rows: rows.length, fetchedAt: new Date().toISOString(), ...(s.slim ? { slim: slimVer } : {}) };
       console.log(`ok   ${s.id} ${rows.length} 筆 ${((Date.now() - t) / 1000).toFixed(1)}s`);
       return;
-    } catch (e) { err = e; if (['dirs', 'food'].includes(s.group) && Date.now() - t > 300e3) break; // 一次要好幾分鐘，重試會拖過整次更新的時限
+    } catch (e) { err = e; if (Date.now() - t > ({ dirs: 300e3, food: 600e3 })[s.group]) break; // 一次要好幾分鐘，重試會拖過整次更新的時限
       if (/防護|不是 JSON|次數已用完|HTTP 4/.test(e.message)) break; if (i < 3) await sleep(5000 * (i + 1)); }
   }
   status[s.id] = { ...status[s.id], ok: false, error: String(err.message) };
