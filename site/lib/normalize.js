@@ -1,6 +1,8 @@
 // 名稱、日期的正規化。瀏覽器與資料建置腳本共用。
 
-export const nfkc = (s) => String(s ?? '').normalize('NFKC').replace(/臺/g, '台').trim();
+/** 來源偶爾把罕見字寫成 HTML 編碼，例如「&#21452;美」是「双美」。 */
+const decode = (s) => (s.includes('&') ? s.replace(/&#(\d{2,6});/g, (m, n) => (+n >= 32 && +n < 0x110000 ? String.fromCodePoint(+n) : m)).replace(/&amp;/g, '&') : s);
+export const nfkc = (s) => decode(String(s ?? '')).normalize('NFKC').replace(/臺/g, '台').trim();
 
 /** 政府資料裡常見的異體字、誤植字，只用於比對，畫面仍顯示原字。 */
 const VARIANTS = { 啓: '啟', 巿: '市', 晧: '皓', 峯: '峰', 献: '獻', 羣: '群', 裏: '裡', 舘: '館', 煇: '輝', 衆: '眾', 滙: '匯', 顕: '顯', 恒: '恆', 銹: '鏽', 産: '產', 户: '戶', 黄: '黃', 勲: '勳', 敍: '敘' };
@@ -30,6 +32,12 @@ export function legalEntity(s) {
   const t = nfkc(s).replace(/\(股\)(?:有限)?公司/g, '股份有限公司');
   const m = t.match(/^(.*?(?:股份有限公司|有限公司|無限公司|兩合公司))/);
   return m ? m[1].trim() : t.replace(/\(.*$/, '').trim();
+}
+
+/** 處分對象：保留分公司、廠與門市，去掉接在公司名後面的負責人姓名。 */
+export function penalized(raw) {
+  const s = nfkc(raw).replace(/\([^)]*\)/g, '').trim(), own = legalEntity(s), rest = s.startsWith(own) ? s.slice(own.length).trim() : '';
+  return /^[\u4e00-\u9fff]{2,4}$/.test(rest) && !/[廠厰店處所部站場院館室課組區心倉庫校屋城園坊局市段線案路房務會號樓]/.test(rest) ? own : s;
 }
 
 /** 公司名稱後面的廠別／分公司，例如「某某股份有限公司新竹廠」→「新竹廠」。 */

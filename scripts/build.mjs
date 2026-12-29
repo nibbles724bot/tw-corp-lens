@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { FILES, GROUPS } from './sources.mjs';
 import { readRaw, listed, pick, codeOf, penaltyKey, readTax, isStale, partName, plainError } from './lib.mjs';
 import { readReg, readHistory } from './bulk.mjs';
-import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roomKey, roomBucket, penaltyRemark, areaOf } from '../site/lib/normalize.js';
+import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roomKey, roomBucket, penaltyRemark, areaOf, penalized } from '../site/lib/normalize.js';
 import { nameBucket, shardOf, groupBy, monthsAgo } from '../site/lib/search.js';
 import { parseAnnouncement, markDuplicates } from '../site/lib/announce.js';
 import { peerTable } from '../site/lib/peers.js';
@@ -60,11 +60,12 @@ for (const c of cos.values()) {
 const LAWS = { lab_lsa: '勞動基準法', lab_osh: '職業安全衛生法', lab_gender: '性別平等工作法', lab_pension: '勞工退休金條例', lab_job: '就業服務法', lab_accident: '勞工職業災害保險及保護法', lab_age: '中高齡者及高齡者就業促進法', lab_union: '工會法' };
 const seen = new Set();
 let dropped = 0;
-let revoked = 0, amended = 0;
+let revoked = 0, amended = 0, twice = 0;
+const papers = new Map();
 function penalize(rawName, p, remark) {
   const name = legalEntity(rawName);
   if (!/公司$/.test(name)) return; // 個人與商號不收
-  const site = nfkc(rawName).replace(/\([^)]*\)/g, '').trim(); // 去掉負責人姓名
+  const site = penalized(rawName);
   const dup = penaltyKey(rawName, p);
   if (seen.has(dup)) { dropped++; return; }
   seen.add(dup);
@@ -75,7 +76,13 @@ function penalize(rawName, p, remark) {
   const { st, fixed, void: gone } = penaltyRemark(remark), fix = { ...(st && { st }), ...(gone && { void: 1 }), ...(fixed && p.fine && fixed !== p.fine && { fine: fixed, was: p.fine }) };
   if (gone) revoked++; if (fix.was) amended++;
   // 勞退金滯納是遲繳，不是裁罰；分開放，才不會灌大裁罰數。
-  for (const c of hits) if (p.late) { if (!fix.void) (c.late ??= []).push([p.date, fix.fine ?? p.fine]); } else c.penalties.push({ ...p, ...fix, name: site, match: 'name' });
+  for (const c of hits) if (p.late) { if (!fix.void) (c.late ??= []).push([p.date, fix.fine ?? p.fine]); } else {
+    // 同一張裁處書列了兩次：文號、日期、法條、事由、處分對象都相同，金額相同或其中一筆沒寫。只算一次，並在那一筆註明。
+    const o = { ...p, ...fix, name: site, match: 'name' }, k = p.no && [c.id, p.date, tidy(p.no), tidy(p.law), tidy(p.fact), site].join('|'), old = k && papers.get(k)?.find((x) => x.fine === o.fine || x.fine == null || o.fine == null);
+    if (old) { old.rep = (old.rep ?? 1) + 1; if (old.fine == null && o.fine != null) old.fine = o.fine; twice++; continue; }
+    if (k) push(papers, k, o);
+    c.penalties.push(o);
+  }
 }
 for (const [id, law] of Object.entries(LAWS)) for (const r of await readRaw(id)) penalize(pick(r, '事業單位名稱或負責人'), {
   group: 'labor', src: 'labor', date: isoDate(pick(r, '處分日期')) || isoDate(pick(r, '公告日期')), agency: pick(r, '主管機關'), no: pick(r, '處分字號'),
@@ -83,7 +90,7 @@ for (const [id, law] of Object.entries(LAWS)) for (const r of await readRaw(id))
   hurt: +pick(r, '職業災害之罹災人數') || undefined, hurtOn: (+pick(r, '職業災害之罹災人數') && isoDate(pick(r, '職業災害之發生日期'))) || undefined,
   late: /未按時繳納.*滯納金/.test(pick(r, '違反法規內容')),
 }, r['備註說明']);
-console.log(`裁罰備註：已撤銷 ${revoked}，依備註更正金額 ${amended}`);
+console.log(`裁罰備註：已撤銷 ${revoked}，依備註更正金額 ${amended}，同一張裁處書重複 ${twice}`);
 for (const r of await readRaw('moenv')) penalize(pick(r, 'name'), {
   group: 'moenv', src: 'moenv', date: isoDate(pick(r, 'date')), agency: '環境部', no: pick(r, 'no'), law: cut(pick(r, 'low'), 120), fact: cut((pick(r, 'fact') || pick(r, 'case')).replace(/[（(]身分證[^）)]*[）)]/g, ''), 160), fine: toInt(pick(r, 'fine')),
 }, [pick(r, 'result'), pick(r, 'appeal') === '是' ? '提起訴願' : ''].filter(Boolean).join('；'));

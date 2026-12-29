@@ -10,7 +10,7 @@ import { xlsx } from './lib/xlsx.js';
 import { fetchTenders } from './lib/tenders.js';
 
 const view = document.getElementById('view');
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]).replace(/[\ue000-\uf8ff]/g, '〓'); // 戶政造字沒有字型可顯示，用缺字符號代替，不留空白
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]).replace(/[\ue000-\uf8ff\u{f0000}-\u{10ffff}]/gu, '〓'); // 戶政造字沒有字型可顯示，用缺字符號代替，不留空白
 const map = (a) => `<span class="nw">${ext(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(a)}`, '看地圖')}</span>`;
 const href = (u) => (/^https?:\/\//.test(u ?? '') ? esc(u) : '#');
 const ext = (u, t) => (/^https?:\/\//.test(u ?? '') ? `<a href="${href(u)}" target="_blank" rel="noopener" class="ext">${esc(t)}</a>` : '');
@@ -279,7 +279,7 @@ const lawPick = (list) => {
   if (g.length < 5) return `<div class="filter" role="group" aria-label="依法規篩選"><button data-law="">全部 ${list.length}</button>${g.map(([l, r]) => `<button data-law="${esc(l)}">${esc(l)} ${r.length}</button>`).join('')}</div>`;
   return `<p class="pickone"><label for="law">依法規篩選</label><select id="law"><option value="">全部（${list.length}）</option>${g.map(([l, r]) => `<option value="${esc(l)}">${esc(l)}（${r.length}）</option>`).join('')}</select></p>`;
 };
-const penRows = (own) => (r) => `<ul class="rows">${r.map((p) => `<li${p.void ? ' class="off"' : ''}><time>${esc(p.date)}</time><div>${esc(p.fact || p.law)}<p class="sub">${p.fact ? `${esc(p.law)}　` : ''}${esc(p.agency)}${p.no ? `　${esc(p.no)}` : ''}</p>${nameKey(p.name) === nameKey(own) ? '' : `<p class="sub">處分對象：${esc(bare(p.name, own))}</p>`}${p.hurt ? `<p class="sub"><span class="tag warn">職災 ${int(p.hurt)} 人受災</span>${p.hurtOn ? `${esc(p.hurtOn)} 發生` : ''}</p>` : ''}${p.st ? `<p class="sub"><span class="tag${p.void ? ' good' : /尚未/.test(p.st) ? ' warn' : ''}">${esc(p.st)}</span></p>` : ''}${p.was ? `<p class="sub">金額依公告備註更正，原列 ${money(p.was)}</p>` : ''}</div>${p.fine ? `<span class="num ${p.void ? 'mute' : 'bad'}">${money(p.fine)}</span>` : '<span class="sub">未列金額</span>'}</li>`).join('')}</ul>`;
+const penRows = (own) => (r) => `<ul class="rows">${r.map((p) => `<li${p.void ? ' class="off"' : ''}><time>${esc(p.date)}</time><div>${esc(p.fact || p.law)}<p class="sub">${p.fact ? `${esc(p.law)}　` : ''}${esc(p.agency)}${p.no ? `　${esc(p.no)}` : ''}</p>${nameKey(p.name) === nameKey(own) ? '' : `<p class="sub">處分對象：${esc(bare(p.name, own))}</p>`}${p.rep ? `<p class="sub"><span class="tag">來源列了 ${p.rep} 次，只算 1 次</span></p>` : ''}${p.hurt ? `<p class="sub"><span class="tag warn">職災 ${int(p.hurt)} 人受災</span>${p.hurtOn ? `${esc(p.hurtOn)} 發生` : ''}</p>` : ''}${p.st ? `<p class="sub"><span class="tag${p.void ? ' good' : /尚未/.test(p.st) ? ' warn' : ''}">${esc(p.st)}</span></p>` : ''}${p.was ? `<p class="sub">金額依公告備註更正，原列 ${money(p.was)}</p>` : ''}</div>${p.fine ? `<span class="num ${p.void ? 'mute' : 'bad'}">${money(p.fine)}</span>` : '<span class="sub">未列金額</span>'}</li>`).join('')}</ul>`;
 /** 歷程圖依寬度重畫。 */
 let drawLife = () => {}, lifeW = 0;
 addEventListener('resize', () => { if (lifeW !== innerWidth) { lifeW = innerWidth; drawLife(); } });
@@ -307,10 +307,12 @@ const peerHtml = (t, [n, caps, dates]) => {
   const c = rank(caps, t.capital), later = dates.filter((x) => x > t.since).length * 5;
   return `<h2 id="h-peer">和同業比</h2><p class="mute">稅籍營業項目同為「${esc(t.industry)}」的營業中公司，共 ${int(n)} 家。</p><ul class="peer">${bar('稅籍資本額', money(t.capital), c, c ? `約比 ${c}% 的同業高` : '在同業最低的 5% 左右', `同業中間值 ${money(middle(caps))}`)}${bar('稅籍登記', `滿 ${years(t.since)} 年`, later, later ? `約比 ${later}% 的同業早登記` : '在同業最晚登記的 5% 左右', `同業中間值滿 ${years(middle(dates))} 年`)}</ul><p class="sub">資本額是登記的數字，不代表營收或實際規模；這項不影響健檢分數。</p>${from('tax')}`;
 };
+/** 增減幅度；十倍以上改寫成倍數，比百分比好懂。 */
+const grow = (b, a) => (b / a >= 10 ? `${int(Math.round(b / a))} 倍` : `${int(Math.abs(Math.round((b / a - 1) * 100)))}%`);
 const amt = (a, b, by) => `<span class="nw">${money(a)} →</span> <span class="nw">${money(b)} ${by}</span>`;
 /** 一筆變更 → [顏色, 標籤, 說明]；同一天改了幾件事就分開列。 */
 const evParts = ([, k, a, b]) => {
-  const pct = a && b ? Math.abs(Math.round((b / a - 1) * 100)) : 0, by = pct ? `<small>${b > a ? '▲' : '▼'} ${int(pct)}%</small>` : '';
+  const pct = a && b ? Math.abs(Math.round((b / a - 1) * 100)) : 0, by = pct ? `<small>${b > a ? '▲' : '▼'} ${grow(b, a)}</small>` : '';
   return [
     k & EV.start && ['', '設立', b ? `資本額 ${money(b)}` : ''],
     k & EV.up && ['up', '增資', amt(a, b, by)], k & EV.down && ['down', '減資', amt(a, b, by)],
@@ -363,7 +365,7 @@ async function company(id, alive) {
   const pct = lastCap && Math.round((lastCap[3] / lastCap[2] - 1) * 100);
   const tiles = `<div class="kpis">
     ${kp(`main ${hs.score < 60 ? 'no' : hs.score < 80 ? 'hm' : 'ok'}`, '健檢分數', `<span class="${tone(hs.score)}">${hs.score}</span><small>／100</small>`, noFin ? '不含財報' : `用到 ${hs.cover.length}／${hs.total} 類資料`)}
-    ${kp('in', '資本額', cap ? `<span class="nw">${money(cap).replace(/^(\d,\d{3})\.\d+/, '$1')}</span>` : '—', lastCap ? `<span class="${pct > 0 ? 'up' : 'down'}">${pct > 0 ? '▲' : '▼'} ${Math.abs(pct) >= 1 ? int(Math.abs(pct)) : '不到 1'}%</span>　${esc(lastCap[0].slice(0, 7))}` : cap && c.ban && db.meta.histFrom && bizOk ? '沒有 1% 以上的增減資' : '')}
+    ${kp('in', '資本額', cap ? `<span class="nw">${money(cap).replace(/^(\d,\d{3})\.\d+/, '$1')}</span>` : '—', lastCap ? `<span class="${pct > 0 ? 'up' : 'down'}">${pct > 0 ? '▲' : '▼'} ${Math.abs(pct) >= 1 ? grow(lastCap[3], lastCap[2]) : '不到 1%'}</span>　${esc(lastCap[0].slice(0, 7))}` : cap && c.ban && db.meta.histFrom && bizOk ? '沒有 1% 以上的增減資' : '')}
     ${kp(regNow === '查無' ? '' : facts0.dissolved || tax?.status || ((g?.status || reg?.status) && !regOk(regNow)) ? 'no' : 'ok', '登記狀態', !facts0.dissolved && tax?.status ? esc(taxText(tax)) : esc(regNow), since ? `${taxSince ? '稅籍登記' : '設立'}${years(since) ? `滿 ${years(since)} 年` : '未滿 1 年'}` : '')}
     ${kp(penYear ? 'no' : penalties.length ? 'hm' : okSrc('labor') && okSrc('moenv') ? 'ok' : '', '裁罰', okSrc('labor') || okSrc('moenv') ? `${int(penalties.length)}<small>筆</small>` : '—', penalties.length ? `${fine ? `${unsaid ? `${int(fined.length)} 筆有金額，共` : '合計'} ${money(fine)}<br>` : '來源沒寫金額<br>'}近 12 個月 ${penYear ? `${int(penYear)} 筆` : '沒有'}` : okSrc('moenv') ? '' : '環境部這次未取得')}
     ${kp(factories.length ? (facts0.dissolved || tax?.status ? 'hm' : 'ok') : '', '生產中工廠', okSrc('factory') ? `${int(factories.length)}<small>座</small>` : '—', factories.length && (facts0.dissolved || tax?.status) ? '工廠登記還沒註銷' : '')}

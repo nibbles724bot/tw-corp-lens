@@ -48,3 +48,10 @@ test('兩種以上的重大變動才放在一起提醒', () => {
   assert.deepEqual(bigChanges([['2026-04-27', EV.rep], ['2026-01-11', EV.up, 1e6, 1.5e6]], t), []);
   assert.deepEqual(bigChanges([['2026-04-27', EV.rep], ['2023-01-11', EV.zone]], t), []);
 });
+
+test('處分對象：去掉負責人姓名，保留分公司與門市', async () => {
+  const { penalized, nfkc } = await import('../site/lib/normalize.js');
+  for (const [a, b] of [['南山人壽保險股份有限公司陳棠', '南山人壽保險股份有限公司'], ['甲有限公司(王小明)', '甲有限公司'], ['乙股份有限公司斗六民生店', '乙股份有限公司斗六民生店'], ['丙有限公司新竹廠', '丙有限公司新竹廠'], ['丁股份有限公司企業工會', '丁股份有限公司企業工會'], ['戊有限公司', '戊有限公司']]) assert.equal(penalized(a), b);
+  assert.equal(nfkc('&#21452;美生物科技'), '双美生物科技');
+  assert.equal(nfkc('A&B 股份'), 'A&B 股份');
+});

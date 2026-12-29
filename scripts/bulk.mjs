@@ -85,7 +85,7 @@ export async function readReg(raw) {
   return out;
 }
 
-const odd = /[?□�\ue000-\uf8ff]/u; // 罕用字缺字時不能判斷是不是同一人
+const odd = /[?□�\ue000-\uf8ff]|null/u; // 罕用字缺字或來源寫成 null 時，不能判斷是不是同一人
 /** 依序餵入同一家公司的清冊紀錄，回傳這一筆和上一筆比較的結果。沒有上一筆就不猜。 */
 export function diff(prev, [, , cap, rep, addr]) {
   let k = 0;
