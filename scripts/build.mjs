@@ -9,7 +9,7 @@ import { FILES, GROUPS } from './sources.mjs';
 import { sideOf, unglue, caseOf, byCase } from './court.mjs';
 import { readRaw, listed, pick, codeOf, penaltyKey, readTax, isStale, partName, plainError } from './lib.mjs';
 import { readReg, readHistory } from './bulk.mjs';
-import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roomKey, roomBucket, penaltyRemark, areaOf, penalized, sameText, ownUnit, bossIn } from '../site/lib/normalize.js';
+import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roomKey, roomBucket, penaltyRemark, areaOf, penalized, sameText, ownUnit, bossIn, seatOf } from '../site/lib/normalize.js';
 import { nameBucket, shardOf, groupBy, monthsAgo } from '../site/lib/search.js';
 import { parseAnnouncement, markDuplicates } from '../site/lib/announce.js';
 import { peerTable } from '../site/lib/peers.js';
@@ -181,7 +181,9 @@ for (const id of ['lien_A', 'lien_F', 'lien_D']) for (const [who, ...r] of await
 }
 for (const b of biz.values()) b.lien?.sort((x, y) => (x[0] < y[0] ? 1 : -1));
 // 食品業者登錄的場所：[地址, 種類…]；連鎖店家數很多，明細最多存 60 處。
-for (const [ban, at, kind] of await readRaw('food')) { if (!tax.has(ban)) continue; const b = bz(ban), l = (b.food ??= []), x = l.find((r) => r[0] === at); if (x) x.push(kind); else if (l.length < 60) l.push([at, kind]); else b.foodN = (b.foodN ?? 60) + 1; }
+// 同一地址登錄好幾種用途只算一處；最多列 60 處。
+{ const by = new Map(); for (const [ban, at, kind] of await readRaw('food')) { const m = by.get(ban) ?? by.set(ban, new Map()).get(ban); push(m, at, kind); }
+  for (const [ban, m] of by) { const b = bz(ban); b.food = [...m].slice(0, 60).map(([at, k]) => [at, ...k]); if (m.size > 60) b.foodN = m.size; } }
 // 改名前的名稱：健保名單寫著名稱與統編。目前全國還有公司用這個名稱、或對到兩個以上統編的不算。
 const prior = new Map();
 for (const id of ['nhi_close', 'nhi_open']) for (const [ban, , name] of await readRaw(id)) if (tax.has(ban) && /公司$/.test(name) && !name.includes('?')) { const k = nameKey(name); if (!taxName.has(k)) { const x = prior.get(k) ?? prior.set(k, [name, new Set()]).get(k); x[1].add(ban); } }
@@ -360,7 +362,7 @@ let shopCount = 0; const shopBiz = new Map();
   for await (const [ban, name, addr, ...r] of readTax('shops')) {
     if (tax.has(ban)) continue;
     // 商號只收官方有寫統編的紀錄，不用名稱比對。
-    const own = biz.get(ban), kept = own && Object.fromEntries(['lien', 'bad', 'osha', 'good', 'sub', 'trade'].filter((k) => own[k]).map((k) => [k, own[k]])); if (kept && Object.keys(kept).length) shopBiz.set(ban, kept);
+    const own = biz.get(ban), kept = own && Object.fromEntries(['lien', 'bad', 'osha', 'good', 'sub', 'trade', 'food', 'foodN'].filter((k) => own[k]).map((k) => [k, own[k]])); if (kept && Object.keys(kept).length) shopBiz.set(ban, kept);
     shopCount++; a[+ban.slice(-3)].push(`${JSON.stringify(ban)}:${JSON.stringify([name, tidy(addr), ...r])}`); b[nameBucket(name)].push([ban, name, 0, at(addr)]);
   }
   await Promise.all(a.map((x, i) => put(`shops/${i}.json`, `{${x.join(',')}}`)));
@@ -435,16 +437,16 @@ console.log(`商號有統編紀錄 ${shopBiz.size} 家`);
 // 董監事：只收營業中的公司；同一人同職稱重複列的只留一筆。職稱存編號。
 {
   const shard = Array.from({ length: 1000 }, () => new Map()), T = [], tNo = new Map(); let n = 0, same = 0, cmp = 0;
-  for await (const [ban, t, name, corp, sh] of readTax('dirs')) {
+  for await (const [ban, t, raw, corp, sh] of readTax('dirs')) {
     if (!tax.has(ban) || tax.get(ban)[6]) continue;
     if (!tNo.has(t)) { tNo.set(t, T.length); T.push(t); }
-    const m = shard[+ban.slice(-3)], l = m.get(ban) ?? m.set(ban, []).get(ban), row = [tNo.get(t), name, sh, ...(corp ? [corp] : [])];
+    const m = shard[+ban.slice(-3)], l = m.get(ban) ?? m.set(ban, []).get(ban), [name, memo] = seatOf(raw), row = [tNo.get(t), name, sh, ...(corp || (name && memo) ? [corp] : []), ...(name && memo ? [memo] : [])];
     if (!l.some((x) => x.join() === row.join())) { l.push(row); n++; }
   }
   // 代表人同名的公司。常見姓名會撞名：全台六家以內才全列，更多時只列還有其他線索的。
   const boss = new Map(), crew = new Map(), byBoss = new Map(), pledge = new Set();
   for (const m of shard) for (const [ban, l] of m) {
-    const all = [...new Set(l.map((x) => x[1]))], chair = l.find((x) => T[x[0]] === '董事長')?.[1], act = [...new Set(l.filter((x) => /^(?:董事|執行業務股東)$/.test(T[x[0]])).map((x) => x[1]))];
+    const all = [...new Set(l.map((x) => x[1]).filter(Boolean))], chair = l.find((x) => T[x[0]] === '董事長')?.[1], act = [...new Set(l.filter((x) => /^(?:董事|執行業務股東)$/.test(T[x[0]])).map((x) => x[1]).filter(Boolean))];
     const who = hist.rep.get(ban)?.[0] ?? chair ?? (act.length === 1 ? act[0] : ''); crew.set(ban, all);
     if (who && who.length > 1 && !/公司|分公司$/.test(who)) { boss.set(ban, who); push(byBoss, who, ban); }
   }

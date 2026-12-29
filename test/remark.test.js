@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { penaltyRemark as r, ownUnit, nameKey, bossIn } from '../site/lib/normalize.js';
+import { penaltyRemark as r, ownUnit, nameKey, bossIn, seatOf } from '../site/lib/normalize.js';
 import { unglue, byCase, sideOf } from '../scripts/court.mjs';
 import { formerOf } from '../site/lib/search.js';
 import { reconcile } from '../site/lib/reconcile.js';
@@ -121,4 +121,13 @@ test('裁罰名單上的負責人姓名：只在公司名後面、沒有遮住�
   assert.equal(bossIn('甲乙有限公司王小明'), '王小明');
   assert.equal(bossIn('甲乙有限公司(王○明)'), '');
   assert.equal(bossIn('星展(台灣)商業銀行股份有限公司'), '');
+});
+
+test('董監事欄的缺額不是人名；停止職權的註記和姓名分開', () => {
+  for (const x of ['缺額', '(缺額)', '缺 額', '暫缺', '(從缺)', '缺額一名,另行補選', '辭任缺額', '解任', '當然解任(1100417已殁)', '115年2月14日起委任關係不存在', '自115年3月25日起委任關係不存在', '(1110110委任關係不存在)', '限期未改選董監事,自111年1月22日起當然解任', '待補', '(已解任)', '請辭缺額暫不補選', '未依本府104年6月9號高市府經商公1045220240號函於104年9月15日前完成改選董事', '(監察人暫缺1位)', '人缺暫不補選', '出缺一名', '暫不補選', '(董事缺一席)', '董當解任']) assert.equal(seatOf(x)[0], '', x);
+  assert.deepEqual(seatOf('邱泰源(停權)'), ['邱泰源', '停權']);
+  assert.deepEqual(seatOf('楊修惠限期未改選董監事,自109年10月11日起當然解任'), ['楊修惠', '限期未改選董監事,自109年10月11日起當然解任']);
+  assert.deepEqual(seatOf('方瑞傳之董事關係不存在'), ['方瑞傳', '董事關係不存在']);
+  assert.deepEqual(seatOf('林瑞田  解任'), ['林瑞田', '解任']);
+  for (const x of ['王小明', '???', '葉吳缺', '台灣高雄地方法院111年度字第26號裁定選任陳韋樵律師為臨時管理人', '高橋 弘樹', 'Jason N Block', '張日鳳(Jang I1 Bong)', '解大同', '田偉\uf5da', '甲乙投資有限公司', '元大']) assert.deepEqual(seatOf(x), [x, '']);
 });
