@@ -25,15 +25,18 @@ export const slimNhi = (rows) => keep(rows.map((r) => [pad(r['統一編號']), r
 const KIND = (s) => (/附條件/.test(s) ? 1 : /信託/.test(s) ? 2 : 0), blank = (s) => (/^(尚無資料)?$/.test(String(s ?? '').trim()) ? '' : String(s).trim());
 /** 債權人是自然人時不留姓名。 */
 const lender = (n, ban) => { const t = nfkc(blank(n)); return /公司|銀行|合作社|農會|漁會|基金|政府|局$|行$|社$/.test(t) || validBan(blank(ban)) ? t : '個人'; };
+/** 抵押品屬於別人時才記：是債權人的（錢付清前歸賣方）就不用另外寫。自然人不留姓名。 */
+const holder = (o, id, debtor, creditor) => { const t = nfkc(blank(o)); return !t || t === nfkc(debtor ?? '') || t === nfkc(creditor ?? '') ? '' : lender(t, id); };
 export const slimLienTpe = (rows) => keep(rows.filter((r) => !blank(r['註銷日期'])).map((r) => [blank(r['債務人統編']), day(blank(r['變更核准日期'])) || day(r['登記核准日期']), KIND(r['擔保類別']), lender(r['擔保權人名稱'], r['擔保權人統編']),
-  blank(r['擔保債權金額幣別']) === 'NTD' ? Math.round(+r['擔保債權金額']) || 0 : 0, day(r['契約啟始日期']), day(r['契約終止日期']), '台北市', r['登記編號'], nfkc(blank(r['標的物種類']))]));
+  blank(r['擔保債權金額幣別']) === 'NTD' ? Math.round(+r['擔保債權金額']) || 0 : 0, day(r['契約啟始日期']), day(r['契約終止日期']), '台北市', r['登記編號'], nfkc(blank(r['標的物種類'])),
+  holder(r['標的物所有人名稱'], r['標的物所有人統編'], r['債務人名稱'], r['擔保權人名稱']), blank(r['標的物價格幣別']) === 'NTD' ? Math.round(+r['標的物總金額']) || 0 : 0]));
 /** 新北：動產抵押是債務人在前；附條件買賣與信託占有是債權人（出賣人、信託人）在前。變更後會再列一次，留最新的一列；任何一列已註銷就不列。 */
 export function slimLienNtp(rows) {
   const by = new Map();
   for (const r of rows) {
     const k = KIND(r.casetype), a = [blank(r.comaid), r.comaname], b = [blank(r.combid), r.combname], [debt, cred] = k ? [b, a] : [a, b];
     const key = [k, r.caseno, debt[0], cred[0], r.casesyyyymmddroc].join('|'), at = day(r.casecyyyymmddroc) || day(r.caseayyyymmddroc), old = by.get(key);
-    const x = { off: !!blank(r.casecanyyyymmddroc) || !!old?.off, at, v: [debt[0], at, k, lender(cred[1], cred[0]), Math.round(+r.casetatol) || 0, day(r.casesyyyymmddroc), day(r.caseeyyyymmddroc), '新北市', r.caseno, ''] };
+    const x = { off: !!blank(r.casecanyyyymmddroc) || !!old?.off, at, v: [debt[0], at, k, lender(cred[1], cred[0]), Math.round(+r.casetatol) || 0, day(r.casesyyyymmddroc), day(r.caseeyyyymmddroc), '新北市', r.caseno, '', holder(r.ownername, r.ownerid, debt[1], cred[1]), 0] };
     by.set(key, old && old.at > at ? { ...old, off: x.off } : x);
   }
   return keep([...by.values()].filter((x) => !x.off).map((x) => x.v));
@@ -66,9 +69,19 @@ export const slimRev = (rows) => rows.map((r) => [String(r['公司代號'] ?? ''
 /** 公開發行公司：[公司代號, 統一編號]，只用來把營收接到公司。 */
 export const slimPub = (rows) => rows.map((r) => [String(r['公司代號'] ?? '').trim(), String(r['營利事業統一編號'] ?? '').trim()]).filter((r) => r[0] && /^\d{8}$/.test(r[1]));
 
-// 汽車重置價格（保發中心）：[廠牌, 車系, 完整代號, 名稱, 價格（小客貨車為前四年度到本年度五欄）, 建檔年月, 說明]
-const carRow = (r, price, ...rest) => [r['廠牌代號'], r['車系代號'], [r['廠牌代號'], r['車系代號'], r['車型代號'], r['電動車代碼']].join('-'), nfkc(r['廠牌型式'] ?? '').replace(/[\s*]+$/, ''), price, day(r['建檔日期']).slice(0, 7), ...rest];
+// 汽車重置價格（保發中心）：[廠牌, 車系, 完整代號, 名稱, 價格（小客貨車為前四年度到本年度五欄）, 建檔年月, 說明, 開始年, 最近年]
 const yuan = (v) => Math.round(+v) || 0;
+/**
+ * 這款車有資料的期間。官方沒有停產欄位，只能從登錄紀錄看：
+ * 開始年是建檔年，備註寫「回建至 2012 年」就往前推；最近年看調價日期與「型式:A -> B」的換款日期。
+ * 「更正」只是改錯字，不算。建檔超過十年後的異動多半是整理舊資料，也不算。
+ */
+export function carSpan(filed, updated, remark = '') {
+  const from = +filed.slice(0, 4), back = [...remark.matchAll(/回建至?\s*(\d{4})\s*年/g)].map((m) => +m[1]);
+  const seen = [+String(updated ?? '').slice(0, 4), ...[...remark.matchAll(/(\d\d)\.\d\d\.\d\d_型式:/g)].map((m) => 2000 + +m[1])].filter((y) => y >= from && y <= from + 10);
+  return [Math.min(from, ...back.filter((y) => y > 1980)), Math.max(from, ...seen)];
+}
+const carRow = (r, price, note = '') => { const filed = day(r['建檔日期']).slice(0, 7); return [r['廠牌代號'], r['車系代號'], [r['廠牌代號'], r['車系代號'], r['車型代號'], r['電動車代碼']].join('-'), nfkc(r['廠牌型式'] ?? '').replace(/[\s*]+$/, ''), price, filed, note, ...carSpan(filed, r['更新日期'], nfkc(r['修改原因'] ?? ''))]; };
 export const slimCar = (rows) => rows.map((r) => carRow(r, ['前四年度重置價格_元', '前三年度重置價格_元', '前二年度重置價格_元', '前一年度重置價格_元', '本年度重置價格_金額元新台幣_元'].map((k) => yuan(r[k])))).filter((r) => r[4].some(Boolean));
 export const slimMoto = (rows) => rows.map((r) => carRow(r, yuan(r['重置價格_金額元新台幣']))).filter((r) => r[4]);
 export const slimTruck = (rows) => rows.map((r) => { const m = +(/改裝([\d.]+)萬/.exec(r['修改原因'] ?? '')?.[1] ?? 0); return carRow(r, yuan(r['重置價格_金額元新台幣']), m ? `含改裝 ${m} 萬元` : /底盤/.test(r['廠牌型式']) ? '只有底盤，不含車斗或車廂' : ''); }).filter((r) => r[4]);

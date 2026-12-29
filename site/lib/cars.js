@@ -18,19 +18,19 @@ export function split(name) {
 }
 
 /**
- * 車款資料：b 廠牌、s 車系、c [種類, 廠牌, 車系, 車型代號, 名稱, 價格, 建檔年月, 說明]。
+ * 車款資料：b 廠牌、s 車系、c [種類, 廠牌, 車系, 車型代號, 名稱, 價格, 建檔年月, 開始年, 最近年, 說明]。
  * 官方資料會重複：名稱、價格都一樣的留一筆；同代號同價格只是改過名稱的，留後一筆並記下舊名稱。
  * 同代號但價格不同的是兩款車，都要留，所以編號要加上序號，才不會點 A 選到 B。
  */
 export function load(d) {
   const out = [], same = new Map(), codes = new Map();
-  for (const [kind, b, s, code, name, price, filed, note] of d.c) {
+  for (const [kind, b, s, code, name, price, filed, from, last, note] of d.c) {
     const brand = d.b[b], series = d.s[s] ?? '', maker = MAKER[brand.replace(/\(.*/, '')] ?? '', [model, spec] = split(name), p = JSON.stringify(price);
     const key = norm(`${brand} ${maker} ${series} ${name}`), twin = `${kind}|${b}|${name}|${p}`, id = `${kind}-${code}`, l = codes.get(id) ?? codes.set(id, []).get(id);
-    if (same.has(twin)) { const x = same.get(twin); if (filed > x.filed) x.filed = filed; x.key += ` ${key}`; if (!l.includes(x)) l.push(x); continue; }
+    if (same.has(twin)) { const x = same.get(twin); if (filed > x.filed) x.filed = filed; x.from = Math.min(x.from, from); x.last = Math.max(x.last, last); x.key += ` ${key}`; if (!l.includes(x)) l.push(x); continue; }
     const old = l.find((x) => x.p === p), car = old ?? { id: l.length ? `${id}-${l.length + 1}` : id, was: [] };
     if (old) old.was.push(old.model);
-    Object.assign(car, { kind, brand: brand.replace(/\((.*)\)$/, '（$1）'), maker, name, model, spec, p, prices: Array.isArray(price) ? price : null, price: Array.isArray(price) ? 0 : price, filed, note: note ?? '', key: `${old ? `${old.key} ` : ''}${key}` });
+    Object.assign(car, { kind, brand: brand.replace(/\((.*)\)$/, '（$1）'), maker, name, model, spec, p, prices: Array.isArray(price) ? price : null, price: Array.isArray(price) ? 0 : price, filed, from: old ? Math.min(old.from, from) : from, last: old ? Math.max(old.last, last) : last, note: note ?? '', key: `${old ? `${old.key} ` : ''}${key}` });
     if (!old) { out.push(car); l.push(car); }
     same.set(twin, car);
   }
@@ -47,15 +47,15 @@ export function priceAt(car, year, base) {
 }
 
 /**
- * 找車款：每個詞都要出現，新建檔的在前。
- * 官方不會刪掉停產的車，所以有出廠年時分成兩份：near 是出廠前五年內建檔的，far 是更早或更晚的。
+ * 找車款：每個詞都要出現。有出廠年時依「那一年有沒有在賣」分組，最可能的在前：
+ * now 那一年有登錄、調價或換款；prev 最近一次是前一年；old 更早之後就沒有動靜；later 那一年之後才有。
  */
 export function find(list, q, { kind = 0, year = 0 } = {}) {
-  const w = words(q); if (!w.length) return { near: [], far: [] };
-  const l = list.filter((c) => c.kind === kind && w.every((x) => c.key.includes(x))).sort((a, b) => b.filed.localeCompare(a.filed));
-  if (!year) return { near: l, far: [] };
-  const ok = (c) => { const y = +c.filed.slice(0, 4); return y <= year && y >= year - 5; }, near = l.filter(ok);
-  return near.length ? { near, far: l.filter((c) => !ok(c)) } : { near: l, far: [] };
+  const w = words(q), r = { now: [], prev: [], old: [], later: [] }; if (!w.length) return r;
+  const l = list.filter((c) => c.kind === kind && w.every((x) => c.key.includes(x))).sort((a, b) => b.last - a.last || b.filed.localeCompare(a.filed));
+  for (const c of l) r[!year || (c.from <= year && c.last >= year) ? 'now' : c.from > year ? 'later' : c.last === year - 1 ? 'prev' : 'old'].push(c);
+  r.later.sort((a, b) => a.from - b.from);
+  return r;
 }
 
 /** 出廠到現在滿幾個月。未來的年月回傳負數。 */

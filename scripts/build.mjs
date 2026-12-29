@@ -242,7 +242,7 @@ if (deals) await put('deals.json', JSON.stringify(deals));
     const fresh = {}; for (const r of j1) if (r[4][4] && !r[4].slice(0, 4).some(Boolean)) { const y = r[5].slice(0, 4); fresh[y] = (fresh[y] ?? 0) + 1; }
     const base = +(Object.entries(fresh).sort((a, b) => b[1] - a[1])[0]?.[0] ?? today.slice(0, 4));
     const B = new Map(brands), S = new Map(series.map(([b, s, n]) => [b + s, n])), bs = [], ss = [], at = (l, v) => { const i = l.indexOf(v); return i < 0 ? l.push(v) - 1 : i; };
-    const c = [[0, j1], [1, j4], [2, j2]].flatMap(([k, l]) => l.map(([b, s, code, name, price, filed, note]) => [k, at(bs, B.get(b) ?? '其他'), at(ss, S.get(b + s) ?? ''), code, name, price, filed, ...(note ? [note] : [])]));
+    const c = [[0, j1], [1, j4], [2, j2]].flatMap(([k, l]) => l.map(([b, s, code, name, price, filed, note, from, last]) => [k, at(bs, B.get(b) ?? '其他'), at(ss, S.get(b + s) ?? ''), code, name, price, filed, from, last, ...(note ? [note] : [])]));
     await mkdir(join(out, 'car'), { recursive: true });
     await put('car/all.json', JSON.stringify({ base, b: bs, s: ss, c }));
     console.log(`車輛重置價格 ${c.length} 款，本年度 ${base}`);

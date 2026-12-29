@@ -1,15 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { find as search, load, split, middle, monthsOld, priceAt, quotes, range, words, worth } from '../site/lib/cars.js';
-import { slimCar, slimMoto, slimTruck } from '../scripts/slim.mjs';
+import { carSpan, slimCar, slimMoto, slimTruck } from '../scripts/slim.mjs';
 
 const list = load({ b: ['國瑞(國產)', 'Honda(日本)'], s: ['COROLLA', ''], c: [
-  [0, 0, 0, '09-01-01-00', 'Corolla Altis 1.8 豪華', [0, 780000, 795000, 805000, 805000], '2023-04'],
-  [0, 0, 0, '09-01-02-00', 'Corolla Altis 舊款', [700000, 700000, 700000, 700000, 700000], '2010-05'],
-  [1, 1, 1, 'HA-00-01-00', 'CB350', 250000, '2022-01'],
+  [0, 0, 0, '09-01-01-00', 'Corolla Altis 1.8 豪華', [0, 780000, 795000, 805000, 805000], '2023-04', 2023, 2025],
+  [0, 0, 0, '09-01-02-00', 'Corolla Altis 舊款', [700000, 700000, 700000, 700000, 700000], '2010-05', 2010, 2013],
+  [1, 1, 1, 'HA-00-01-00', 'CB350', 250000, '2022-01', 2022, 2022],
 ] });
 
-const find = (...a) => search(...a).near;
+const find = (...a) => search(...a).now;
 
 test('用品牌名稱找得到國產廠牌，中英文黏在一起也可以', () => {
   assert.deepEqual(words('豐田altis 1.8'), ['豐田', 'altis', '1.8']);
@@ -18,16 +18,23 @@ test('用品牌名稱找得到國產廠牌，中英文黏在一起也可以', ()
   assert.equal(find(list, 'altis', { kind: 1 }).length, 0);
   assert.equal(find(list, '  ').length, 0);
 });
-test('有出廠年時，只先列那幾年建檔的，其他的不刪、另外放', () => {
-  const r = search(list, 'altis', { year: 2024 });
-  assert.deepEqual([r.near.map((c) => c.filed), r.far.map((c) => c.filed)], [['2023-04'], ['2010-05']]);
-  assert.equal(find(list, 'altis', { year: 2015 })[0].filed, '2010-05');
-  assert.equal(find(list, 'altis', { year: 2000 }).length, 2, '那幾年都沒有就全部列出');
+test('依出廠年分組：那一年有動靜的在前，停售和還沒推出的另外放', () => {
+  const g = (y) => { const r = search(list, 'altis', { year: y }); return Object.fromEntries(Object.entries(r).map(([k, l]) => [k, l.map((c) => c.from)])); };
+  assert.deepEqual(g(2024), { now: [2023], prev: [], old: [2010], later: [] });
+  assert.deepEqual(g(2026), { now: [], prev: [2023], old: [2010], later: [] });
+  assert.deepEqual(g(2012), { now: [2010], prev: [], old: [], later: [2023] });
+  assert.equal(search(list, 'altis').now.length, 2, '沒選年份就全部列出');
+});
+test('有資料的期間：回建往前推、換款與調價往後推，更正和十年後的整理不算', () => {
+  assert.deepEqual(carSpan('2019-03', '20260201', '26.01.13_型式:Y23FV HE -> 5D3BV AD 24.12.04_型式:AE -> BE'), [2019, 2026]);
+  assert.deepEqual(carSpan('2013-03', '', '26.11.17_依監理站出廠年月回建至2012年價格 23.04.13_排氣量更正'), [2012, 2013]);
+  assert.deepEqual(carSpan('2024-04', '', '24.04.11_依監理站出廠年月回建2023年價格 25.08.08_型式更正'), [2023, 2024]);
+  assert.deepEqual(carSpan('1996-02', '', '26.08.13_型式:Prelude -> PRELUDE'), [1996, 1996]);
 });
 test('同代號不同價格是兩款車，編號不能相同；只改名稱的合成一筆並留舊名', () => {
   const p = [0, 0, 1, 1, 1], l = load({ b: ['Mini(英國)'], s: [''], c: [
-    [0, 0, 0, 'X', 'MINI C 1499c.c. 3D 4人座', p, '2024-03'], [0, 0, 0, 'X', 'MINI Cooper C 1499c.c. 3D 4人座', p, '2024-03'],
-    [0, 0, 0, 'X', 'MINI Cooper C 1499c.c. 3D 4人座', [0, 0, 2, 2, 2], '2024-03'], [0, 0, 0, 'Y', 'MINI Cooper C 1499c.c. 3D 4人座', p, '2024-09'],
+    [0, 0, 0, 'X', 'MINI C 1499c.c. 3D 4人座', p, '2024-03', 2024, 2024], [0, 0, 0, 'X', 'MINI Cooper C 1499c.c. 3D 4人座', p, '2024-03', 2024, 2026],
+    [0, 0, 0, 'X', 'MINI Cooper C 1499c.c. 3D 4人座', [0, 0, 2, 2, 2], '2024-03', 2024, 2024], [0, 0, 0, 'Y', 'MINI Cooper C 1499c.c. 3D 4人座', p, '2024-09', 2024, 2024],
   ] });
   assert.deepEqual(l.map((c) => [c.id, c.model, c.was, c.filed]), [['0-X', 'MINI Cooper C', ['MINI C'], '2024-09'], ['0-X-2', 'MINI Cooper C', [], '2024-03']]);
 });
@@ -57,8 +64,8 @@ test('行情以萬元計，看不懂的列出來不猜', () => {
 });
 test('原始檔整理：價格逐年對齊、底盤與改裝另外標明', () => {
   const k = { 廠牌代號: '09', 車系代號: '01', 車型代號: '02', 電動車代碼: '00', 建檔日期: '20230425' };
-  assert.deepEqual(slimCar([{ ...k, 廠牌型式: '速利 303 ＊', 前四年度重置價格_元: '', 前三年度重置價格_元: '1', 前二年度重置價格_元: '2', 前一年度重置價格_元: '3', 本年度重置價格_金額元新台幣_元: '4' }]), [['09', '01', '09-01-02-00', '速利 303', [0, 1, 2, 3, 4], '2023-04']]);
-  assert.deepEqual(slimMoto([{ ...k, 廠牌型式: 'A', 重置價格_金額元新台幣: '5' }])[0].slice(4), [5, '2023-04']);
+  assert.deepEqual(slimCar([{ ...k, 廠牌型式: '速利 303 ＊', 前四年度重置價格_元: '', 前三年度重置價格_元: '1', 前二年度重置價格_元: '2', 前一年度重置價格_元: '3', 本年度重置價格_金額元新台幣_元: '4' }]), [['09', '01', '09-01-02-00', '速利 303', [0, 1, 2, 3, 4], '2023-04', '', 2023, 2023]]);
+  assert.deepEqual(slimMoto([{ ...k, 廠牌型式: 'A', 重置價格_金額元新台幣: '5' }])[0].slice(4), [5, '2023-04', '', 2023, 2023]);
   assert.equal(slimTruck([{ ...k, 廠牌型式: 'B 26噸 底盤', 重置價格_金額元新台幣: '5', 修改原因: '廠代1，車價3萬+改裝0萬' }])[0][6], '只有底盤，不含車斗或車廂');
   assert.equal(slimTruck([{ ...k, 廠牌型式: 'B', 重置價格_金額元新台幣: '5', 修改原因: '廠代1，車價3萬+改裝12萬' }])[0][6], '含改裝 12 萬元');
   assert.equal(slimCar([{ ...k, 廠牌型式: '沒有價格' }]).length, 0);

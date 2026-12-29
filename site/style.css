@@ -5,7 +5,7 @@
 /* 基本 */
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
-html{scroll-padding-top:94px;-webkit-text-size-adjust:100%}
+html{--bar:60px;scroll-padding-top:calc(var(--bar) + 80px);-webkit-text-size-adjust:100%}
 body{--gut:max(4vw,16px,env(safe-area-inset-left,0px),env(safe-area-inset-right,0px),calc((100vw - 1240px)/2));margin:0;min-height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:15px/1.6 Schibsted,"PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;overflow-x:clip;overflow-wrap:anywhere}
 main{flex:1}main:focus,h2:focus{outline:0}
 a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:3px}
@@ -32,9 +32,10 @@ b,strong{font-weight:650}
 @media(prefers-reduced-motion:reduce){.loading::before,.busy svg{animation:none!important}}
 
 /* 藍色頂列 */
-header{background:var(--blue);color:var(--on-blue)}
+/* 選單永遠在畫面最上面：桌機把統計列捲走、留藍色選單；手機把標題列捲走、留分頁那一排。 */
+header{position:sticky;top:-35px;z-index:20;background:var(--blue);color:var(--on-blue)}
 header :focus-visible{outline-color:#fff}
-#strip{display:flex;gap:22px;margin-inline:calc(-1*var(--gut));padding:7px var(--gut);background:#0a1f5c33;font-size:13px;white-space:nowrap;overflow:hidden}
+#strip{box-sizing:border-box;height:35px;align-items:center;display:flex;gap:22px;margin-inline:calc(-1*var(--gut));padding:7px var(--gut);background:#0a1f5c33;font-size:13px;white-space:nowrap;overflow:hidden}
 #strip:empty{display:none}#strip b{margin-left:5px}#strip span:last-child{margin-left:auto}
 .top{display:flex;align-items:center;gap:0 28px;min-height:60px}
 .brand{display:flex;align-items:center;gap:9px;font-weight:650;font-size:16px;color:inherit;min-height:44px;white-space:nowrap}
@@ -113,7 +114,7 @@ button.link{min-height:44px;padding:0 4px;border:0;background:none;color:var(--l
 .who{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 20px;padding-block:20px 12px}
 .id{display:flex;flex-wrap:wrap;gap:0 14px;margin:2px 0 0;color:var(--mute)}
 .acts{display:flex;gap:8px}.acts button{min-height:44px;padding:0 14px;font-weight:400;background:var(--panel);border:1px solid var(--line);color:var(--ink);border-radius:9px}
-.tools{position:sticky;top:0;z-index:2;margin:0 calc(-1*var(--gut)) 14px;padding:7px var(--gut);background:var(--bg);box-shadow:0 1px 0 var(--line);overflow-x:auto;scrollbar-width:none}
+.tools{position:sticky;top:var(--bar);z-index:2;margin:0 calc(-1*var(--gut)) 14px;padding:7px var(--gut);background:var(--bg);box-shadow:0 1px 0 var(--line);overflow-x:auto;scrollbar-width:none}
 .tools::-webkit-scrollbar{display:none}
 .tools nav{display:inline-flex;gap:2px;padding:3px;border-radius:11px;background:color-mix(in srgb,var(--line) 75%,var(--bg))}
 .tools nav button{min-height:44px;padding:0 14px;border-radius:9px;color:var(--mute);white-space:nowrap}
@@ -197,7 +198,7 @@ footer{margin-top:40px;padding-block:20px calc(40px + env(safe-area-inset-bottom
 
 @media(min-width:981px){
  /* 內頁把搜尋收進頂列右側 */
- .hero.mini{position:absolute;z-index:4;right:calc(var(--gut) + 56px);top:0;width:330px;padding:0;background:none}
+ .hero.mini{position:sticky;z-index:21;top:-35px;display:flow-root;height:0;width:min(330px,calc(100vw - 2*var(--gut) - 690px));margin:-95px calc(var(--gut) + 56px) 95px auto;padding:0;background:none}
  .hero.mini #search{margin-top:44px}.hero.mini #search input{min-height:44px;padding-block:6px;border-color:transparent;box-shadow:none;background:#0a1f5c40;color:#fff}.hero.mini #search input::placeholder{color:#fff}
  .hero.mini #search input:focus{background:var(--panel);color:var(--ink)}
  .hero.mini #search button{top:0;right:0;background:none;color:#fff}.hero.mini #search input:focus~button{color:var(--on-tint)}
@@ -342,3 +343,5 @@ ul.deals b a{color:var(--ink)}ul.deals b a::after{color:var(--link)}ul.deals b a
 .rev small{font-size:13.5px;color:var(--mute)}
 @media screen and (min-width:761px){.calc .rev{grid-template-columns:repeat(3,minmax(0,1fr))}}
 #cf>#cr{flex:1 1 100%;width:100%}
+@media(max-width:760px){html{--bar:50px}header{top:-60px}}
+@media print{header,.tools{position:static}}
