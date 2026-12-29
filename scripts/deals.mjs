@@ -23,7 +23,7 @@ export const rocNum = (s) => { const m = /^(\d{2,3})(\d{2})(\d{2})$/.exec(s ?? '
 export function dealRow(r, city) {
   const date = rocNum(r['交易年月日']), kind = r['交易標的'], total = +r['總價元'] || 0;
   if (!date || !total || !kind || kind === '車位') return null;
-  const dist = nfkc(r['鄉鎮市區']), full = nfkc(r['土地位置建物門牌']).replace(/\s/g, ''), pre = [city + dist, dist, city].find((x) => full.startsWith(x)) ?? '';
+  const dist = nfkc(r['鄉鎮市區']), full = nfkc(r['土地位置建物門牌']).replace(/[\s\x00-\x1f\x7f]/g, ''), pre = [city + dist, dist, city].find((x) => full.startsWith(x)) ?? '';
   const addr = full.slice(pre.length), unit = Math.round(+r['單價元平方公尺'] || 0), bits = noteBits(r['備註'] ?? '');
   const n = (r['交易筆棟數'] ?? '').match(/土地(\d+)建物(\d+)車位(\d+)/) ?? [0, 1, 1, 0];
   if (kind === '土地') {

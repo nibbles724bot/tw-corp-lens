@@ -8,7 +8,7 @@ import { reconcile } from './lib/reconcile.js';
 import { lifeData, lifeSvg } from './lib/life.js';
 import { xlsx } from './lib/xlsx.js';
 import { fetchTenders } from './lib/tenders.js';
-import { PING, MIN_DEALS, HOUSE, HOUSE_HINT, LAND, H, G, AGES, noteTexts, roadOf, roadKey, ageOf, floors, summary, pickDeals, halves } from './lib/deals.js';
+import { PING, MIN_DEALS, HOUSE, HOUSE_HINT, LAND, H, G, AGES, noteTexts, roadOf, roadKey, ageOf, floors, summary, alike, topRoads, FEN, pickDeals, halves } from './lib/deals.js';
 
 const view = document.getElementById('view');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]).replace(/[\ue000-\uf8ff\u{f0000}-\u{10ffff}]/gu, '〓'); // 戶政造字沒有字型可顯示，用缺字符號代替，不留空白
@@ -260,7 +260,7 @@ async function home(q, alive = () => true) {
       : brand ? brandNote : shops.length ? `<p class="note">沒有這個名稱的公司，以下是獨資與合夥商號。</p><div id="hits"></div>` : `<h2>找不到「${esc(q)}」</h2>${/^\d{8}$/.test(banIn(q)) && !validBan(banIn(q)) ? '<p class="note">這組統編的檢查碼不對，可能打錯了一個數字。</p>' : /^\d{7}$|^\d{9,10}$/.test(num) ? `<p class="note">統編是 8 碼，你輸入了 ${num.length} 碼。</p>` : looseKey(q).length < 2 ? '<p class="note">這個字太籠統，請加上公司名稱的前兩個字。</p>' : ''}${near.length ? `<p>名稱開頭最接近的是：</p><ul class="rows found">${near.map(li).join('')}</ul>` : ''}<p>這裡收錄上市櫃與興櫃公司、有工廠登記或裁罰的公司，以及財政部稅籍資料裡的公司與營業中的商號。可以改用統編或名稱開頭的字查，或到 ${ext('https://findbiz.nat.gov.tw/', '經濟部商工登記公示資料')}確認正式名稱。</p>`;
   } else {
     const last = seen.get(), recent = db.ann.filter((a) => a.kind === 'equip' && a.status !== 'superseded').sort(newest).slice(0, 8);
-    body = `<div class="ways"><a href="#/check">${ICON('M9 6h11M9 12h11M9 18h11M3 6l1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2')}<b>名單健檢</b><span>貼上一串公司，一次比對分數與風險</span></a><a href="#/sources">${ICON('M4 6c0-4 16-4 16 0v12c0 4-16 4-16 0zM4 6c0 4 16 4 16 0M4 12c0 4 16 4 16 0')}<b>資料來源</b><span>更新時間、筆數與已知限制</span></a></div>
+    body = `<div class="ways"><a href="#/check">${ICON('M9 6h11M9 12h11M9 18h11M3 6l1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2')}<b>名單健檢</b><span>貼上一串公司，一次比對分數與風險</span></a><a href="#/deal">${ICON('M4 11l8-7 8 7M6 10v10h12V10M10 20v-6h4v6')}<b>成交行情</b><span>各地房子和土地近三年的成交價</span></a><a href="#/sources">${ICON('M4 6c0-4 16-4 16 0v12c0 4-16 4-16 0zM4 6c0 4 16 4 16 0M4 12c0 4 16 4 16 0')}<b>資料來源</b><span>更新時間、筆數與已知限制</span></a></div>
       ${last.length ? `<div><h2>最近看過</h2><div class="chips">${last.map((c) => `<a href="${link(c)}">${esc(c.name)}</a>`).join('')}<button class="link" id="forget">清除</button></div></div>` : ''}
       ${recent.length ? `<div class="wide"><h2>最近的設備採購公告</h2>${gap('mops')}${annRows(recent, true)}${shortSpan()}</div>` : ''}`;
     // 收錄量放最前面，像儀表板一樣先看到資料規模與狀態
@@ -370,7 +370,7 @@ const from = (...ids) => (!ids.some((x) => src(x)) ? '' : `<p class="sub">來源
 function shopPage(s) {
   title(s.name); seen.add(s);
   view.innerHTML = `<section class="hero mini wrap">${searchForm()}</section><section class="wrap"><div class="who"><h1>${esc(s.name)}</h1><p class="mute">${esc(s.org)}商號　統編 ${esc(s.ban)}</p></div></section>
-    <section class="body sheet"><div><h2>稅籍資料</h2>${facts([['稅籍', '營業中'], ['設立', esc(s.since)], ['資本額', s.capital ? money(s.capital) : ''], ['統一發票', s.noInvoice ? '免用' : '使用'], ['營業項目', esc(s.industry)], ['地址', s.address && `${esc(s.address)} ${map(s.address)}`]])}${from('shops')}</div>
+    <section class="body sheet"><div><h2>稅籍資料</h2>${facts([['稅籍', '營業中'], ['設立', esc(s.since)], ['資本額', s.capital ? money(s.capital) : ''], ['統一發票', s.noInvoice ? '免用' : '使用'], ['營業項目', esc(s.industry)], ['地址', s.address && `${esc(s.address)} ${map(s.address)}${nearDeal(s.address)}`]])}${from('shops')}</div>
     <div><h2>和公司不一樣的地方</h2><ul><li>${s.org === '有限合夥' ? '有限合夥有法人資格，由普通合夥人負無限責任。' : s.org === '合夥' ? '商號不是法人，合夥財產不夠還債時，由全體合夥人連帶負責。' : '商號不是法人，債務由負責人自己負責。'}</li><li>商號名稱全國可以重複，本站分不出裁罰或判決是哪一家的，所以不列，也不給健檢分數。沒有列出不代表沒有紀錄。</li></ul></div>
     <div><h2>自己查</h2><ul class="outs"><li><a href="${esc(courtUrl(s.name))}" target="_blank" rel="noopener"><b>到司法院查判決</b><span>同名的商號也會出現，請核對地址或負責人</span></a></li><li><a href="${findbiz}" target="_blank" rel="noopener"><b>到商工登記公示資料查負責人</b><span>用統編 ${esc(s.ban)} 查，勾選「商業」</span></a></li></ul></div></section>`;
   bindSearch();
@@ -443,7 +443,7 @@ async function company(id, alive) {
     ['營業項目', tax?.industry && esc(tax.industry)],
     ['統一發票', tax?.noInvoice && '免用統一發票', '多半是每月營業額很小的營業人'],
     ['進出口', trade && esc(trade), biz.trade?.[0] ? `${esc(biz.trade[0])} 首次登記` : ''],
-    ['地址', tax?.address && esc(tax.address), tax?.address && `${map(tax.address)}${/.[區鄉鎮市]$/.test(areaOf(nfkc(tax.address))) ? ` <a class="nw" href="#/deal/${encodeURIComponent(areaOf(nfkc(tax.address)))}">附近成交行情</a>` : ''}`],
+    ['地址', tax?.address && esc(tax.address), tax?.address && `${map(tax.address)}${nearDeal(tax.address)}`],
     ['電話', rec.tel && `<a href="tel:${esc(rec.tel.replace(/(?:#|轉|分機).*$/, '').replace(/[^\d+]/g, ''))}">${esc(rec.tel)}</a>`],
     [`${c.market || '上市'}日期`, rec.on && esc(rec.on)],
     ['網站', c.web && ext(c.web, c.web.replace(/^https?:\/\/(www\.)?|\/$/g, ''))],
@@ -466,6 +466,7 @@ async function company(id, alive) {
   // 同址又同代表人的排最前面。
   const nearRows = near ? near[1].filter((x) => x[0] !== c.ban) : [], kin = nearRows.filter((x) => x[3] && x[3] === rep?.[0]), myMove = ev.find((e) => e[1] & EV.zone && !(e[1] & EV.start))?.[0];
   const gapOf = (x) => (x[4] && myMove ? Math.round(Math.abs(Date.parse(x[4]) - Date.parse(myMove)) / 864e5) : 99), mates = nearRows.filter((x) => gapOf(x) <= 30), first = [...new Set([...kin, ...mates])], nearList = [...first, ...nearRows.filter((x) => !first.includes(x)).slice(0, 30)];
+  const put = (dirs ?? []).reduce((a, x) => a + x.sh, 0);
   const life = lifeData({ ev, since, from: bizOk && db.meta.histFrom, capital: g?.paid || reg?.paid || reg?.capital || tax?.capital, today: today(), penalties });
   const lienCity = /^(?:台|臺)北市/.test(tax?.address ?? '') ? '台北市' : /^新北市/.test(tax?.address ?? '') ? '新北市' : /^(?:台|臺)南市/.test(tax?.address ?? '') ? '台南市' : '';
   const secs = [
@@ -486,7 +487,7 @@ async function company(id, alive) {
     sec('h-fac', '工廠', `工廠登記${n(factories.length)}`, factories.length && more(factories, (r) => `<ul class="rows">${r.map((x) => `<li><time>${esc(x.date || '')}</time><div>${esc(bare(x.name, c.name))}<p class="sub">${esc(x.address)}</p><p class="sub">${[x.no && `登記編號 ${esc(x.no)}`, esc(x.products || x.industry), x.boss && `<span class="nw">負責人 ${esc(x.boss)}</span>`, x.address && map(x.address)].filter(Boolean).join('　')}</p></div><span></span></li>`).join('')}</ul>`, 6) + from('factory'), '沒有生產中的工廠', ['factory']),
     sec('h-lien', '擔保', `動產擔保登記${n(biz.lien?.length)}`, biz.lien && `<p class="mute">用設備借款或分期購買時會辦的登記，很常見，不計入健檢分數。${biz.lien.some((x) => x[1] >= 0) ? '金額是登記的擔保額度，不是目前欠款；同一筆債權可能登記好幾次，所以不加總。' : ''}${biz.lien.some((x) => x[1] < 0) ? '台南市的清冊沒有金額、到期與註銷資料，列出的可能已經結清。' : ''}</p>${more(biz.lien, (r) => `<ul class="rows">${r.map(([d, kd, who, amt, , end, city, no, what]) => `<li><time>${esc(d)}</time><div>${['動產抵押', '附條件買賣', '信託占有'][kd] ?? '動產擔保'}　${esc(who)}<p class="sub">${[what && esc(what), end && `到期 ${esc(end)}`, `${esc(city)}登記編號 ${esc(no)}`].filter(Boolean).join('　')}</p></div><span class="num">${amt ? money(amt) : ''}</span></li>`).join('')}</ul>`, 6)}${from('lien')}`, lienCity ? `${lienCity}的清冊沒有列名` : '', ['lien']),
     rec.board && sec('h-board', '董監事', `董監事持股（${int(rec.board.rows.length)}）`, `<p class="mute">${esc(rec.board.ym)} 申報。設質是把股票拿去擔保借款。</p>${more(rec.board.rows, (r) => `<ul class="rows found">${r.map(([t, nm, sh, pl]) => `<li><div>${esc(nm)}<p class="sub">${esc(t)}</p></div><span class="num">${!sh && /法人代表人/.test(t) ? '<span class="mute">由法人持股</span>' : `${int(sh)} 股`}${pl ? `<p class="sub mid">設質 ${sh ? `${Math.round((pl / sh) * 100)}%` : `${int(pl)} 股`}</p>` : ''}</span></li>`).join('')}</ul>`, 8)}${from('board')}`),
-    !rec.board && dirs?.length && sec('h-board', '董監事', `董監事與${tax.org === '有限公司' ? '出資' : '持股'}（${int(dirs.length)}）`, `<p class="mute">經濟部登記資料，每月更新。${tax.org === '有限公司' ? '金額是登記的出資額。' : '股數是登記時的數字，不一定是現在的持股。'}沒有當董監事的股東不在裡面。</p>${more(dirs, (r) => `<ul class="rows found">${r.map((x) => `<li><div>${esc(x.name)}${rep?.[0] === x.name ? ' <span class="tag">代表人</span>' : ''}<p class="sub">${esc(x.title)}${x.corp ? `　代表 ${esc(x.corp)}` : ''}</p></div><span class="num">${tax.org === '有限公司' ? (x.sh ? money(x.sh) : '<span class="mute">沒有登記出資</span>') : `${int(x.sh)} 股`}</span></li>`).join('')}</ul>`, 8)}${from('dirs')}`),
+    !rec.board && dirs?.length && sec('h-board', '董監事', `董監事與${tax.org === '有限公司' ? '出資' : '持股'}（${int(dirs.length)}）`, `<p class="mute">經濟部登記資料，每月更新。${tax.org === '有限公司' ? '金額是登記的出資額。' : '股數是登記時的數字，不一定是現在的持股。'}沒有當董監事的股東不在裡面。</p>${tax.org === '有限公司' && put && tax.capital >= put ? `<p>名單上的人合計出資 ${money(put)}，占資本額 ${+(put / tax.capital * 100).toFixed(1)}%${put < tax.capital ? '，其餘是其他股東出資' : ''}。</p>` : ''}${more(dirs, (r) => `<ul class="rows found">${r.map((x) => `<li><div>${esc(x.name)}${rep?.[0] === x.name ? ' <span class="tag">代表人</span>' : ''}<p class="sub">${esc(x.title)}${x.corp ? `　代表 <a href="#/s/${encodeURIComponent(x.corp)}">${esc(x.corp)}</a>` : ''}</p></div><span class="num">${tax.org === '有限公司' ? (x.sh ? money(x.sh) : '<span class="mute">沒有登記出資</span>') : `${int(x.sh)} 股`}</span></li>`).join('')}</ul>`, 8)}${from('dirs')}`),
     near && sec('h-near', '同址', `同一地址的其他公司${n(nearN)}`, nearN && `<p class="mute">門牌與樓層都相同的營業中公司。${nearN >= 20 ? '家數很多，常見於商務中心、會計事務所或共用辦公室。' : '可能是關係企業，也可能只是鄰居或前任租客。'}${kin.length ? `<b class="mid">其中 ${int(kin.length)} 家的代表人也同名</b>，很可能是關係企業。` : ''}${mates.length ? `<b class="mid">${int(mates.length)} 家和這家公司在 30 天內先後搬到別區</b>，可以問對方兩邊的關係。` : ''}</p>${more(nearList, (r) => `<ul class="rows found">${r.map(([b, nm, d, rn, mv]) => `<li><div><a href="#/c/${esc(b)}">${esc(nm)}</a><p class="sub">統編 ${esc(b)}${rn && rn === rep?.[0] ? `　<b class="mid">代表人同為 ${esc(rn)}</b>` : ''}</p>${gapOf([b, nm, d, rn, mv]) <= 30 ? `<p class="sub"><b class="mid">${esc(mv)} 也搬到別區</b>，${mv === myMove ? '同一天' : `相差 ${gapOf([b, nm, d, rn, mv])} 天`}</p>` : ''}</div><span class="mute">${d ? `${esc(String(d).slice(0, 7))} 設立` : ''}</span></li>`).join('')}</ul>`, 5)}${nearN > nearList.length ? `<p class="sub">其他公司只列最近設立的 30 家。</p>` : ''}${from('tax', ...(first.length ? ['history'] : []))}`, '沒有其他公司', ['tax']),
     { hid: 'h-ten', tab: '標案', dyn: 1, html: '<h2 id="h-ten">政府標案</h2><div id="tenders"></div>' },
     sec('h-good', '補助獎勵', `政府補助與獎勵${n(good.length)}`, good.length && more(good, (r) => `<ul class="rows">${r.map(([d, t, w, m]) => `<li><time>${esc(d)}</time><div>${esc(t)}<p class="sub">${esc(w)}</p></div><span class="num">${m ? money(m) : ''}</span></li>`).join('')}</ul>`, 6) + from(...(biz.sub ? ['subsidy'] : []), ...(biz.good ? ['award'] : [])), '沒有列名（SBIR 未納入）', ['subsidy', 'award']),
@@ -655,29 +656,31 @@ function check() {
 }
 
 // ── 成交行情：內政部實價登錄
+const nearDeal = (a) => { const x = areaOf(nfkc(a ?? '')); return /.[區鄉鎮市]$/.test(x) ? ` <a class="nw" href="#/deal/${encodeURIComponent(x)}">附近成交行情</a>` : ''; };
 const wan = (v) => (v >= 1e8 ? `${int(+(v / 1e8).toFixed(2))} 億` : v >= 1e5 ? `${int(+(v / 1e4).toFixed(1))} 萬` : v >= 1e4 ? `${int(+(v / 1e4).toFixed(2))} 萬` : `${int(Math.round(v))} `);
 /** 同單位的範圍只寫一次單位：98.7～153 萬。 */
-const wanRange = (a, b) => { const x = wan(a), y = wan(b), ux = x.split(' ')[1], uy = y.split(' ')[1]; return ux === uy ? `${x.split(' ')[0]}～${y}` : `${x}～${y}`; };
+const wanRange = (a, b) => { if (b >= 1e7 && b < 1e8) { a = Math.round(a / 1e4) * 1e4; b = Math.round(b / 1e4) * 1e4; } const x = wan(a), y = wan(b), ux = x.split(' ')[1], uy = y.split(' ')[1]; return ux === uy ? `${x.split(' ')[0]}～${y}` : `${x}${ux ? '' : '元'}～${y}`; };
 const day = (n) => `${String(n).slice(0, 4)}-${String(n).slice(4, 6)}-${String(n).slice(6)}`;
 const ping = (m2) => +(m2 / PING).toFixed(m2 < 33 ? 2 : 1);
 const yearsAgo = (n) => +today().replace(/-/g, '') - n * 10000;
 async function deal(alive) {
-  const [, , a0 = '', k0 = '', r0 = ''] = location.hash.split('/'), dec = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+  const [, , a0 = '', k0 = '', r0 = '', q0 = ''] = location.hash.split('/'), dec = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
   const idx = await lazy('deals.json');
   if (!alive()) return;
   const want = nfkc(dec(a0)), c0 = idx.cities.find(([c]) => want.startsWith(c)), all = new Map(idx.cities);
   // 路名與坪數留在網址或畫面上，換條件時不必重填。
-  const st = { city: c0?.[0] ?? '', dist: c0?.[1].find(([d]) => d === c0[0] || d === want.slice(c0[0].length))?.[0] ?? '', land: k0 === 'land', road: dec(r0), type: -1, age: 0, years: 1, size: '' };
+  const st = { city: c0?.[0] ?? '', dist: c0?.[1].find(([d]) => d === c0[0] || d === want.slice(c0[0].length))?.[0] ?? '', land: k0 === 'land', road: dec(r0), type: -1, age: 0, years: 1, size: '', sort: '' };
+  { const q = new URLSearchParams(q0), n = (k, max) => (/^\d$/.test(q.get(k) ?? '') && +q.get(k) <= max ? +q.get(k) : null); st.type = n('t', 7) ?? -1; st.age = n('a', AGES.length - 1) ?? 0; st.years = n('y', 3) || 1; if (+q.get('s') > 0) st.size = q.get('s'); if (/^(?:hi|lo|like)$/.test(q.get('o'))) st.sort = q.get('o'); }
   const opt = (list, v) => list.map(([k, t]) => `<option value="${esc(k)}"${String(k) === String(v) ? ' selected' : ''}>${esc(t)}</option>`).join('');
   view.innerHTML = `<section class="head wrap"><h1>成交行情</h1><p>房子和土地近三年的實際成交，資料來自內政部實價登錄。這是別人的成交價，不是估價結果。</p></section>
     <section class="body"><form class="card deal" id="df">
       <label>縣市<select id="dc"><option value="">選擇縣市</option>${opt(idx.cities.map(([c]) => [c, c]), st.city)}</select></label>
       <label>行政區<select id="dd"></select></label>
       <label>種類<select id="dk">${opt([['house', '房子'], ['land', '土地']], st.land ? 'land' : 'house')}</select></label>
-      <label>成交期間<select id="dy">${opt([[1, '近 1 年'], [2, '近 2 年'], [3, '近 3 年']], 1)}</select></label>
+      <label>成交期間<select id="dy">${opt([[1, '近 1 年'], [2, '近 2 年'], [3, '近 3 年']], st.years)}</select></label>
       <label class="grow"><span id="drl"></span><input type="search" id="dr" list="drs" autocomplete="off" enterkeyhint="search" value="${esc(st.road)}"></label><datalist id="drs"></datalist>
-      <label id="dal">屋齡<select id="da">${opt(AGES.map(([t], i) => [i, t]), 0)}</select></label>
-      <label>坪數（選填）<input type="number" id="ds" min="0.1" max="100000" step="any" inputmode="decimal" placeholder="例如 30"></label>
+      <label id="dal">屋齡<select id="da">${opt(AGES.map(([t], i) => [i, t]), st.age)}</select></label>
+      <label>坪數（選填）<input type="number" id="ds" min="0.1" max="100000" step="any" inputmode="decimal" placeholder="例如 30" value="${esc(st.size)}"></label>
     </form></section><section class="body sheet" id="dres" aria-live="polite"></section>`;
   const $ = (id) => document.getElementById(id), box = $('dres');
   let turn = 0;
@@ -685,7 +688,9 @@ async function deal(alive) {
   const paint = async () => {
     const my = ++turn, cell = (all.get(st.city) ?? []).find(([d]) => d === st.dist), land = st.land, X = land ? G : H, area = st.dist === st.city ? st.city : st.city + st.dist;
     $('drl').textContent = land ? '地段（選填）' : '路名（選填）'; $('dr').placeholder = land ? '例如 光華段' : '例如 中正路'; $('dal').hidden = land;
-    const url = cell ? `#/deal/${encodeURIComponent(area)}/${land ? 'land' : 'house'}${st.road ? `/${encodeURIComponent(st.road)}` : ''}` : '#/deal';
+    // 條件都放在網址，重新整理、上一頁或分享給別人時不會跑掉。
+    const link = (road) => { const q = new URLSearchParams(Object.entries({ y: st.years > 1 && st.years, a: !land && st.age, t: st.type >= 0 && String(st.type), s: +st.size > 0 && st.size, o: st.sort }).filter((x) => x[1])).toString(); return `#/deal/${encodeURIComponent(area)}/${land ? 'land' : 'house'}${road || q ? `/${encodeURIComponent(road)}` : ''}${q ? `/${q}` : ''}`; };
+    const url = cell ? link(st.road) : '#/deal';
     if (location.hash !== url) { history.replaceState({ seen: 1 }, '', url); here = location.hash; }
     if (!cell) { box.innerHTML = `<p class="note">選好縣市和行政區就會列出成交紀錄。收錄 ${int(idx.houses)} 筆房子、${int(idx.lands)} 筆土地，成交日從 ${idx.from} 起，${idx.to} 前完成登記。</p>`; title('成交行情'); return; }
     let rows;
@@ -706,32 +711,42 @@ async function deal(alive) {
     const val = (r) => (whole ? r[X.p] : r[X.u] * PING), sum = summary(got.use.map(val)), per = whole ? summary(got.use.map((r) => r[X.u] * PING)) : null, ws = wide && summary(wide.map(val));
     const cond = [area, road, NAMES[type], !land && st.age ? `屋齡 ${AGES[st.age][0]}` : '', `近 ${st.years} 年`].filter(Boolean).join('・');
     title(`${area}${road}${NAMES[type]}成交行情`);
-    const u = whole ? '元' : '元／坪', size = +st.size > 0 ? +st.size : 0, est = size && !whole && sum.mid;
+    const u = '元', size = +st.size > 0 ? +st.size : 0, est = size && !whole && sum.mid;
     const tile = (cls, t, v, sub) => `<div class="kpi ${cls}"><span>${t}</span><b>${v}</b><p>${sub}</p></div>`;
+    const m2 = (a) => (a < PING ? `${int(a)} 平方公尺` : `${int(ping(a))} 坪`);
     const li = (r, reasons) => {
       const extra = noteTexts(r[X.m]).filter((t) => !reasons?.includes(t));
-      const facts = land ? [`${int(ping(r[G.l]))} 坪`, r[G.z], r[G.n] > 1 ? `${r[G.n]} 筆土地合併買賣` : ''] : [`${int(ping(r[H.b]))} 坪`, type === 3 && r[H.l] ? `土地 ${int(ping(r[H.l]))} 坪` : '', r[H.y] ? (ageOf(r) <= 0 ? '新成屋或預售' : `屋齡 ${ageOf(r)} 年`) : '', floors(r[H.f]) ? `共 ${floors(r[H.f])} 層` : '', r[H.r] ? r[H.r].replace(/^(\d+)-(\d+)-(\d+)$/, '$1 房 $2 廳 $3 衛') : '', r[H.w], r[H.n] > 1 ? `${r[H.n]} 戶合併買賣` : '', r[H.k] === 1 ? `含車位 ${wan(r[H.c])}元` : ''];
-      return `<li><time>${day(r[X.d])}</time><div><b>${esc(r[X.a])}</b><p class="sub fl"><span class="dt">${day(r[X.d])}</span>${facts.filter(Boolean).map((t) => `<span>${esc(t)}</span>`).join('')}</p>${reasons || extra.length ? `<p class="sub nt">${(reasons ?? []).map((t) => `<span class="tag warn">${esc(t)}</span>`).join('')}${extra.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</p>` : ''}</div><span class="num">${wan(r[X.p])}元${r[X.u] ? `<small>每坪 ${wan(r[X.u] * PING)}元</small>` : ''}</span></li>`;
+      const facts = land ? [m2(r[G.l]), r[G.z], r[G.n] > 1 ? `${r[G.n]} 筆土地合併買賣` : ''] : [m2(r[H.b]), type === 3 && r[H.l] ? `土地 ${m2(r[H.l])}` : '', r[H.y] ? (ageOf(r) <= 0 ? '新成屋或預售' : `屋齡 ${ageOf(r)} 年`) : '', floors(r[H.f]) ? `共 ${floors(r[H.f])} 層` : '', r[H.r] ? r[H.r].replace(/^(\d+)-(\d+)-(\d+)$/, '$1 房 $2 廳 $3 衛') : '', r[H.w], r[H.n] > 1 ? `${r[H.n]} 戶合併買賣` : '', r[H.k] === 1 ? `含車位 ${wan(r[H.c])}元` : ''];
+      return `<li><time>${day(r[X.d])}</time><div><b>${land ? esc(r[X.a]) : ext(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(area + r[X.a])}`, r[X.a])}</b><p class="sub fl"><span class="dt">${day(r[X.d])}</span>${facts.filter(Boolean).map((t) => `<span>${esc(t)}</span>`).join('')}</p>${reasons || extra.length ? `<p class="sub nt">${(reasons ?? []).map((t) => `<span class="tag warn">${esc(t)}</span>`).join('')}${extra.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</p>` : ''}</div><span class="num">${wan(r[X.p])}元${r[X.u] ? `<small>每坪 ${wan(r[X.u] * PING)}元</small>` : ''}</span></li>`;
     };
     const list = (l, id, draw) => (l.length ? `<ul class="rows deals">${l.slice(0, 20).map(draw).join('')}</ul>${l.length > 20 ? `<button class="plain" data-more="${id}">再看 ${Math.min(50, l.length - 20)} 筆</button>` : ''}` : '');
-    const hv = halves(got.use, land).filter(([, s]) => s.mid), few = !sum.mid;
-    box.innerHTML = `<div class="bare figures pick" role="group" aria-label="${land ? '土地分區' : '房屋型態'}">${NAMES.map((t, i) => (count[i] ? `<button data-t="${i}" aria-pressed="${i === type}"${land ? '' : ` title="${HOUSE_HINT[i]}"`}><span>${t}</span><b>${int(count[i])}</b></button>` : '')).join('')}</div>
+    const hv = halves(got.use, land).filter(([, s]) => s.mid), few = !sum.mid, half = (d) => `${Math.floor(d / 1e4)} ${d % 1e4 < 701 ? '上' : '下'}半年`, nowD = +today().replace(/-/g, '');
+    const near2 = size && !whole ? summary(alike(got.use, size, land).map(val)) : null, roads = road || whole ? [] : topRoads(got.use, land);
+    const topSkip = [...got.skip.reduce((m, [, w]) => (w.forEach((x) => m.set(x, (m.get(x) ?? 0) + 1)), m), new Map())].sort((a, b) => b[1] - a[1]);
+    const pv = (r) => r[X.l && land ? X.l : X.b] / PING, sorted = st.sort === 'like' && !size ? got.use : { hi: () => [...got.use].sort((a, b) => val(b) - val(a)), lo: () => [...got.use].sort((a, b) => val(a) - val(b)), like: () => [...got.use].sort((a, b) => Math.abs(pv(a) - size) - Math.abs(pv(b) - size)) }[st.sort]?.() ?? got.use;
+    box.innerHTML = `<div class="bare figures pick" data-n="${count.filter(Boolean).length}" role="group" aria-label="${land ? '土地分區' : '房屋型態'}">${NAMES.map((t, i) => (count[i] ? `<button data-t="${i}" aria-pressed="${i === type}"${land ? '' : ` title="${HOUSE_HINT[i]}"`}><span>${t === '道路與公共設施' ? '道路公設' : t}</span><b>${int(count[i])}</b></button>` : '')).join('')}</div>
       ${!near.use.length && !near.skip.length ? `<div><h2>沒有符合的成交紀錄</h2><p>${road ? `「${esc(road)}」在${esc(area)}近 ${st.years} 年沒有符合條件的成交。可以改短路名、清空路名看全區，或把期間拉長。` : '把期間拉長，或把屋齡改成不限再看看。'}</p></div>` : `
       <div class="paper">${paperHead('成交行情報告')}<h1>${esc(cond)}</h1><p class="mute">資料來源：內政部實價登錄，${esc(idx.to)} 前完成登記的案件。這是別人的成交價，不是估價結果。</p></div>
       <div class="bare kpis">${tile('main', whole ? '總價中間值' : '每坪中間值', few ? '筆數太少' : `${wan(sum.mid)}<small>${u}</small>`, few ? `只有 ${sum.n} 筆可比，少於 ${MIN_DEALS} 筆不給數字` : '一半比這個高，一半比這個低')}
-      ${tile('in', '常見範圍', few ? '—' : `${wanRange(sum.low, sum.high)}<small>${u}</small>`, few ? '' : '中間一半的成交落在這裡')}
-      ${whole && per.mid ? tile('in', '每坪中間值', `${wan(per.mid)}<small>元／坪</small>`, '總價除以建物坪數，已含土地價') : ''}
-      ${tile(few ? 'no' : sum.n < 10 ? 'hm' : 'ok', '計入筆數', `${int(sum.n)}<small>筆</small>`, `${got.skip.length ? `另有 ${int(got.skip.length)} 筆不計入` : '沒有排除任何一筆'}${!few && sum.n < 10 ? '，筆數偏少' : ''}`)}
-      ${road ? tile('in', '全區同類', ws.mid ? `${wan(ws.mid)}<small>${u}</small>` : '筆數太少', `${esc(st.dist)}共 ${int(ws.n)} 筆`) : ''}
-      ${est ? tile('in', `${int(size)} 坪換算`, `${wanRange(Math.round(sum.low * size / 1e4) * 1e4, Math.round(sum.high * size / 1e4) * 1e4)}<small>元</small>`, `坪數乘上常見範圍${land ? '' : '，不含車位'}；不是估價`) : ''}</div>
-      <div><div class="bar"><h2 class="cond">${esc(cond)}</h2><span class="btns"><button class="plain" id="dx">下載 Excel</button><button class="plain" data-print>匯出 PDF</button></span></div>
-      <p class="mute">${few ? `筆數太少，中間值沒有參考價值。${st.years < 3 ? '可以把期間拉長' : ''}${st.years < 3 && road ? '，或' : ''}${road ? '清空路名看全區' : ''}${st.years < 3 || road ? '。' : ''}` : ''}${size && whole ? '透天厝的價格主要看土地，不用坪數換算。' : ''}${land ? '土地的單價受臨路、地形和分區影響很大，只能當起點。' : '每坪價格用權狀面積算，車位有另列價格的已經扣掉。'}實價登錄約晚一到兩個月，最近的筆數會偏少。</p>
-      ${hv.length > 1 && !whole ? `<table class="half"><thead><tr><th scope="col">成交時間</th><th scope="col" class="num">每坪中間值</th><th scope="col" class="num">筆數</th></tr></thead><tbody>${hv.map(([k, s]) => `<tr><td>${k}</td><td class="num">${wan(s.mid)}元</td><td class="num">${int(s.n)}</td></tr>`).join('')}</tbody></table>` : ''}</div>
-      <div><h2>計入的成交（${int(got.use.length)}）</h2>${list(got.use, 'use', (r) => li(r)) || '<p class="mute">沒有可以計入的成交。</p>'}</div>
-      ${got.skip.length ? `<div><h2>不計入的成交（${int(got.skip.length)}）</h2><p class="mute">價格可能不是一般市價，或沒辦法換算成可比的單價。只有官方欄位或備註寫明的才排除，原因寫在每一筆下面。</p><p>${[...got.skip.reduce((m, [, w]) => (w.forEach((x) => m.set(x, (m.get(x) ?? 0) + 1)), m), new Map())].sort((a, b) => b[1] - a[1]).map(([t, n]) => `<span class="nw">${esc(t)} ${int(n)} 筆</span>`).join('、')}</p>${list(got.skip, 'skip', ([r, w]) => li(r, w))}</div>` : ''}
+      ${tile('in', whole ? '常見總價' : '每坪常見範圍', few ? '—' : `${wanRange(sum.low, sum.high)}<small>${u}</small>`, few ? '' : '中間一半的成交落在這裡')}
+      ${whole && per.mid ? tile('in', '每坪中間值', `${wan(per.mid)}<small>元</small>`, '總價除以建物坪數，已含土地價') : ''}
+      ${tile(few ? 'no' : sum.n < 10 ? 'hm' : 'ok', '計入筆數', `${int(sum.n)}<small>筆</small>`, `${got.skip.length ? `另有 ${int(got.skip.length)} 筆不計入，${topSkip.length > 1 ? '最多是' : '原因是'}「${esc(topSkip[0][0])}」` : '沒有排除任何一筆'}${!few && sum.n < 10 ? '，筆數偏少' : ''}`)}
+      ${road ? tile('in', whole ? '全區同類總價' : '全區同類每坪', ws.mid ? `${wan(ws.mid)}<small>${u}</small>` : '筆數太少', `${esc(st.dist)}共 ${int(ws.n)} 筆`) : ''}
+      ${est ? tile('in', `${int(size)} 坪換算`, `${wanRange(Math.round(sum.low * size / 1e4) * 1e4, Math.round(sum.high * size / 1e4) * 1e4)}<small>元</small>`, `坪數乘上常見範圍${land ? '' : '，不含車位'}；不是估價`) : ''}
+      ${near2 ? tile('in', '坪數相近的每坪', near2.mid ? `${wan(near2.mid)}<small>元</small>` : '筆數太少', `${int(Math.round(size * 0.7))}～${int(Math.round(size * 1.3))} 坪共 ${int(near2.n)} 筆`) : ''}
+      ${land && type === 3 && !few ? tile('in', '每分中間值', `${wan(sum.mid * FEN)}<small>元</small>`, '一分約 293.4 坪') : ''}</div>
+      <div><div class="bar"><h2 class="cond">${cond.split('・').map((t) => `<span class="nw">${esc(t)}</span>`).join('・<wbr>')}</h2><span class="btns"><button class="plain" id="dx">下載 Excel</button><button class="plain" data-print>匯出 PDF</button></span></div>
+      <p class="mute">${few ? '筆數太少，中間值沒有參考價值。' : ''}${size && whole ? '透天厝的價格主要看土地，不用坪數換算。' : ''}${land ? '土地的單價受臨路、地形和分區影響很大，只能當起點。' : '每坪價格用權狀面積算，車位有另列價格的已經扣掉。'}實價登錄約晚一到兩個月，最近的筆數會偏少。</p>
+      ${few && (st.years < 3 || road) ? `<p class="btns">${st.years < 3 ? '<button class="plain" data-wide="y">改看近 3 年</button>' : ''}${road ? '<button class="plain" data-wide="r">改看全區</button>' : ''}</p>` : ''}
+      <div class="duo">${hv.length > 1 && !whole ? `<table class="half"><thead><tr><th scope="col">成交時間</th><th scope="col" class="num">每坪中間值</th><th scope="col" class="num">筆數</th></tr></thead><tbody>${hv.map(([k, s]) => `<tr><td>${k}${k === half(from) && ![101, 701].includes(from % 1e4) ? `<span class="mute">（${day(from).slice(5)} 起）</span>` : k === half(nowD) ? '<span class="mute">（還在增加）</span>' : ''}</td><td class="num">${wan(s.mid)}元</td><td class="num">${int(s.n)}</td></tr>`).join('')}</tbody></table>` : ''}
+      ${roads.length > 1 ? `<table class="half"><thead><tr><th scope="col">成交最多的${land ? '地段' : '路段'}</th><th scope="col" class="num">每坪中間值</th><th scope="col" class="num">筆數</th></tr></thead><tbody>${roads.map(([k, l]) => `<tr><td><a href="${esc(link(k))}">${esc(k)}</a></td><td class="num">${wan(summary(l.map(val)).mid)}元</td><td class="num">${int(l.length)}</td></tr>`).join('')}</tbody></table>` : ''}</div></div>
+      <div><div class="bar"><h2>計入的成交（${int(got.use.length)}）</h2>${got.use.length > 1 ? `<label class="sort"><select id="so" aria-label="排序">${opt([['', '最新的在前'], ['hi', whole ? '總價高到低' : '每坪高到低'], ['lo', whole ? '總價低到高' : '每坪低到高'], ...(size ? [['like', '坪數最接近']] : [])], st.sort)}</select></label>` : ''}</div>${list(sorted, 'use', (r) => li(r)) || '<p class="mute">沒有可以計入的成交。</p>'}</div>
+      ${got.skip.length ? `<div><h2>不計入的成交（${int(got.skip.length)}）</h2><p class="mute">價格可能不是一般市價，或沒辦法換算成可比的單價。只有官方欄位或備註寫明的才排除，原因寫在每一筆下面。</p><p>${topSkip.map(([t, n]) => `<span class="nw">${esc(t)} ${int(n)} 筆</span>`).join('、')}</p>${list(got.skip, 'skip', ([r, w]) => li(r, w))}</div>` : ''}
       <div><h2>怎麼對回原始資料</h2><p>到${ext('https://lvr.land.moi.gov.tw/', '內政部實價登錄查詢網')}，用同樣的行政區、路名和成交年月查，就能找到同一筆。原始檔在${ext('https://plvr.land.moi.gov.tw/DownloadOpenData', '實價登錄資料下載')}。</p><p>這裡查不到產權和抵押權，要用地號或建號申請${ext('https://ep.land.nat.gov.tw/', '地政電子謄本')}。</p></div>`}`;
     box.querySelectorAll('[data-t]').forEach((b) => { b.onclick = () => { st.type = +b.dataset.t; paint(); }; });
-    const L = { use: [got.use, (r) => li(r)], skip: [got.skip, ([r, w]) => li(r, w)] };
+    if ($('so')) $('so').onchange = (e) => { st.sort = e.target.value; paint().then(() => $('so')?.focus({ preventScroll: true })); };
+    box.querySelectorAll('[data-wide]').forEach((b) => { b.onclick = () => { if (b.dataset.wide === 'y') { st.years = 3; $('dy').value = 3; } else { st.road = ''; $('dr').value = ''; } paint(); }; });
+    const L = { use: [sorted, (r) => li(r)], skip: [got.skip, ([r, w]) => li(r, w)] };
     box.querySelectorAll('[data-more]').forEach((b) => { let n = 20; b.onclick = () => { const [l, draw] = L[b.dataset.more]; b.previousElementSibling.insertAdjacentHTML('beforeend', l.slice(n, n + 50).map(draw).join('')); n += 50; if (n >= l.length) b.remove(); else b.textContent = `再看 ${Math.min(50, l.length - n)} 筆`; }; });
     if ($('dx')) $('dx').onclick = () => {
       const all = [...got.use.map((r) => [r, null]), ...got.skip], bill = (w) => (w ? `不計入：${w.join('、')}` : '計入');

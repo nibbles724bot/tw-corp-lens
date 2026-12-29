@@ -6,7 +6,9 @@ export const PING = 3.305785; // 一坪等於幾平方公尺
 export const MIN_DEALS = 5;
 export const HOUSE = ['大樓', '華廈', '公寓', '透天厝', '套房', '其他'];
 export const HOUSE_HINT = ['11 層以上有電梯', '10 層以下有電梯', '5 樓以下無電梯', '整棟', '一房一廳一衛', '店面、辦公、廠房等'];
-export const LAND = ['住宅用', '商業用', '工業用', '農業用', '鄉村建地', '道路與公共設施', '其他或混合'];
+export const LAND = ['住宅用', '商業用', '工業用', '農業用', '鄉村建地', '道路與公共設施', '其他或混合', '林地與保護區'];
+/** 農地習慣用「分」計價：一分是 0.1 甲。 */
+export const FEN = 969.917 / PING;
 /** 每一筆存成陣列，省空間。d 日期、a 地址、t 型態、b 建物㎡、l 土地㎡、p 總價、u 每㎡單價、f 總樓層、y 完工年月、w 用途、r 格局、e 電梯、c 車位價、k 車位（0 無 1 有價 2 沒拆價）、n 戶數或筆數、m 備註、z 分區。 */
 export const H = Object.fromEntries('d a t b l p u f y w r e c k n m'.split(' ').map((k, i) => [k, i]));
 export const G = Object.fromEntries('d a t z l p u n m'.split(' ').map((k, i) => [k, i]));
@@ -61,16 +63,17 @@ export function skipReasons(r, land) {
 
 export function landType(s) {
   if (/^[住商工農]$/.test(s)) return '住商工農'.indexOf(s);
-  const hit = [/住宅|^住|：住|:住/, /商業|：商|:商/, /工業|丁種建築/, /農業|農牧|：農|:農/, /[甲乙丙]種建築/, /公共設施|道路|公園|學校|綠地|廣場|河川|水利|溝渠|停車場|交通用地|排水/].flatMap((re, i) => (re.test(s) ? [i] : []));
-  return hit.length === 1 ? hit[0] : 6;
+  const hit = [/住宅|^住|：住|:住/, /商業|：商|:商/, /工業|丁種建築/, /農業|農牧|：農|:農/, /[甲乙丙]種建築/, /公共設施|道路|園道|人行步道|(?<!國家)公園|學校|綠地|廣場|河川|水利|溝渠|停車場|交通用地|排水|行水區|堤防/, /林業|保護區|國土保安/].flatMap((re, i) => (re.test(s) ? [i] : []));
+  return hit.length === 1 ? (hit[0] === 6 ? 7 : hit[0]) : 6;
 }
 export const houseType = (s) => (/^住宅大樓/.test(s) ? 0 : /^華廈/.test(s) ? 1 : /^公寓/.test(s) ? 2 : /^透天厝/.test(s) ? 3 : /^套房/.test(s) ? 4 : 5);
 
-/** 路名（到「段」為止）；土地取到「小段」。 */
+/** 路名（到「段」為止）；沒有路名的地方用聚落名，例如「興福寮88巷」。土地取到「小段」。 */
 export function roadOf(addr, land) {
   if (land) return addr.match(/^[^\d]*?段(?:[^\d段]{1,4}小段)?/)?.[0] ?? '';
+  addr = addr.replace(/^\D{1,4}[村里]\d+鄰(?=\D)/, '');
   const r = addr.match(/^\D*?(?:大道|路|街)(?:[一二三四五六七八九十]+段)?/)?.[0] ?? '', cut = r.replace(/^.*[村里](?=\D{2,}(?:路|街|大道))/, '');
-  return cut;
+  return cut || (addr.match(/^\D{2,6}(?=\d)/)?.[0] ?? '');
 }
 /** 使用者輸入的路名：去掉縣市區與空白，統一全形半形與「臺」。 */
 export const roadKey = (s, area = '') => { let t = nfkc(s).replace(/\s/g, ''); const c = nfkc(area); if (c && t.startsWith(c)) t = t.slice(c.length); return t.replace(/^.{2}[縣市](?:.{1,3}?[區鄉鎮市])?(?=.)/, (x) => (/[路街道段]/.test(x) ? x : '')).replace(/(\d+)段/, (_, n) => ('一二三四五六七八九'[n - 1] ?? n) + '段'); };
@@ -103,6 +106,14 @@ export function pickDeals(rows, { land = false, road = '', type = -1, age = 0, f
     if (why.length) skip.push([r, why]); else use.push(r);
   }
   return { use, skip };
+}
+/** 坪數相近（上下三成）的成交。 */
+export const alike = (use, size, land) => use.filter((r) => { const p = r[land ? G.l : H.b] / PING; return p >= size * 0.7 && p <= size * 1.3; });
+/** 筆數最多的幾條路（或地段）；用同一個比對方式計數，點進去的筆數才會一致。 */
+export function topRoads(use, land, max = 8) {
+  const X = land ? G : H, n = new Map();
+  for (const r of use) { const x = roadOf(r[X.a], land); if (x) n.set(x, (n.get(x) ?? 0) + 1); }
+  return [...n].filter((x) => x[1] >= MIN_DEALS).sort((a, b) => b[1] - a[1]).slice(0, max).map(([k]) => [k, use.filter((r) => r[X.a].includes(k))]);
 }
 /** 每半年的中間值，舊到新。 */
 export function halves(use, land) {

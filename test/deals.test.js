@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dealRow, plan, issuesAfter, rocNum } from '../scripts/deals.mjs';
-import { H, G, PING, noteBits, noteTexts, OTHER_TEXT, landType, roadOf, roadKey, skipReasons, summary, pickDeals, halves, ageOf, floors } from '../site/lib/deals.js';
+import { H, G, PING, noteBits, noteTexts, OTHER_TEXT, landType, roadOf, roadKey, skipReasons, summary, pickDeals, halves, ageOf, floors, alike, topRoads } from '../site/lib/deals.js';
 
 // 欄位與數值取自官方檔案（台北市，115 年第 3 季）
 const base = { 鄉鎮市區: '內湖區', 交易標的: '房地(土地+建物)+車位', 土地位置建物門牌: '臺北市內湖區民權東路六段１２３巷２１弄１號五樓', 土地移轉總面積平方公尺: '21.56', 交易年月日: '1150501', 交易筆棟數: '土地1建物1車位1', 總樓層數: '七層', 建物型態: '華廈(10層含以下有電梯)', 主要用途: '住家用', 建築完成年月: '1150323', 建物移轉總面積平方公尺: '55.95', '建物現況格局-房': '2', '建物現況格局-廳': '1', '建物現況格局-衛': '1', 總價元: '17760000', 單價元平方公尺: '376482', 車位移轉總面積平方公尺: '13.77', 車位總價元: '1880000', 備註: '', 編號: 'A1', 電梯: '有' };
@@ -39,9 +39,11 @@ test('自由文字備註可能有人名，只標示有備註、不收內容', ()
   assert.ok(!r.includes('王小明'));
 });
 test('分區與路名判讀', () => {
-  assert.deepEqual(['住', '商', '工', '農', '第三種住宅區', '丁種建築用地', '農牧用地', '甲種建築用地', '公園用地(公共設施用地)', '保護區', '住宅區、道路用地'].map(landType), [0, 1, 2, 3, 0, 2, 3, 4, 5, 6, 6]);
+  assert.deepEqual(['住', '商', '工', '農', '第三種住宅區', '丁種建築用地', '農牧用地', '甲種建築用地', '公園用地(公共設施用地)', '保護區', '住宅區、道路用地'].map(landType), [0, 1, 2, 3, 0, 2, 3, 4, 5, 7, 6]);
   assert.equal(roadOf('光復南路692巷18號三樓'), '光復南路'); assert.equal(roadOf('台灣大道三段301號'), '台灣大道三段');
-  assert.equal(roadOf('福和段二小段244地號', true), '福和段二小段'); assert.equal(roadOf('中四巷3號'), '');
+  assert.equal(roadOf('福和段二小段244地號', true), '福和段二小段'); assert.equal(roadOf('中四巷3號'), '中四巷');
+  assert.deepEqual(['興福寮88巷19號六樓', '永平里11鄰延平北路五段33號', '永平里81號', '88號'].map((x) => roadOf(x)), ['興福寮', '延平北路五段', '永平里', '']);
+  assert.deepEqual(['國家公園區', '林業用地', '園道用地', '行水區', '養殖用地', '住宅區、保護區'].map(landType), [6, 7, 5, 5, 6, 6]);
   assert.equal(roadKey('臺北市大安區和平東路 2段', '台北市大安區'), '和平東路二段'); assert.equal(roadKey('中正路'), '中正路');
 });
 test('筆數太少不給數字；中間值與範圍正確', () => {
@@ -53,6 +55,9 @@ test('筆數太少不給數字；中間值與範圍正確', () => {
   assert.deepEqual([p.use.length, p.skip.length], [2, 1]);
   assert.deepEqual(halves(p.use).map((x) => [x[0], x[1].n]), [['2026 上半年', 1], ['2026 下半年', 1]]);
   assert.ok(Math.abs(PING - 3.305785) < 1e-9);
+  const five = [1, 2, 3, 4, 5].map((i) => mk(20260101, 100, `甲路${i}號`)).concat([mk(20260101, 100, '甲路二段1號')]);
+  assert.deepEqual(topRoads(five).map(([k, v]) => [k, v.length]), [['甲路', 6]]);
+  const p1 = five[0][H.b] / PING; assert.deepEqual([alike(five, p1).length, alike(five, p1 * 2).length], [6, 0]);
 });
 test('樓層國字轉數字', () => assert.deepEqual(['一層', '五層', '十層', '十四層', '二十層', '三十四層', '一百零一層', '一百一十層', '', '全'].map(floors), [1, 5, 10, 14, 20, 34, 101, 110, 0, 0]));
 test('季別與補充檔的期別', () => {
