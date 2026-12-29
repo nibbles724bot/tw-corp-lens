@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { penaltyRemark as r, ownUnit } from '../site/lib/normalize.js';
+import { penaltyRemark as r, ownUnit, nameKey } from '../site/lib/normalize.js';
+import { formerOf } from '../site/lib/search.js';
 import { reconcile } from '../site/lib/reconcile.js';
 import { ratios, healthScore, riskSignals, bigChanges, EV } from '../site/lib/risk.js';
 
@@ -76,4 +77,21 @@ test('健保投保單位：統編相同時，改過名或缺字仍算公司本�
   assert.ok(!ownUnit('甲有限公司二廠', '甲有限公司'));
   const say = riskSignals({ biz: { nhi: '2026-08-27', nhiAs: '?沁科技有限公司' }, tax: null, today: '2026-12-29' }).find((x) => x.key === 'nhi').detail;
   assert.match(say, /「\?沁科技有限公司」，統編相同/);
+});
+
+test('用舊名找現在的公司：全名要完全相同，簡稱要沒有別的結果', () => {
+  const old = [['愛吃魚國際事業有限公司', '83052192'], ['甲乙有限公司', '10000000']], none = { how: 'none', hits: [] };
+  assert.deepEqual(formerOf(old, '愛吃魚國際事業有限公司', none), ['83052192']);
+  assert.deepEqual(formerOf(old, '愛吃魚國際事業有限公司', { how: 'partial', hits: [{}] }), ['83052192']);
+  assert.deepEqual(formerOf(old, '愛吃魚國際事業', none), ['83052192']);
+  assert.deepEqual(formerOf(old, '甲乙', { how: 'short', hits: [{}] }), []);
+  assert.deepEqual(formerOf(old, '愛吃魚', none), []);
+  const clash = { clash: true, how: 'partial', hits: [{ ban: '83052192' }] };
+  assert.deepEqual(formerOf(old, '愛吃魚國際事業有限公司 83052192', clash), ['83052192']);
+  assert.deepEqual(formerOf(old, '甲乙有限公司 83052192', clash), []);
+});
+
+test('只差異體字的算同一個名稱；不同公司各自在用的字不混', () => {
+  for (const [a, b] of [['睿為科技股份有限公司', '睿爲科技股份有限公司'], ['金悦軒餐飲股份有限公司', '金悅軒餐飲股份有限公司'], ['ㄧ直播有限公司', '一直播有限公司'], ['君頴有限公司', '君穎有限公司']]) assert.equal(nameKey(a), nameKey(b));
+  for (const [a, b] of [['日昇有限公司', '日升有限公司'], ['大豊有限公司', '大豐有限公司'], ['明喆有限公司', '明哲有限公司']]) assert.notEqual(nameKey(a), nameKey(b));
 });

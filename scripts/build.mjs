@@ -76,7 +76,7 @@ function penalize(rawName, p, remark) {
   const same = byName.get(nameKey(name)), co = same?.filter((c) => c.code);
   // 公司名稱依法不得相同；同名不同統編多半是分公司，因此有上市櫃公司時歸給本公司。
   const ban = same ? '' : fromTax(name);
-  const hits = co?.length === 1 ? co : same ?? [cos.get(ban) ?? add({ id: ban || `n:${nameKey(name)}`, ban, name, short: '', code: '', market: '', industry: '', factories: [], penalties: [] })];
+  const hits = co?.length === 1 ? co : same ?? [cos.get(ban) ?? add({ id: ban || `n:${nameKey(name)}`, ban, name: tax.get(ban)?.[0] ?? name, short: '', code: '', market: '', industry: '', factories: [], penalties: [] })];
   const { st, fixed, void: gone } = penaltyRemark(remark), fix = { ...(st && { st }), ...(gone && { void: 1 }), ...(fixed && p.fine && fixed !== p.fine && { fine: fixed, was: p.fine }) };
   if (gone) revoked++; if (fix.was) amended++;
   // 勞退金滯納是遲繳，不是裁罰；分開放，才不會灌大裁罰數。
@@ -192,10 +192,14 @@ let marks = 0;
   for (const b of biz.values()) if (b.tm) { b.tm.sort((x, y) => (x[1] < y[1] ? 1 : -1)); if (b.tm.length > 40) { b.tmN = b.tm.length; b.tm.length = 40; } }
   console.log(`註冊商標對到公司 ${marks} 件`);
 }
+// 改名前的名稱：健保名單寫著名稱與統編。目前全國還有公司用這個名稱、或對到兩個以上統編的不算。
+const prior = new Map();
+for (const id of ['nhi_close', 'nhi_open']) for (const [ban, , name] of await readRaw(id)) if (tax.has(ban) && /公司$/.test(name) && !name.includes('?')) { const k = nameKey(name); if (!taxName.has(k)) { const x = prior.get(k) ?? prior.set(k, [name, new Set()]).get(k); x[1].add(ban); } }
+const formerBan = (name) => { const b = prior.get(nameKey(name))?.[1]; return b?.size === 1 ? [...b][0] : ''; };
 // 裁判書：以公司名稱比對當事人。名稱依法不得相同，但同名（多半已解散）有兩家以上時不猜，不列。
 const courtIdx = await json('data/court/index.json', { months: {} }), court = { months: Object.keys(courtIdx.months).sort(), all: 0, corp: 0, unsure: 0 };
 {
-  const by = new Map(), same = new Map(), hit = new Map();
+  const by = new Map(), same = new Map(), hit = new Map(), past = new Map();
   for (const ym of court.months) {
     court.all += courtIdx.months[ym].all;
     for (const l of gunzipSync(await readFile(join(root, `data/court/${ym}.ndjson.gz`))).toString().split('\n')) {
@@ -204,7 +208,7 @@ const courtIdx = await json('data/court/index.json', { months: {} }), court = { 
       for (const [name, role] of who) {
         const cs = byName.get(nameKey(name))?.filter((c) => c.ban), listedOne = cs?.filter((c) => c.code);
         const ban = listedOne?.length === 1 ? listedOne[0].ban : cs?.length === 1 ? cs[0].ban : cs?.length ? '' : fromTax(name);
-        if (!ban) { court.unsure++; if (cs?.length || taxName.has(nameKey(name))) same.set(nameKey(name), (same.get(nameKey(name)) ?? 0) + 1); continue; }
+        if (!ban) { court.unsure++; if (cs?.length || taxName.has(nameKey(name))) same.set(nameKey(name), (same.get(nameKey(name)) ?? 0) + 1); else if (formerBan(name)) (past.get(name) ?? past.set(name, new Set()).get(name)).add(jid); continue; }
         if (!seenHere.has(ban)) { seenHere.set(ban, role); hit.set(nameKey(name), (hit.get(nameKey(name)) ?? 0) + 1); }
       }
       for (const [ban, role] of seenHere) push(by, ban, [jid, where, title, role]);
@@ -215,6 +219,9 @@ const courtIdx = await json('data/court/index.json', { months: {} }), court = { 
     const side = [0, 0, 0], t = {}; for (const x of r) { side[sideOf(x[3])]++; t[x[2]] = (t[x[2]] ?? 0) + 1; }
     bz(ban).jud = { side, t: Object.entries(t).sort((a, b) => b[1] - a[1]).slice(0, 6), r: r.slice(0, 40) };
   }
+  // 當事人是改名前的名稱：不併入件數，另外註明。
+  for (const [name, ids] of past) (bz(formerBan(name)).judOld ??= []).push([name, ids.size]);
+  console.log(`裁判書當事人是舊名 ${past.size} 個`);
   // 同名而分不出是哪一家的，要在那幾家的頁面說明，不能顯示成「沒有查到」。
   let twins = 0;
   if (same.size + hit.size) for (const [ban, t] of tax) { const n = !by.has(ban) && (same.get(nameKey(t[0])) ?? hit.get(nameKey(t[0]))); if (n) { bz(ban).jud = { same: n }; twins++; } }
@@ -229,12 +236,11 @@ for (const [ban, d, name] of await readRaw('nhi_close')) {
 }
 // 裁罰名單只有舊名、對不到統編的公司：健保名單若寫明那個名稱的統編，兩頁互相連結。舊名可能被別家用過，所以不併入件數與分數；目前全國還有公司用這個名稱的不連。
 {
-  const prior = new Map(); let n = 0;
-  for (const [ban, , name] of [...await readRaw('nhi_close'), ...await readRaw('nhi_open')]) if (tax.has(ban) && /公司$/.test(name) && !name.includes('?')) { const k = nameKey(name); (prior.get(k) ?? prior.set(k, new Set()).get(k)).add(ban); }
+  let n = 0;
   for (const c of cos.values()) {
-    const k = nameKey(c.name), b = !c.ban && !c.code && !taxName.has(k) && prior.get(k);
-    if (b?.size !== 1) continue;
-    const [ban] = b; ex(c.id).now = [ban, tax.get(ban)[0]]; (bz(ban).was ??= []).push([c.id, c.name, c.penalties.length, c.late?.length ?? 0]); n++;
+    const ban = !c.ban && !c.code && formerBan(c.name);
+    if (!ban) continue;
+    ex(c.id).now = [ban, tax.get(ban)[0]]; (bz(ban).was ??= []).push([c.id, c.name, c.penalties.length, c.late?.length ?? 0]); n++;
   }
   console.log(`只有舊名的裁罰，由健保名單找到現在的公司 ${n} 家`);
 }
@@ -260,6 +266,7 @@ await mkdir(join(out, 'shard'), { recursive: true });
 const zip = promisify(gzip), put = async (p, text) => (/\/|^others/.test(p) ? writeFile(join(out, `${p}.gz`), await zip(text, { level: 7 })) : writeFile(join(out, p), text));
 await mkdir(join(out, 'deal'), { recursive: true });
 const deals = await buildDeals(join(root, '.cache/raw'), put);
+await put('old.json', JSON.stringify([...prior.values()].filter(([n, b]) => b.size === 1 && !/分公司$/.test(n)).map(([n, b]) => [n, ...b])));
 if (deals) await put('deals.json', JSON.stringify(deals));
 // 有車牌的官方名單：整份給瀏覽器自己比對，車牌不會傳出去。
 {

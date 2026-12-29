@@ -1,6 +1,6 @@
 import { rank, middle } from './lib/peers.js';
 import { isoDate, nameKey, validBan, twDate, twTime, looseKey, roomKey, roomBucket, areaOf, nfkc } from './lib/normalize.js';
-import { createResolver, nameBucket, matchNames, shardOf, banIn, groupBy, parseList, monthsAgo, besides, agrees } from './lib/search.js';
+import { createResolver, nameBucket, matchNames, shardOf, banIn, formerOf, groupBy, parseList, monthsAgo, besides, agrees } from './lib/search.js';
 import { brandBan } from './lib/brands.js';
 import { plainCode, toTrad } from './lib/variant.js';
 import { totals } from './lib/announce.js';
@@ -127,7 +127,14 @@ async function find(q, limit = 12, quick = false) {
   // 貼上簡體字時，先確定沒有真的用這個字的公司，再換成正體字找，並在結果上說明。
   const t = toTrad(q);
   if (t !== q && !db.resolve(q, 1).hits.length && matchNames(await lazy(`names/${nameBucket(q)}.json`), q).how === 'none') { const r = await findBy(t, limit, quick); if (r.hits.length) return { ...r, as: t }; }
-  return findBy(q, limit, quick);
+  const r = await findBy(q, limit, quick);
+  if (!r.clash && ['name', 'ban', 'code'].includes(r.how)) return r;
+  // 改過名的公司：依健保名單上的舊名找現在的公司。
+  const old = formerOf(await lazy('old.json').catch(() => []), q, r);
+  if (!old.length) return r;
+  if (r.clash) return { how: 'ban', hits: r.hits };
+  const hits = (await Promise.all(old.map(byId))).filter(Boolean);
+  return hits.length ? { how: 'old', hits, total: hits.length } : r;
 }
 async function findBy(q, limit, quick) {
   q = q.normalize('NFKC').trim().replace(/^\([股有]\)\s*/, '').replace(/金控(?=(?:公司)?$)/, '金融控股');
@@ -246,13 +253,13 @@ const seen = {
   clear() { try { localStorage.removeItem('recent'); } catch { /* 同上 */ } },
 };
 /** 只有一家確定對到才自動帶入。只寫簡稱時，如果還有其他開頭相同的公司、那家已停業，或是品牌名，就讓使用者自己選。 */
-const certain = (r, q) => (!r.as || r.how === 'name') && r.hits.length === 1 && r.how !== 'partial' && (r.how !== 'short' || !!r.hits[0].code || !(r.more?.length || r.hits[0].tax || brandBan(q)));
+const certain = (r, q) => (!r.as || r.how === 'name') && r.hits.length === 1 && r.how !== 'partial' && r.how !== 'old' && (r.how !== 'short' || !!r.hits[0].code || !(r.more?.length || r.hits[0].tax || brandBan(q)));
 const statusTag = (n) => (n ? ` <span class="tag alert">稅籍${['', '列停業名單', '非營業中'][n]}</span>` : '');
 const big = (n) => (n >= 1e4 ? `${int(+(n / 1e4).toFixed(n >= 1e6 ? 0 : 1))} 萬` : int(n));
 /** 搜尋結果清單。完全相符的都已停業、但有名稱相近的營業中公司時，營業中的排前面。 */
 function result(box, r, q, li) {
   const t = esc(q), more = r.more ?? [], shut = r.hits.every((c) => c.tax) && more.some((c) => !c.tax);
-  const groups = r.how === 'partial' ? [[r.shop ? `名稱開頭是「${t}」的商號` : r.clash ? '名稱和號碼對不上，這個號碼是' : r.wide ? `名稱含有「${t}」的公司` : r.light ? `名稱開頭是「${t}」的公司` : `名稱與「${t}」相近的公司`, r.hits]]
+  const groups = r.how === 'old' ? [[`健保名單上用過「${t}」這個名稱的公司`, r.hits]] : r.how === 'partial' ? [[r.shop ? `名稱開頭是「${t}」的商號` : r.clash ? '名稱和號碼對不上，這個號碼是' : r.wide ? `名稱含有「${t}」的公司` : r.light ? `名稱開頭是「${t}」的公司` : `名稱與「${t}」相近的公司`, r.hits]]
     : shut ? [[`名稱開頭是「${t}」的公司`, more], [`名稱就叫「${t}」，但已經沒有營業`, r.hits]] : [[/^[\x20-\x7e]+$/.test(q) ? `「${t}」對到的公司` : `名稱就叫「${t}」的公司`, r.hits], ['名稱開頭相同的其他公司', more]];
   const all = groups.flatMap((g) => g[1]), city = [...groupBy(all.filter((c) => c.area), (c) => c.area.slice(0, 3))].sort((a, b) => b[1].length - a[1].length);
   let at = '', n = 50;
@@ -323,7 +330,7 @@ const more = (rows, render, n = 5) => (rows.length <= n + 2 ? render(rows) : `${
 
 /** 裁判書：本站先算好件數，再附司法院連結。沒查到只代表收錄的月份裡沒有。 */
 const jidUrl = (id) => `https://judgment.judicial.gov.tw/FJUD/data.aspx?ty=JD&id=${encodeURIComponent(id)}`;
-function courtSec(c, jud, ok) {
+function courtSec(c, jud, ok, old) {
   const k = db.meta.court, has = ok && k && c.ban, all = jud?.side ? jud.side.reduce((a, b) => a + b, 0) : 0;
   const range = k && (k.n > 1 ? `${k.from} 到 ${k.to}` : k.from);
   const rows = (r) => `<ul class="rows">${r.map(([id, court, title, role]) => { const [, y, w, no, d] = id.split(','); return `<li><time>${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}</time><div>${ext(jidUrl(id), title || '（沒有案由）')}<p class="sub">${esc(court)}　${esc(`${y} 年度${w}字第 ${no} 號`)}</p></div><span class="num">${esc(role)}</span></li>`; }).join('')}</ul>`;
@@ -335,12 +342,12 @@ function courtSec(c, jud, ok) {
       ${jud.t.length > 1 ? `<p class="sub">常見案由：${jud.t.map(([t, n]) => `<span class="nw">${esc(t || '沒有案由')} ${int(n)}</span>`).join('、')}</p>` : ''}
       ${more(jud.r, rows, 5)}${all > jud.r.length ? `<p class="mute">只列最近 ${jud.r.length} 件，其餘到司法院看。</p>` : ''}`
       : /分公司|辦事處|營業所$/.test(c.name) ? `<p><b>分公司的案件算在總公司。</b>請查總公司的頁面，或用下面的連結查。</p>`
-      : `<p><b>沒有查到。</b>${range} 公開的裁判書中，沒有以這家公司為當事人的案件。更早、最近三個月、改名前或不公開的不在內。</p>`;
+      : `<p><b>${old ? '用現在的名稱沒有查到。' : '沒有查到。'}</b>${range} 公開的裁判書中，沒有以這家公司為當事人的案件。更早、最近三個月、改名前或不公開的不在內。</p>`;
   // 只有真的查過、確定沒有才寫 0；同名無法判斷、分公司、沒算到的都不能寫成 0。
-  const zero = has && !all && !jud?.same && !/分公司|辦事處|營業所$/.test(c.name);
+  const zero = has && !all && !jud?.same && !old && !/分公司|辦事處|營業所$/.test(c.name);
   const tw = c.name.replace(/台/g, '臺');
   const links = `<ul class="outs"><li><a href="${esc(courtUrl(c.name))}" target="_blank" rel="noopener"><b>到司法院查全部年份</b><span>內文提到公司名就會列出，不一定是當事人；顯示「查無資料」就是沒有</span></a></li>${tw !== c.name ? `<li><a href="${esc(courtUrl(tw))}" target="_blank" rel="noopener"><b>改用「臺」字再查</b><span>判決書可能寫成${esc(tw)}</span></a></li>` : ''}</ul>`;
-  return { hid: 'h-court', tab: '判決', html: `<h2 id="h-court">法院判決${all || zero ? `（${int(all)}）` : ''}</h2>${top}${links}` };
+  return { hid: 'h-court', tab: '判決', html: `<h2 id="h-court">法院判決${all || zero ? `（${int(all)}）` : ''}</h2>${top}${old ? `<p class="note">另外有當事人用的是別的名稱，健保名單上和這家公司同一個統編：${old.map(([t, n]) => `<a href="${esc(courtUrl(t))}" target="_blank" rel="noopener">${esc(t)}</a>（${int(n)} 件）`).join('、')}。裁判書沒有寫統編，所以沒有算進件數。</p>` : ''}${links}` };
 }
 
 const lawOf = (p) => (p.src === 'sfb' ? '證券法令與資訊申報' : p.law.replace(/^\d+[.、]\s*/, '').match(/^[^第\d\s;；、,，]*?(?:法|條例|規則|標準|辦法)/)?.[0].replace(/^勞基法$/, '勞動基準法') ?? '其他');
@@ -544,7 +551,7 @@ async function company(id, alive) {
     c.code && sec('h-eq', '設備採購', '設備採購公告', eq.length && more(eq, (r) => annRows(r)) + shortSpan(), `${span()}沒有。未達公告門檻的採購不會公告`, ['mops']),
     sec('h-exp', '擴產', '擴產與建廠公告', exp.length && more(exp, (r) => annRows(r))),
     sec('h-pen', '裁罰', `裁罰紀錄${n(penalties.length)}`, penalties.length && `<p class="mute">${fine ? `${unsaid ? `有寫金額的 ${int(fined.length)} 筆` : '罰鍰'}合計 ${money(fine)}。` : ''}${unsaid ? `<b class="mid">${fine ? '另外' : ''} ${int(unsaid)} 筆來源沒寫金額</b>，實際罰鍰${fine ? '可能更高' : '不明'}。` : ''}${valid.length < penalties.length ? `已撤銷的 ${int(penalties.length - valid.length)} 筆照列，但不計入金額與分數。` : ''}${penalties.some((p) => p.match === 'name') ? '勞動與環保裁罰沒有附統編，是以公司全名比對。' : ''}</p>${lawPick(penalties)}<div id="pl"></div>${from(...new Set(penalties.map((p) => p.src)))}`, '已取得的來源裡沒有', ['labor', 'moenv', ...(c.code ? ['sfb'] : [])]),
-    courtSec(c, biz.jud, bizOk),
+    courtSec(c, biz.jud, bizOk, biz.judOld),
     sec('h-late', '勞退滯納', `勞工退休金滯納紀錄${n(rec.late?.length)}`, rec.late && `<p class="mute">以公司名稱比對。這是遲繳加徵的滯納金，不計入裁罰。</p>${more(rec.late, (r) => `<ul class="rows">${r.map(([d, m]) => `<li><time>${esc(d)}</time><div>未按時繳納勞工退休金</div><span class="num">${m ? `${int(m)}元` : ''}</span></li>`).join('')}</ul>`)}`, '沒有列名'),
     sec('h-osha', '職災', `重大職業災害${n(biz.osha?.length)}`, biz.osha && oshaHtml(biz), '沒有列名', ['osha']),
     sec('h-bad', '停權', '政府採購停權紀錄', biz.bad && badHtml(biz), '目前沒有被停權', ['pccbad']),
@@ -663,7 +670,7 @@ function check() {
       if (br) return { input, hits: [br, ...r.hits.filter((x) => x.id !== br.id)] };
       // 完全同名的都停業時，把名稱相近、營業中的放前面。
       const open = r.hits.length && !r.clash && (r.how === 'short' || r.hits.every((x) => x.tax)) ? (r.more ?? []).filter((x) => !x.tax) : [];
-      if (!c) return r.hits.length ? { input, clash: r.clash, hits: r.hits.every((x) => x.tax) ? [...open.slice(0, 3), ...r.hits] : [...r.hits, ...open.slice(0, 4)] } : { input, hits: await nearest(input, 3), far: true };
+      if (!c) return r.hits.length ? { input, clash: r.clash, old: r.how === 'old', hits: r.hits.every((x) => x.tax) ? [...open.slice(0, 3), ...r.hits] : [...r.hits, ...open.slice(0, 4)] } : { input, hits: await nearest(input, 3), far: true };
       return { input, ...dataOf(c) };
     });
     const twice = () => { const had = new Set(); for (const r of rows) { r.dup = !!r.c && had.has(r.c.id); if (r.c) had.add(r.c.id); } };
@@ -694,7 +701,7 @@ function check() {
       // 沒對到的公司沒有數字可比，排序時一律放最後。
       if (sort >= 0) list = list.filter((r) => r.c).sort((a, b) => COLS[sort][2](b) - COLS[sort][2](a)).concat(list.filter((r) => !r.c));
       const tr = (r) => `<tr>${td('輸入', esc(r.input), `in${r.c && nameKey(r.input) === nameKey(r.c.name) ? ' same' : ''}`)}${r.c ? td('公司', `<a href="${link(r.c)}">${coName(r.c.name)}</a>${statusTag(r.c.tax)}${r.dup ? ' <span class="tag">重複</span>' : ''}${r.was ? ` <button type="button" class="link redo" data-undo="${rows.indexOf(r)}">重選</button>` : ''}`) + COLS.map(([, l, v, f], i) => td(l, f(r), `num${i ? (v(r) ? '' : ' zero') : ' pt'}`)).join('')
-        : `<td data-l="公司" colspan="${COLS.length + 1}"><div>${r.hits.length ? `${r.far ? '<span class="bad">查無此公司</span>。名稱最接近的是：' : r.clash ? '<span class="bad">名稱和號碼對不上</span>。這個號碼是：' : '可能是：'}<ul class="maybe">${r.hits.slice(0, 5).map((c, i) => `<li><a href="${link(c)}">${esc(c.name)}</a>${statusTag(c.tax)}<span class="sub">${esc(c.code || [c.area, c.ban].filter(Boolean).join(' ') || '未附統編')}</span><button type="button" class="plain" data-pick="${rows.indexOf(r)}-${i}" aria-label="選${esc(c.name)}">選這家</button></li>`).join('')}</ul>` : '<span class="bad">查無此公司</span>'}</div></td>`}</tr>`;
+        : `<td data-l="公司" colspan="${COLS.length + 1}"><div>${r.hits.length ? `${r.far ? '<span class="bad">查無此公司</span>。名稱最接近的是：' : r.clash ? '<span class="bad">名稱和號碼對不上</span>。這個號碼是：' : r.old ? '健保名單上用過這個名稱的是：' : '可能是：'}<ul class="maybe">${r.hits.slice(0, 5).map((c, i) => `<li><a href="${link(c)}">${esc(c.name)}</a>${statusTag(c.tax)}<span class="sub">${esc(c.code || [c.area, c.ban].filter(Boolean).join(' ') || '未附統編')}</span><button type="button" class="plain" data-pick="${rows.indexOf(r)}-${i}" aria-label="選${esc(c.name)}">選這家</button></li>`).join('')}</ul>` : '<span class="bad">查無此公司</span>'}</div></td>`}</tr>`;
       // 一次畫幾百列會讓手機停住；先畫看得到的，其餘分批補上。
       const tb = box().querySelector('tbody'), my = ++turn, put = (i) => { if (my !== turn || !tb.isConnected) return; tb.insertAdjacentHTML('beforeend', list.slice(i, i + 40).map(tr).join('')); if (i + 40 < list.length) setTimeout(put, 16, i + 40); };
       tb.innerHTML = ''; put(0);

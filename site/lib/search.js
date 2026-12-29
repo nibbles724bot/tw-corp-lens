@@ -114,3 +114,13 @@ export function monthsAgo(iso, n) {
   const last = new Date(Date.UTC(y, m - n, 0)).getUTCDate();
   return new Date(Date.UTC(y, m - 1 - n, Math.min(d, last))).toISOString().slice(0, 10);
 }
+
+/**
+ * 舊名清單 [舊名, 統編] 裡，和輸入完全相同的公司統編。有寫「公司」就比全名；只寫簡稱時，要沒有別的結果才找。
+ * 名稱和號碼對不上時（r.clash），看那個號碼是不是用過這個名稱。
+ */
+export function formerOf(old, q, r) {
+  if (r.clash) { const ban = r.hits[0]?.ban, rest = ban && besides(q, ban); return rest && old.some((x) => x[1] === ban && looseKey(x[0]) === rest) ? [ban] : []; }
+  const key = /公司/.test(q) ? nameKey : r.how === 'none' && looseKey(q).length > 1 ? looseKey : null, k = key?.(q);
+  return k ? [...new Set(old.filter((x) => key(x[0]) === k).map((x) => x[1]))].slice(0, 20) : [];
+}
