@@ -6,7 +6,7 @@ import { gunzipSync, gzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import { buildDeals } from './deals.mjs';
 import { FILES, GROUPS } from './sources.mjs';
-import { sideOf } from './court.mjs';
+import { sideOf, unglue, caseOf, byCase } from './court.mjs';
 import { readRaw, listed, pick, codeOf, penaltyKey, readTax, isStale, partName, plainError } from './lib.mjs';
 import { readReg, readHistory } from './bulk.mjs';
 import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roomKey, roomBucket, penaltyRemark, areaOf, penalized, sameText, ownUnit } from '../site/lib/normalize.js';
@@ -199,32 +199,41 @@ const formerBan = (name) => { const b = prior.get(nameKey(name))?.[1]; return b?
 // 裁判書：以公司名稱比對當事人。名稱依法不得相同，但同名（多半已解散）有兩家以上時不猜，不列。
 const courtIdx = await json('data/court/index.json', { months: {} }), court = { months: Object.keys(courtIdx.months).sort(), all: 0, corp: 0, unsure: 0 };
 {
-  const by = new Map(), same = new Map(), hit = new Map(), past = new Map();
+  const by = new Map(), same = new Map(), hit = new Map(), past = new Map(); let glued = 0;
+  // 裁判書的名稱在解析時去掉了括號，「星展(台灣)商業銀行」要用去掉括號的寫法對；只對得到一家才算。
+  const open = new Map(); for (const [k, t] of taxName) if (k.includes('(') && !t.dup) { const x = k.replace(/\(.*?\)/g, ''); if (!taxName.has(x)) open.set(x, open.has(x) ? '' : t.ban); }
+  const firmOf = (name) => {
+    const k = nameKey(name), cs = byName.get(k)?.filter((c) => c.ban), one = cs?.filter((c) => c.code);
+    const ban = one?.length === 1 ? one[0].ban : cs?.length === 1 ? cs[0].ban : cs?.length ? '' : fromTax(name) || open.get(k) || '';
+    return { ban, known: !!(ban || cs?.length || taxName.has(k)) };
+  };
   for (const ym of court.months) {
     court.all += courtIdx.months[ym].all;
     for (const l of gunzipSync(await readFile(join(root, `data/court/${ym}.ndjson.gz`))).toString().split('\n')) {
       if (!l) continue;
       const [jid, where, title, who] = JSON.parse(l), seenHere = new Map(); court.corp++;
-      for (const [name, role] of who) {
-        const cs = byName.get(nameKey(name))?.filter((c) => c.ban), listedOne = cs?.filter((c) => c.code);
-        const ban = listedOne?.length === 1 ? listedOne[0].ban : cs?.length === 1 ? cs[0].ban : cs?.length ? '' : fromTax(name);
-        if (!ban) { court.unsure++; if (cs?.length || taxName.has(nameKey(name))) same.set(nameKey(name), (same.get(nameKey(name)) ?? 0) + 1); else if (formerBan(name)) (past.get(name) ?? past.set(name, new Set()).get(name)).add(jid); continue; }
-        if (!seenHere.has(ban)) { seenHere.set(ban, role); hit.set(nameKey(name), (hit.get(nameKey(name)) ?? 0) + 1); }
+      for (const [raw, said] of who) {
+        let name = raw, role = said, { ban, known } = firmOf(name);
+        if (!ban && !known && !formerBan(name)) { const x = unglue(raw, said, (t) => firmOf(t).known); if (x) { [name, role] = x; ({ ban, known } = firmOf(name)); glued++; } }
+        const count = (m) => { const k = nameKey(name); (m.get(k) ?? m.set(k, new Set()).get(k)).add(caseOf(jid)); };
+        if (!ban) { court.unsure++; if (known) count(same); else if (formerBan(name)) (past.get(name) ?? past.set(name, new Set()).get(name)).add(caseOf(jid)); continue; }
+        if (!seenHere.has(ban)) { seenHere.set(ban, role); count(hit); }
       }
       for (const [ban, role] of seenHere) push(by, ban, [jid, where, title, role]);
     }
   }
-  for (const [ban, r] of by) {
-    r.sort((a, b) => (a[0].split(',')[4] < b[0].split(',')[4] ? 1 : -1));
-    const side = [0, 0, 0], t = {}; for (const x of r) { side[sideOf(x[3])]++; t[x[2]] = (t[x[2]] ?? 0) + 1; }
-    bz(ban).jud = { side, t: Object.entries(t).sort((a, b) => b[1] - a[1]).slice(0, 6), r: r.slice(0, 40) };
+  for (const [ban, docs] of by) {
+    const r = byCase(docs), n = docs.length;
+    const side = [0, 0, 0], t = {}; for (const x of r) { side[sideOf(x[3], x[0].split(',')[2])]++; t[x[2]] = (t[x[2]] ?? 0) + 1; }
+    bz(ban).jud = { side, t: Object.entries(t).sort((a, b) => b[1] - a[1]).slice(0, 6), r: r.slice(0, 40), ...(n > r.length && { docs: n }) };
   }
   // 當事人是改名前的名稱：不併入件數，另外註明。
   for (const [name, ids] of past) (bz(formerBan(name)).judOld ??= []).push([name, ids.size]);
+  console.log(`裁判書當事人欄拆開後對到 ${glued} 次`);
   console.log(`裁判書當事人是舊名 ${past.size} 個`);
   // 同名而分不出是哪一家的，要在那幾家的頁面說明，不能顯示成「沒有查到」。
   let twins = 0;
-  if (same.size + hit.size) for (const [ban, t] of tax) { const n = !by.has(ban) && (same.get(nameKey(t[0])) ?? hit.get(nameKey(t[0]))); if (n) { bz(ban).jud = { same: n }; twins++; } }
+  if (same.size + hit.size) for (const [ban, t] of tax) { const n = !by.has(ban) && (same.get(nameKey(t[0])) ?? hit.get(nameKey(t[0])))?.size; if (n) { bz(ban).jud = { same: n }; twins++; } }
   console.log(`裁判書 ${court.months.length} 個月，公司當事人 ${court.corp} 件，對到 ${by.size} 家，名稱對不到或不只一家 ${court.unsure} 次，同名待確認 ${twins} 家`);
 }
 // 健保：統編相同、單位名稱是公司（不是分公司或廠）才算；名稱不同的多半是改過名或缺字，要把名單上的名稱一起存。之後（同月或更晚）又成立的不列。

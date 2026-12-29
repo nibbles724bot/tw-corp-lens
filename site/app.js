@@ -333,12 +333,12 @@ const jidUrl = (id) => `https://judgment.judicial.gov.tw/FJUD/data.aspx?ty=JD&id
 function courtSec(c, jud, ok, old) {
   const k = db.meta.court, has = ok && k && c.ban, all = jud?.side ? jud.side.reduce((a, b) => a + b, 0) : 0;
   const range = k && (k.n > 1 ? `${k.from} 到 ${k.to}` : k.from);
-  const rows = (r) => `<ul class="rows">${r.map(([id, court, title, role]) => { const [, y, w, no, d] = id.split(','); return `<li><time>${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}</time><div>${ext(jidUrl(id), title || '（沒有案由）')}<p class="sub">${esc(court)}　${esc(`${y} 年度${w}字第 ${no} 號`)}</p></div><span class="num">${esc(role)}</span></li>`; }).join('')}</ul>`;
+  const rows = (r) => `<ul class="rows">${r.map(([id, court, title, role, n]) => { const [, y, w, no, d] = id.split(','); return `<li><time>${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}</time><div>${ext(jidUrl(id), title || '（沒有案由）')}<p class="sub">${esc(court)}　${esc(`${y} 年度${w}字第 ${no} 號`)}${n ? `　共 ${n} 份，列最新一份` : ''}</p></div><span class="num">${esc(role)}</span></li>`; }).join('')}</ul>`;
   const sides = all && [['被告、相對人或債務人', jud.side[1]], ['原告、聲請人或債權人', jud.side[0]], ['上訴、抗告或其他', jud.side[2]]].filter((x) => x[1]);
   const top = !has ? '<p class="mute">這家公司的件數本站沒有算到，請用下面的連結查。</p>'
     : jud?.same ? `<p><b>同名公司不只一家，無法判斷。</b>${range} 公開的裁判書中，有 ${int(jud.same)} 件的當事人叫這個名稱，但裁判書沒有寫統一編號，請點下面的連結核對。</p>`
     : all ? `<dl class="court">${sides.map(([t, n]) => `<div><dt>${t}</dt><dd>${int(n)} 件</dd></div>`).join('')}</dl>
-      <p class="mute">${range} 公開的裁判書中，以這家公司為當事人的共 ${int(all)} 件。有案件不代表有過失，不計入健檢分數。</p>
+      <p class="mute">${range} 公開的裁判書中，以這家公司為當事人的共 ${int(all)} 件${jud.docs ? `（${int(jud.docs)} 份裁判書，同一案號只算一件）` : ''}。上訴後案號不同，會另算一件。有案件不代表有過失，不計入健檢分數。</p>
       ${jud.t.length > 1 ? `<p class="sub">常見案由：${jud.t.map(([t, n]) => `<span class="nw">${esc(t || '沒有案由')} ${int(n)}</span>`).join('、')}</p>` : ''}
       ${more(jud.r, rows, 5)}${all > jud.r.length ? `<p class="mute">只列最近 ${jud.r.length} 件，其餘到司法院看。</p>` : ''}`
       : /分公司|辦事處|營業所$/.test(c.name) ? `<p><b>分公司的案件算在總公司。</b>請查總公司的頁面，或用下面的連結查。</p>`

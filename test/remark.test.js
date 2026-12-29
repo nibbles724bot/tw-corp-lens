@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { penaltyRemark as r, ownUnit, nameKey } from '../site/lib/normalize.js';
+import { unglue, byCase, sideOf } from '../scripts/court.mjs';
 import { formerOf } from '../site/lib/search.js';
 import { reconcile } from '../site/lib/reconcile.js';
 import { ratios, healthScore, riskSignals, bigChanges, EV } from '../site/lib/risk.js';
@@ -94,4 +95,22 @@ test('用舊名找現在的公司：全名要完全相同，簡稱要沒有別�
 test('只差異體字的算同一個名稱；不同公司各自在用的字不混', () => {
   for (const [a, b] of [['睿為科技股份有限公司', '睿爲科技股份有限公司'], ['金悦軒餐飲股份有限公司', '金悅軒餐飲股份有限公司'], ['ㄧ直播有限公司', '一直播有限公司'], ['君頴有限公司', '君穎有限公司']]) assert.equal(nameKey(a), nameKey(b));
   for (const [a, b] of [['日昇有限公司', '日升有限公司'], ['大豊有限公司', '大豐有限公司'], ['明喆有限公司', '明哲有限公司']]) assert.notEqual(nameKey(a), nameKey(b));
+});
+
+test('當事人欄黏在公司名前面時拆開；剩下的不是登記公司就不接', () => {
+  const known = (t) => ['甲乙有限公司', '丙丁股份有限公司'].includes(t), f = (n, r = '債權人') => unglue(n, r, known);
+  assert.deepEqual(f('上債權人聲請對於債務人甲乙有限公司'), ['甲乙有限公司', '債務人']);
+  assert.equal(sideOf(f('以上債權人與債務人甲乙有限公司')[1]), 1);
+  assert.deepEqual(f('與被告丙丁股份有限公司', '原告'), ['丙丁股份有限公司', '被告']);
+  assert.deepEqual(f('附帶被上訴人甲乙有限公司'), ['甲乙有限公司', '被上訴人']);
+  assert.deepEqual(f('債丙丁股份有限公司', '聲請人'), ['丙丁股份有限公司', '聲請人']);
+  assert.deepEqual(f(')甲乙有限公司'), ['甲乙有限公司', '債權人']);
+  assert.deepEqual([sideOf('相對人', '司執消債清'), sideOf('相對人', '司票'), sideOf('債務人', '消債更')], [0, 1, 1]);
+  assert.equal(f('大甲乙有限公司'), null);
+  assert.equal(f('上債權人聲請對於債務人戊己有限公司'), null);
+});
+
+test('同一案號的多份裁判書只算一件，列最新一份', () => {
+  const r = byCase([['TYDV,112,國,20,20240913,4', '桃園地院', 'a', '原告'], ['TYDV,112,國,20,20241212,8', '桃園地院', 'a', '原告'], ['TPSV,114,台聲,1,20251008,1', '最高法院', 'b', '聲請人'], ['TYDV,112,國,20,20241105,5', '桃園地院', 'a', '原告'], ['TYDV,112,國,20,20241105,6', '桃園地院', 'a', '原告']]);
+  assert.deepEqual(r, [['TPSV,114,台聲,1,20251008,1', '最高法院', 'b', '聲請人'], ['TYDV,112,國,20,20241212,8', '桃園地院', 'a', '原告', 4]]);
 });
