@@ -257,7 +257,7 @@ async function home(q, alive = () => true) {
     body = `<div class="bare kpis">${[['tax', '公司稅籍', '家'], ['history', '登記變更', '筆'], ['labor', '勞動裁罰與滯納', '筆'], ['factory', '生產中工廠', '座'], ['trade', '進出口廠商', '家'], ['moenv', '環境部裁罰', '筆']].map(([id, t, u]) => { const x = src(id); return x ? `<div class="kpi ${x.status === 'ok' ? 'ok' : x.status === 'missing' ? 'no' : 'hm'}"><span>${t}</span><b>${x.rows ? `${big(x.rows)}<small>${u}</small>` : '—'}</b><p>${x.status === 'ok' ? (/T/.test(x.fetchedAt ?? '') ? `${twTime(x.fetchedAt).slice(5, 10)} 更新` : '已取得') : x.status === 'missing' ? '這次未取得' : '部分未更新'}</p></div>` : ''; }).join('')}</div>${body}`;
   }
   view.innerHTML = q ? `<section class="hero mini wrap">${searchForm(q)}</section><section class="body sheet"><h1 class="who">搜尋公司</h1><div>${body}</div></section>`
-    : `<section class="hero front wrap"><h1><span>一家公司，</span><span>一頁看完公開紀錄</span></h1><p>登記變更、裁罰、停權、工廠與標案。上市櫃和未上市櫃公司都查得到，每一筆都附來源。</p>${searchForm()}<p class="eg"><span class="mute">例如</span><a href="#/c/22099131">2330</a><a href="#/s/%E5%8F%B0%E7%A9%8D%E9%9B%BB">台積電</a><a href="#/c/82872427">82872427</a></p></section><section class="body sheet home2">${body}</section>`;
+    : `<section class="hero front wrap"><h1><span>一家公司，</span><span>一頁看完公開紀錄</span></h1><p>登記變更、裁罰、停權、工廠與標案。上市櫃和未上市櫃公司都查得到，每一筆都附來源。</p>${searchForm()}<p class="eg"><span class="mute">例如</span><a href="#/c/22099131">2330</a><a href="#/s/%E5%8F%B0%E7%A9%8D%E9%9B%BB">台積電</a><a href="#/c/82872427">82872427</a><a href="#/c/94002678">94002678</a></p></section><section class="body sheet home2">${body}</section>`;
   bindSearch();
   if (paint) paint();
   wireShops?.();
@@ -633,7 +633,7 @@ function check() {
   document.getElementById('cf').onsubmit = (e) => { e.preventDefault(); const box = document.getElementById('ct'); listText = box.value; box.scrollTop = 0; keep.set(listText); go().then(() => { const r = document.getElementById('cr'); if (r?.firstElementChild && r.getBoundingClientRect().top > innerHeight * 0.6) r.scrollIntoView({ block: 'start' }); }); };
   const ct = document.getElementById('ct'), count = () => { const n = parseList(ct.value).length; document.getElementById('cn').textContent = n ? `${int(n)} 家${n > MAX_LIST ? `，一次最多 ${int(MAX_LIST)} 家` : ''}` : ''; };
   ct.oninput = count; count();
-  document.getElementById('demo').onclick = () => { ct.value = '台積電\n2317\n82872427'; count(); ct.focus(); };
+  document.getElementById('demo').onclick = () => { ct.value = '台積電\n2317\n82872427\n94002678'; count(); ct.focus(); };
   document.getElementById('wipe').onclick = () => { ct.value = listText = ''; keep.set(''); count(); document.getElementById('cr').innerHTML = ''; ct.focus(); };
   const go = async () => { const b = document.querySelector('#cf button'); b.disabled = true; b.textContent = '比對中…'; try { await run((n, all) => { if (n % 20 === 0) b.textContent = `比對中 ${n}／${all}`; }); } catch (e) { const x = document.getElementById('cr'); if (x) x.innerHTML = `<p class="note">比對沒有完成（${esc(why(e))}），請再試一次。</p>`; } b.disabled = false; b.textContent = '開始比對'; };
   if (listText) return go();
