@@ -162,3 +162,14 @@ test('官方欄位「前已就同一件事件發布」：填了日期才視為�
   assert.deepEqual(status(ann(), prior('不適用')), ['counted', 'counted']);
   assert.deepEqual(status(ann(), prior('115/01/16')), ['counted', 'counted']);
 });
+
+test('寫明交易總金額的優先於年租金合計', () => {
+  const t = parseTotal('交易單位數量:4,200平方公尺\n每單位價格:土地年租金新台幣3,771,432元(未稅)、\n廠房及設備年租金新台幣654,519元(未稅),\n合計年租金共新台幣4,425,951元(未稅)\n交易總金額:使用權資產為新台幣86,263,873元');
+  assert.equal(t.value, 86263873);
+});
+test('工程契約的總金額寫在契約主要內容', () => {
+  const raw = (c) => ({ code: '3711', company: '日月光投控', market: '上市', date: '2026-12-28', time: '142910', seq: 25, subject: '代子公司矽品精密工業(股)公司公告取得廠務工程', body: `1.契約種類:廠務工程\n2.事實發生日:115/11/6~115/12/28\n3.契約相對人及其與公司之關係:\n聯純科技股份有限公司，\n與公司關係：無\n4.契約主要內容（含契約總金額、預計參與投入之金額及契約起迄日期）\n、限制條款及其他重要約定事項:\n${c}` });
+  const a = parseAnnouncement(raw('總金額：NTD 524,709,500；\n契約起迄日期：115年11月6日至117年12月15日'));
+  assert.deepEqual([a.amount, a.currency, a.counterparty], [524709500, 'TWD', '聯純科技股份有限公司']);
+  assert.equal(parseAnnouncement(raw('違約金每日新台幣1,000元')).amount, null);
+});

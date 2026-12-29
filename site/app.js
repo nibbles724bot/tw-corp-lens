@@ -70,7 +70,7 @@ const taxOf = async (ban) => taxInfo(await taxRow(ban));
 const bizOf = async (ban) => (isBan(ban) ? (await lazy(`biz/${+ban.slice(-3)}.json`))[ban] ?? {} : {});
 const recOf = async (id) => (await lazy(`shard/${shardOf(id)}.json`))[id] ?? {};
 /** sum：建置時算好的 [警示, 留意, 分數, 資料類別數]；沒有寫就是沒有任何訊號。 */
-const fromTax = (ban, name, status, sum) => { const [alerts, watches, score, cover] = sum ?? [0, 0, 100, 4]; return db.byId.get(ban) ?? { id: ban, ban, name, short: '', code: '', market: '', industry: '', factories: 0, penalties: 0, fines: 0, nofine: 0, alerts, watches, late: 0, sameName: 1, tax: status ?? null, score, cover }; };
+const fromTax = (ban, name, status, sum) => { const [alerts, watches, score, cover] = sum ?? [0, 0, 100, 4]; return db.byId.get(ban) ?? { id: ban, ban: isBan(ban) ? ban : '', name, short: '', code: '', market: '', industry: '', factories: 0, penalties: 0, fines: 0, nofine: 0, alerts, watches, late: 0, sameName: 1, tax: status ?? null, score, cover }; };
 const nameRow = ([b, n, st, ...sum]) => fromTax(b, n, st, sum.length ? sum : null);
 /** 用 id 找公司：依序看已載入的清單、明細檔、稅籍檔，不必下載整份清單。 */
 async function byId(id) {
@@ -80,9 +80,12 @@ async function byId(id) {
   return { ...fromTax(id, rec.name ?? tax.name, tax?.status, row?.[10]), ban: isBan(id) ? id : '', sameName: rec.sameName ?? 1 };
 }
 /** 上市櫃代號與統編直接查；名稱才載入完整清單，沒有確定答案時再查稅籍。 */
-async function find(q, limit = 12) {
-  let r = db.resolve(q, limit);
+/** 使用者要求連名稱中間的字也找的查詢。 */
+const deep = new Set();
+async function find(q, limit = 12, quick = false) {
+  let r = db.resolve(q, limit), light = false;
   if (['ban', 'code'].includes(r.how)) return r;
+  if (deep.has(q)) { await full(); const x = db.resolve(q, 200, true), m = matchNames(await lazy(`names/${nameBucket(q)}.json`), q), all = [...new Map([...x.hits, ...[...m.rows, ...(m.more ?? [])].map(nameRow)].map((c) => [c.id, c])).values()].sort((a, b) => (a.tax ?? 0) - (b.tax ?? 0)); if (all.length) return { how: 'partial', wide: true, hits: all.slice(0, Math.max(limit, 50)), total: all.length }; }
   const ban = banIn(q);
   if (ban) { const c = await byId(ban); if (c) return { how: 'ban', hits: [c] }; }
   if (!db.full) {
@@ -91,7 +94,9 @@ async function find(q, limit = 12) {
       const x = matchNames(await lazy(`names/${nameBucket(q)}.json`), q);
       if (x.how === 'name' && x.rows.length === 1) { const c = await byId(x.rows[0][0]); if (c) return { how: 'name', hits: [c] }; }
     }
-    await full(); r = db.resolve(q, limit);
+    // 名稱開頭就對得到時，只用一個小檔回答；其他的由使用者決定要不要下載整份清單。
+    const enough = quick && (r.how === 'name' || (r.how === 'short' && r.hits[0].code) || matchNames(await lazy(`names/${nameBucket(q)}.json`), q).how !== 'none');
+    if (enough) light = true; else { await full(); r = db.resolve(q, limit); }
   }
   if (r.how === 'name' || (r.how === 'short' && r.hits[0].code)) return r;
   const m = matchNames(await lazy(`names/${nameBucket(q)}.json`), q);
@@ -100,7 +105,7 @@ async function find(q, limit = 12) {
   const all = new Map([...r.hits, ...m.rows.map(nameRow)].map((c) => [c.id, c]));
   const hits = [...all.values()];
   const more = (m.more ?? []).map(nameRow).filter((c) => !all.has(c.id));
-  return { more, how: m.how === 'partial' && r.how === 'short' ? 'short' : m.how, hits: r.how === 'short' && m.how === 'partial' ? r.hits : hits.slice(0, limit), total: r.how === 'short' && m.how === 'partial' ? r.hits.length : hits.length };
+  return { more, light, how: m.how === 'partial' && r.how === 'short' ? 'short' : m.how, hits: r.how === 'short' && m.how === 'partial' ? r.hits : hits.slice(0, limit), total: r.how === 'short' && m.how === 'partial' ? r.hits.length : hits.length };
 }
 const findbiz = 'https://findbiz.nat.gov.tw/';
 const gcisUrl = (ban) => `https://data.gcis.nat.gov.tw/od/data/api/5F64D864-61CB-4D0D-8AD9-492047CC1EA6?$format=json&$filter=Business_Accounting_NO%20eq%20${ban}&$skip=0&$top=1`;
@@ -119,7 +124,7 @@ async function suggest(v) {
   const l = db.listed.filter((c) => (isNum ? c.code.startsWith(q) || c.ban.startsWith(q) : c.short.toUpperCase().includes(q) || c.name.includes(q) || c.en?.toUpperCase().startsWith(q))).sort((a, b) => (isNum ? b.code.startsWith(q) - a.code.startsWith(q) : 0) || a.code.length - b.code.length || a.code.localeCompare(b.code)).slice(0, isNum ? 6 : 3);
   if (isNum) return l;
   const m = matchNames(await lazy(`names/${nameBucket(v)}.json`), v), ids = new Set(l.map((c) => c.ban));
-  return [...l, ...[...m.rows, ...(m.more ?? [])].filter((r) => !ids.has(r[0])).slice(0, 7 - l.length).map(([ban, name, tax]) => ({ id: ban, ban, name, code: '', tax }))];
+  return [...l, ...[...m.rows, ...(m.more ?? [])].filter((r) => !ids.has(r[0])).slice(0, 7 - l.length).map(([ban, name, tax]) => ({ id: ban, ban: isBan(ban) ? ban : '', name, code: '', tax }))];
 }
 
 function searchForm(q = '') {
@@ -129,7 +134,7 @@ function bindSearch() {
   const box = document.getElementById('q'), sug = document.getElementById('sug');
   let timer, seq = 0;
   const hide = () => { seq++; sug.hidden = true; };
-  // 邊打邊列出名稱開頭相同的公司；只抓一個小檔，同時在背景準備完整清單。
+  // 邊打邊列出名稱開頭相同的公司；只抓一個小檔。
   box.oninput = () => {
     clearTimeout(timer); const v = box.value.trim(), my = ++seq;
     if (v.length < 2) return hide();
@@ -140,7 +145,6 @@ function bindSearch() {
         sug.innerHTML = l.map((c) => `<li><a href="${link(c)}">${esc(c.name)}<span>${c.tax ? `${c.tax === 1 ? '列停業名單' : '非營業中'}　` : ''}${esc(c.code || c.ban)}</span></a></li>`).join('');
         sug.hidden = !l.length;
       } catch { hide(); }
-      if (/[^\d０-９\s]/.test(v)) full().catch(() => {});
     }, 180);
   };
   const form = document.getElementById('search');
@@ -158,7 +162,7 @@ function bindSearch() {
     const b = e.target.querySelector('button'); b.disabled = true; b.classList.add('busy');
     let r;
     const err = document.getElementById('serr'); err.hidden = true;
-    try { r = await find(q); } catch { b.disabled = false; b.classList.remove('busy'); err.textContent = '資料下載失敗，請檢查網路後再試一次。'; err.hidden = false; return; }
+    try { r = await find(q, 12, true); } catch { b.disabled = false; b.classList.remove('busy'); err.textContent = '資料下載失敗，請檢查網路後再試一次。'; err.hidden = false; return; }
     if (!e.target.isConnected) return; // 等待期間已經換頁
     b.disabled = false; b.classList.remove('busy');
     location.hash = r.hits.length === 1 && r.how !== 'partial' ? link(r.hits[0]) : `#/s/${encodeURIComponent(q)}`;
@@ -180,19 +184,26 @@ const seen = {
 const certain = (r) => r.hits.length === 1 && r.how !== 'partial';
 const statusTag = (n) => (n ? ` <span class="tag alert">稅籍${['', '列停業名單', '非營業中'][n]}</span>` : '');
 const big = (n) => (n >= 1e4 ? `${int(+(n / 1e4).toFixed(n >= 1e6 ? 0 : 1))} 萬` : int(n));
+/** 搜尋結果清單。完全相符的都已停業、但有名稱相近的營業中公司時，營業中的排前面。 */
+function result(r, q, li) {
+  const ul = (l) => `<ul class="rows found">${l.map(li).join('')}</ul>`, total = r.total ?? r.hits.length, few = total > r.hits.length;
+  if (r.how === 'partial') return `<h2>${r.wide ? `名稱含有「${esc(q)}」的公司` : r.light ? `名稱開頭是「${esc(q)}」的公司` : `名稱與「${esc(q)}」相近的公司`}</h2>${few ? `<p class="mute">共 ${int(total)} 家，先列 ${r.hits.length} 家。多打幾個字可以縮小範圍。</p>` : ''}${ul(r.hits)}`;
+  const more = r.more ?? [], n = more.length > 50 ? `共 ${int(more.length)} 家，先列 50 家` : `${more.length} 家`;
+  if (r.hits.every((c) => c.tax) && more.some((c) => !c.tax)) return `<h2>名稱開頭是「${esc(q)}」的公司（${n}）</h2>${ul(more.slice(0, 50))}<h2 class="gapt">名稱就叫「${esc(q)}」，但已經沒有營業（${total} 家）</h2>${ul(r.hits)}`;
+  return `<h2>「${esc(q)}」對到 ${int(total)} 家，請選一家${few ? `（先列 ${r.hits.length} 家）` : ''}</h2>${ul(r.hits)}${more.length ? `<h2 class="gapt">名稱開頭相同的其他公司（${n}）</h2>${ul(more.slice(0, 50))}` : ''}`;
+}
 const ICON = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 async function home(q, alive = () => true) {
   const recent = db.ann.filter((a) => a.kind === 'equip' && a.status !== 'superseded').sort(newest).slice(0, 8);
   let body;
   if (q) {
-    const r = await find(q, 50), num = q.normalize('NFKC').replace(/[\s-]/g, '');
+    const r = await find(q, 50, true), num = q.normalize('NFKC').replace(/[\s-]/g, '');
     if (!alive()) return;
     if (certain(r)) return location.replace(link(r.hits[0])); // 分享的查詢網址只對到一家時直接打開
     title(q);
     const li = (c) => `<li><div><a href="${link(c)}">${esc(c.name)}</a>${statusTag(c.tax)}<p class="sub">${c.code ? `${esc(c.code)}　` : ''}${c.ban ? `統編 ${esc(c.ban)}` : '來源未附統編'}</p></div><span class="mute">健檢 <b class="${tone(c.score)}">${c.score}</b></span></li>`;
     body = r.hits.length
-      ? `<h2>${r.how === 'partial' ? `名稱與「${esc(q)}」相近的公司` : `「${esc(q)}」對到 ${int(r.total ?? r.hits.length)} 家，請選一家${r.total > r.hits.length ? `（先列 ${r.hits.length} 家）` : ''}`}</h2>
-        ${r.how === 'partial' && r.total > r.hits.length ? `<p class="mute">共 ${int(r.total)} 家，先列 ${r.hits.length} 家。多打幾個字可以縮小範圍。</p>` : ''}<ul class="rows found">${r.hits.map(li).join('')}</ul>${r.more?.length ? `<h2 class="gapt">名稱開頭相同的其他公司（${r.more.length > 50 ? `共 ${int(r.more.length)} 家，先列 50 家` : `${r.more.length} 家`}）</h2><ul class="rows found">${r.more.slice(0, 50).map(li).join('')}</ul>` : ''}`
+      ? result(r, q, li) + (r.light ? `<p class="deep"><button class="plain" id="deep">也找名稱中間有「${esc(q)}」的公司</button><span class="sub">多下載約 3 MB，只含上市櫃、有工廠登記或裁罰的公司</span></p>` : '')
       : `<h2>找不到「${esc(q)}」</h2>${/^\d{8}$/.test(banIn(q)) && !validBan(banIn(q)) ? '<p class="note">這組統編的檢查碼不對，可能打錯了一個數字。</p>' : /^\d{7}$|^\d{9,10}$/.test(num) ? `<p class="note">統編是 8 碼，你輸入了 ${num.length} 碼。</p>` : looseKey(q).length < 2 ? '<p class="note">這個字太籠統，請加上公司名稱的前兩個字。</p>' : ''}<p>這裡收錄上市櫃與興櫃公司、有工廠登記或裁罰的公司，以及財政部稅籍資料裡的公司。獨資與合夥商號不在內。可以改用統編或名稱開頭的字查，或到 ${ext('https://findbiz.nat.gov.tw/', '經濟部商工登記公示資料')}確認正式名稱。</p>`;
   } else {
     const last = seen.get();
@@ -205,6 +216,7 @@ async function home(q, alive = () => true) {
   view.innerHTML = q ? `<section class="hero mini wrap">${searchForm(q)}</section><section class="body sheet"><h1 class="who">搜尋公司</h1><div>${body}</div></section>`
     : `<section class="hero front wrap"><h1><span>一家公司，</span><span>一頁看完公開紀錄</span></h1><p>登記變更、裁罰、停權、工廠與標案。上市櫃和未上市櫃公司都查得到，每一筆都附來源。</p>${searchForm()}<p class="eg"><span class="mute">例如</span><a href="#/c/22099131">2330</a><a href="#/s/%E5%8F%B0%E7%A9%8D%E9%9B%BB">台積電</a><a href="#/c/82872427">82872427</a></p></section><section class="body sheet home2">${body}</section>`;
   bindSearch();
+  const dp = document.getElementById('deep'); if (dp) dp.onclick = async () => { dp.disabled = true; dp.textContent = '搜尋中…'; deep.add(q); try { await home(q, () => dp.isConnected); } catch { deep.delete(q); dp.disabled = false; dp.textContent = '下載失敗，再試一次'; } };
   const fg = document.getElementById('forget'); if (fg) fg.onclick = () => { seen.clear(); home(); };
 }
 
@@ -345,7 +357,8 @@ async function company(id, alive) {
   const n = (x) => (x ? `（${int(x)}）` : '');
   const nearN = near ? Math.max(0, near[0] - (near[1].some((x) => x[0] === c.ban) || (!tax.status && !/分公司|辦事處/.test(tax.org)) ? 1 : 0)) : 0;
   // 同址又同代表人的排最前面。
-  const nearRows = near ? near[1].filter((x) => x[0] !== c.ban) : [], kin = nearRows.filter((x) => x[3] && x[3] === rep?.[0]), nearList = [...kin, ...nearRows.filter((x) => !kin.includes(x)).slice(0, 30)];
+  const nearRows = near ? near[1].filter((x) => x[0] !== c.ban) : [], kin = nearRows.filter((x) => x[3] && x[3] === rep?.[0]), myMove = ev.find((e) => e[1] & EV.zone && !(e[1] & EV.start))?.[0];
+  const gapOf = (x) => (x[4] && myMove ? Math.round(Math.abs(Date.parse(x[4]) - Date.parse(myMove)) / 864e5) : 99), mates = nearRows.filter((x) => gapOf(x) <= 30), first = [...new Set([...kin, ...mates])], nearList = [...first, ...nearRows.filter((x) => !first.includes(x)).slice(0, 30)];
   const life = lifeData({ ev, since, from: bizOk && db.meta.histFrom, capital: g?.paid || reg?.paid || reg?.capital || tax?.capital, today: today(), penalties });
   const lienCity = /^(?:台|臺)北市/.test(tax?.address ?? '') ? '台北市' : /^新北市/.test(tax?.address ?? '') ? '新北市' : /^(?:台|臺)南市/.test(tax?.address ?? '') ? '台南市' : '';
   const secs = [
@@ -367,7 +380,7 @@ async function company(id, alive) {
     sec('h-fac', '工廠', `工廠登記${n(factories.length)}`, factories.length && more(factories, (r) => `<ul class="rows">${r.map((x) => `<li><time>${esc(x.date || '')}</time><div>${esc(x.name)}<p class="sub">${esc(x.address)}　${x.address ? map(x.address) : ''}</p><p class="sub">${[x.no && `登記編號 ${esc(x.no)}`, esc(x.products || x.industry), x.boss && `<span class="nw">負責人 ${esc(x.boss)}</span>`].filter(Boolean).join('　')}</p></div><span></span></li>`).join('')}</ul>`, 6) + from('factory'), '沒有生產中的工廠', ['factory']),
     sec('h-lien', '擔保', `動產擔保登記${n(biz.lien?.length)}`, biz.lien && `<p class="mute">用設備借款或分期購買時會辦的登記，很常見，不計入健檢分數。${biz.lien.some((x) => x[1] >= 0) ? '金額是登記的擔保額度，不是目前欠款；同一筆債權可能登記好幾次，所以不加總。' : ''}${biz.lien.some((x) => x[1] < 0) ? '台南市的清冊沒有金額、到期與註銷資料，列出的可能已經結清。' : ''}</p>${more(biz.lien, (r) => `<ul class="rows">${r.map(([d, kd, who, amt, , end, city, no, what]) => `<li><time>${esc(d)}</time><div>${['動產抵押', '附條件買賣', '信託占有'][kd] ?? '動產擔保'}　${esc(who)}<p class="sub">${[what && esc(what), end && `到期 ${esc(end)}`, `${esc(city)}登記編號 ${esc(no)}`].filter(Boolean).join('　')}</p></div><span class="num">${amt ? money(amt) : ''}</span></li>`).join('')}</ul>`, 6)}${from('lien')}`, lienCity ? `${lienCity}的清冊沒有列名` : '', ['lien']),
     rec.board && sec('h-board', '董監事', `董監事持股（${int(rec.board.rows.length)}）`, `<p class="mute">${esc(rec.board.ym)} 申報。設質是把股票拿去擔保借款。</p>${more(rec.board.rows, (r) => `<ul class="rows found">${r.map(([t, nm, sh, pl]) => `<li><div>${esc(nm)}<p class="sub">${esc(t)}</p></div><span class="num">${!sh && /法人代表人/.test(t) ? '<span class="mute">由法人持股</span>' : `${int(sh)} 股`}${pl ? `<p class="sub mid">設質 ${sh ? `${Math.round((pl / sh) * 100)}%` : `${int(pl)} 股`}</p>` : ''}</span></li>`).join('')}</ul>`, 8)}${from('board')}`),
-    near && sec('h-near', '同址', `同一地址的其他公司${n(nearN)}`, nearN && `<p class="mute">門牌與樓層都相同的營業中公司。${nearN >= 20 ? '家數很多，常見於商務中心、會計事務所或共用辦公室。' : '可能是關係企業，也可能只是鄰居或前任租客。'}${kin.length ? `<b class="mid">其中 ${int(kin.length)} 家的代表人也同名</b>，很可能是關係企業。` : ''}</p>${more(nearList, (r) => `<ul class="rows found">${r.map(([b, nm, d, rn]) => `<li><div><a href="#/c/${esc(b)}">${esc(nm)}</a><p class="sub">統編 ${esc(b)}${rn && rn === rep?.[0] ? `　<b class="mid">代表人同為 ${esc(rn)}</b>` : ''}</p></div><span class="mute">${d ? `${esc(String(d).slice(0, 7))} 設立` : ''}</span></li>`).join('')}</ul>`, 5)}${nearN > nearList.length ? `<p class="sub">其他公司只列最近設立的 30 家。</p>` : ''}${from('tax', ...(kin.length ? ['history'] : []))}`, '沒有其他公司', ['tax']),
+    near && sec('h-near', '同址', `同一地址的其他公司${n(nearN)}`, nearN && `<p class="mute">門牌與樓層都相同的營業中公司。${nearN >= 20 ? '家數很多，常見於商務中心、會計事務所或共用辦公室。' : '可能是關係企業，也可能只是鄰居或前任租客。'}${kin.length ? `<b class="mid">其中 ${int(kin.length)} 家的代表人也同名</b>，很可能是關係企業。` : ''}${mates.length ? `<b class="mid">${int(mates.length)} 家和這家公司在 30 天內先後搬到別區</b>，可以問對方兩邊的關係。` : ''}</p>${more(nearList, (r) => `<ul class="rows found">${r.map(([b, nm, d, rn, mv]) => `<li><div><a href="#/c/${esc(b)}">${esc(nm)}</a><p class="sub">統編 ${esc(b)}${rn && rn === rep?.[0] ? `　<b class="mid">代表人同為 ${esc(rn)}</b>` : ''}</p>${gapOf([b, nm, d, rn, mv]) <= 30 ? `<p class="sub"><b class="mid">${esc(mv)} 也搬到別區</b>，${mv === myMove ? '同一天' : `相差 ${gapOf([b, nm, d, rn, mv])} 天`}</p>` : ''}</div><span class="mute">${d ? `${esc(String(d).slice(0, 7))} 設立` : ''}</span></li>`).join('')}</ul>`, 5)}${nearN > nearList.length ? `<p class="sub">其他公司只列最近設立的 30 家。</p>` : ''}${from('tax', ...(first.length ? ['history'] : []))}`, '沒有其他公司', ['tax']),
     { hid: 'h-ten', tab: '標案', dyn: 1, html: '<h2 id="h-ten">政府標案</h2><div id="tenders"></div>' },
     sec('h-good', '補助獎勵', `政府補助與獎勵${n(good.length)}`, good.length && more(good, (r) => `<ul class="rows">${r.map(([d, t, w, m]) => `<li><time>${esc(d)}</time><div>${esc(t)}<p class="sub">${esc(w)}</p></div><span class="num">${m ? money(m) : ''}</span></li>`).join('')}</ul>`, 6) + from(...(biz.sub ? ['subsidy'] : []), ...(biz.good ? ['award'] : [])), '沒有列名（SBIR 未納入）', ['subsidy', 'award']),
   ].filter(Boolean);

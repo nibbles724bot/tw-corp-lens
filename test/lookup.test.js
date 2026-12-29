@@ -57,3 +57,9 @@ test('來源核對', () => {
   assert.deepEqual(reconcile({ ...base, factories: [{ name: '虛構電子股份有限公司一廠' }] }), []);
   assert.deepEqual(reconcile({ ...base, sameName: 2, penalties: [{ name: base.name, match: 'name' }] }).map((x) => x.type), ['ambiguous']);
 });
+
+test('可以找名稱任何位置含有這些字的公司', () => {
+  const c = (id, name) => ({ id, ban: id, name, short: '', code: '' }), find = createResolver([c('1', '奇岩有限公司'), c('2', '大奇岩工業有限公司'), c('3', '別家有限公司')]);
+  assert.deepEqual(find('奇岩').hits.map((x) => x.id), ['1']);
+  assert.deepEqual(find('奇岩', 12, true).hits.map((x) => x.id), ['1', '2']);
+});

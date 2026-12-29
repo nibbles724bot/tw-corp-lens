@@ -23,7 +23,8 @@ b,strong{font-weight:650}
 .bad{color:var(--bad)}.mid{color:var(--mid)}.nil{color:var(--mute)}
 .paper{display:none}.gapt{margin-top:24px}
 .skip{position:absolute;left:-999px}.skip:focus{left:8px;top:8px;background:var(--panel);padding:10px 14px;z-index:9}
-.loading{padding-block:24px}
+.loading{padding-block:24px}main:has(.loading){min-height:100vh}
+.deep{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:16px 0 0}
 .loading::before{content:"";display:inline-block;width:14px;height:14px;margin-right:8px;vertical-align:-2px;border:2px solid var(--line);border-top-color:var(--blue);border-radius:50%;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(1turn)}}
 @media(prefers-reduced-motion:reduce){.loading::before,.busy svg{animation:none!important}}
@@ -177,7 +178,7 @@ ul.rows.found>li{grid-template-columns:minmax(0,1fr) auto;align-items:center}ul.
 .note{background:var(--soft);border-radius:9px;padding:10px 14px;margin:12px 0;font-size:14px;color:var(--mute)}
 .sheet>.note{margin:0;background:none;padding:0 4px}
 details summary{cursor:pointer;min-height:44px;padding:10px 0;color:var(--link)}
-.orig summary{min-height:0;padding:6px 0;font-size:14px}
+.orig summary{padding:10px 0;font-size:14px}
 pre{white-space:pre-wrap;font-family:inherit;font-size:14px;background:var(--soft);padding:14px 16px;margin:4px 0;border-radius:9px;max-height:420px;overflow:auto}
 
 /* 表格 */

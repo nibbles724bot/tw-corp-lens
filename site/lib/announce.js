@@ -109,7 +109,8 @@ export function amountsIn(s) {
 /** 交易總金額。取「總金額」之後的第一個金額，有台幣折算就用台幣；找不到就 null。 */
 export function parseTotal(s) {
   const t = nfkc(s);
-  const at = [...t.matchAll(/總金額|總價|總額|合計|總計/g)].map((m) => m.index);
+  // 寫明「交易總金額」的優先，租約才不會拿到前面的年租金合計。
+  const find = (re) => [...t.matchAll(re)].map((m) => m.index), at = [...find(/交易總金額|契約總金額/g), ...find(/總金額|總價|總額|合計|總計/g)];
   const all = amountsIn(t);
   if (!all.length) return null;
   let pool = [];
@@ -136,9 +137,10 @@ export function parseAnnouncement(raw) {
   const subject = nfkc(raw.subject).replace(/\s*\n\s*/g, '');
   const ev = parseEventDates(field(raw.body, /事實發生日/) || raw.eventDate);
   const deal = field(raw.body, /交易總金額|交易單位數量|每單位價格/);
-  // 董事會決議類公告沒有固定欄位：只留原文，不硬抓金額。
-  const total = parseTotal(deal);
-  const cpRaw = nfkc(field(raw.body, /交易相對人|交易之?相對人/));
+  // 工程契約寫在「契約主要內容」，有寫「總金額」才抓。董事會決議類公告沒有固定欄位：只留原文，不硬抓金額。
+  const pact = deal ? '' : field(raw.body, /契約主要內容/).replace(/^[^]*?(?=總金額)/, '');
+  const total = parseTotal(deal || (/^總金額/.test(pact) ? pact : ''));
+  const cpRaw = nfkc(field(raw.body, /交易相對人|交易之?相對人|契約相對人/));
   const counterparty = cpRaw.replace(/^.{0,6}?相對人[:\s]*/, '').split(/[;\n。]|其?與(?:本)?公司之?關係|[,(、]\s*(?:為)?(?:非|無)?(?:本公司之?)?(?:實質)?關係人/)[0].replace(/[,、(]\s*$/, '').trim().slice(0, 80);
   const text = `${subject}\n${nfkc(raw.body)}`;
   return {

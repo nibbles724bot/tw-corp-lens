@@ -41,7 +41,8 @@ export function createResolver(companies) {
     }
     return hits;
   };
-  return function resolve(input, limit = 12) {
+  /** anywhere：略過完全相符，列出名稱任何位置含有這些字的公司。 */
+  return function resolve(input, limit = 12, anywhere = false) {
     const q = nfkc(input);
     if (!q) return { how: 'none', hits: [] };
     const paren = q.match(/^(|.*?[^\d-])[\s(]*\(?(\d{4,6}[A-Z]?|\d{8})\)?$/);
@@ -52,9 +53,9 @@ export function createResolver(companies) {
       }
       if (code.has(t)) return { how: 'code', hits: code.get(t) };
     }
-    const lk = looseKey(q), nk = nameKey(q), same = lk ? scan(`${lk}\t`, true) : [], f = same.filter((c) => nameKey(c.name) === nk);
+    const lk = looseKey(q), nk = nameKey(q), same = lk && !anywhere ? scan(`${lk}\t`, true) : [], f = same.filter((c) => nameKey(c.name) === nk);
     if (f.length) { const co = f.filter((c) => c.code); return { how: 'name', hits: co.length === 1 ? co : f }; }
-    const l = same.length ? same : en.get(nk) ?? [];
+    const l = anywhere ? [] : same.length ? same : en.get(nk) ?? [];
     if (l.length) return { how: 'short', hits: ranked(l, lk) };
     if (lk.length < 2) return { how: 'none', hits: [] };
     const part = scan(lk);

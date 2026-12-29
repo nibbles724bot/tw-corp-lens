@@ -8,7 +8,7 @@ import { readReg, readHistory } from './bulk.mjs';
 import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roomKey, roomBucket, penaltyRemark } from '../site/lib/normalize.js';
 import { nameBucket, shardOf, groupBy, monthsAgo } from '../site/lib/search.js';
 import { parseAnnouncement, markDuplicates } from '../site/lib/announce.js';
-import { riskSignals, healthScore, taxInfo, regOk, ORGS } from '../site/lib/risk.js';
+import { riskSignals, healthScore, taxInfo, regOk, ORGS, EV } from '../site/lib/risk.js';
 
 const root = join(import.meta.dirname, '..'), out = join(root, 'site/data');
 const json = async (p, d) => (existsSync(join(root, p)) ? JSON.parse(await readFile(join(root, p))) : d);
@@ -84,8 +84,8 @@ for (const [id, law] of Object.entries(LAWS)) for (const r of await readRaw(id))
 }, r['備註說明']);
 console.log(`裁罰備註：已撤銷 ${revoked}，依備註更正金額 ${amended}`);
 for (const r of await readRaw('moenv')) penalize(pick(r, 'name'), {
-  group: 'moenv', src: 'moenv', date: isoDate(pick(r, 'date')), agency: '環境部', no: pick(r, 'no'), law: cut(pick(r, 'low'), 120), fact: cut(pick(r, 'fact') || pick(r, 'case'), 160), fine: toInt(pick(r, 'fine')),
-});
+  group: 'moenv', src: 'moenv', date: isoDate(pick(r, 'date')), agency: '環境部', no: pick(r, 'no'), law: cut(pick(r, 'low'), 120), fact: cut((pick(r, 'fact') || pick(r, 'case')).replace(/[（(]身分證[^）)]*[）)]/g, ''), 160), fine: toInt(pick(r, 'fine')),
+}, [pick(r, 'result'), pick(r, 'appeal') === '是' ? '提起訴願' : ''].filter(Boolean).join('；'));
 for (const id of ['sfb_L', 'sfb_O', 'disc_L', 'disc_O']) for (const r of await readRaw(id)) {
   const c = byCode.get(codeOf(r));
   if (!c) continue;
@@ -233,10 +233,13 @@ await write('meta.json', { builtAt: new Date().toISOString(), histFrom: hist.fro
 await mkdir(join(out, 'tax'), { recursive: true }); await mkdir(join(out, 'names'), { recursive: true });
 const taxShard = Array.from({ length: 1000 }, () => []), names = Array.from({ length: 1000 }, () => []);
 let flagged = 0;
+// 主檔公司的分數也寫進名稱索引；少了它，搜尋清單會把有裁罰的公司顯示成 100 分。
+const done = new Map([...L, ...O].map((r) => [r[0], [r[10], r[11], r[15], r[16]]])), clean = (s) => (s && s.join() !== '0,0,100,4' ? s : null);
+for (const r of O) if (!tax.has(r[1])) names[nameBucket(r[2])].push([r[0], r[2], null, ...(clean(done.get(r[0])) ?? [])]);
 for (const [ban, t] of tax) {
   // 主檔以外的公司：先算好分數，搜尋與名單健檢才不必逐家下載明細。沒有訊號的不寫，省空間。
   const b = biz.get(ban), d = dissolvedAt(ban), tx = taxInfo(t);
-  let s = null;
+  let s = clean(done.get(ban));
   if (!cos.has(ban)) {
     const sig = riskSignals({ biz: b, tax: tx, dissolved: d, today }), h = healthScore(sig, { biz: b, history: hist.from, ban, tax: tx, today }), al = sig.filter((x) => x.level === 'alert').length;
     s = [al, sig.length - al, h.score, h.cover.length];
@@ -252,18 +255,24 @@ const rooms = new Map();
 for (const [ban, t] of tax) if (!t[6] && !/分公司|辦事處/.test(ORGS[t[4]] ?? t[4])) { const k = roomKey(t[1]); if (k) push(rooms, k, [ban, t[0], t[3] ?? '']); }
 const roomShard = Array.from({ length: 1000 }, () => ({}));
 let shared = 0;
-let kin = 0;
+let kin = 0, together = 0;
 for (const [k, v] of rooms) if (v.length > 1) {
   shared += v.length;
   v.sort((a, b) => String(b[2]).localeCompare(String(a[2])));
   // 同一處有兩家以上代表人同名時才存姓名；這些公司就算不是最近設立的也列入。
   const by = groupBy(v.filter((x) => hist.rep.has(x[0])), (x) => hist.rep.get(x[0])[0]);
   for (const [name, l] of by) if (l.length > 1) { kin += l.length; for (const x of l) x[3] = name; }
+  // 二十家以上多半是商務中心，先後搬來是常態，不標。
+  if (v.length < 20) {
+    const mv = v.map((x) => [x, hist.ev.get(x[0])?.find((e) => e[1] & EV.zone && !(e[1] & EV.start))?.[0]]).filter((x) => x[1]).sort((a, b) => a[1].localeCompare(b[1]));
+    const near = (a, b) => a && b && Date.parse(b[1]) - Date.parse(a[1]) <= 30 * 864e5;
+    mv.forEach((m, i) => { if (near(mv[i - 1], m) || near(m, mv[i + 1])) { m[0][3] ??= ''; m[0][4] = m[1]; together++; } });
+  }
   roomShard[roomBucket(k)][k] = [v.length, [...v.slice(0, 31), ...v.slice(31).filter((x) => x[3]).slice(0, 60)]];
 }
 await mkdir(join(out, 'room'), { recursive: true });
 await each((i) => write(`room/${i}.json`, roomShard[i]));
-console.log(`和別家公司同一門牌樓層的公司 ${shared}，其中代表人也同名 ${kin}`);
+console.log(`和別家公司同一門牌樓層的公司 ${shared}，其中代表人也同名 ${kin}，30 天內先後搬到別區 ${together}`);
 const bizShard = Array.from({ length: 1000 }, () => []);
 for (const [ban, b] of biz) if (tax.has(ban) || cos.has(ban)) bizShard[+ban.slice(-3)].push(`${JSON.stringify(ban)}:${JSON.stringify(b)}`);
 await mkdir(join(out, 'biz'), { recursive: true });
