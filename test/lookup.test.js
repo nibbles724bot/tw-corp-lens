@@ -63,3 +63,8 @@ test('可以找名稱任何位置含有這些字的公司', () => {
   assert.deepEqual(find('奇岩').hits.map((x) => x.id), ['1']);
   assert.deepEqual(find('奇岩', 12, true).hits.map((x) => x.id), ['1', '2']);
 });
+
+test('地址取出縣市與鄉鎮市區', async () => {
+  const { areaOf } = await import('../site/lib/normalize.js');
+  for (const [a, b] of [['台北市士林區德行東路283巷', '台北市士林區'], ['新竹市東區光復路', '新竹市東區'], ['台南市左鎮區', '台南市左鎮區'], ['桃園市平鎮區', '桃園市平鎮區'], ['屏東縣三地門鄉', '屏東縣三地門鄉'], ['新竹縣竹北市', '新竹縣竹北市'], ['新竹市中華路5段193號1樓', '新竹市'], ['', '']]) assert.equal(areaOf(a), b);
+});

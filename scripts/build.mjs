@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { FILES, GROUPS } from './sources.mjs';
 import { readRaw, listed, pick, codeOf, penaltyKey, readTax, isStale, partName, plainError } from './lib.mjs';
 import { readReg, readHistory } from './bulk.mjs';
-import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roomKey, roomBucket, penaltyRemark } from '../site/lib/normalize.js';
+import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roomKey, roomBucket, penaltyRemark, areaOf } from '../site/lib/normalize.js';
 import { nameBucket, shardOf, groupBy, monthsAgo } from '../site/lib/search.js';
 import { parseAnnouncement, markDuplicates } from '../site/lib/announce.js';
 import { riskSignals, healthScore, taxInfo, regOk, ORGS, EV } from '../site/lib/risk.js';
@@ -178,7 +178,9 @@ const today = twDate();
 await rm(out, { recursive: true, force: true });
 await mkdir(join(out, 'shard'), { recursive: true });
 const shards = Array.from({ length: 1000 }, () => ({}));
-const cols = ['id', 'ban', 'name', 'short', 'code', 'market', 'industry', 'factories', 'penalties', 'fines', 'alerts', 'watches', 'late', 'sameName', 'tax', 'score', 'cover', 'en', 'web', 'since', 'nofine'];
+const cols = ['id', 'ban', 'name', 'short', 'code', 'market', 'industry', 'factories', 'penalties', 'fines', 'alerts', 'watches', 'late', 'sameName', 'tax', 'score', 'cover', 'en', 'web', 'since', 'nofine', 'area'];
+// 縣市鄉鎮市區只存編號，對照表放 meta.json。
+const areas = new Map(), area = (ban) => { const a = areaOf(tax.get(ban)?.[1]); if (!a) return -1; if (!areas.has(a)) areas.set(a, areas.size); return areas.get(a); };
 const L = [], O = [];
 let bossDiff = 0;
 for (const c of cos.values()) {
@@ -198,7 +200,7 @@ for (const c of cos.values()) {
   const same = c.code ? 1 : new Set(byName.get(nameKey(c.name))).size;
   const hs = h(sig);
   const cnt = (l) => sig.filter((s) => s.level === l).length;
-  (c.code ? L : O).push([c.id, c.ban, c.name, c.short, c.code, c.market, c.industry, c.factories.length, c.penalties.length, c.penalties.reduce((s, p) => s + (p.void ? 0 : p.fine ?? 0), 0), cnt('alert'), cnt('watch'), c.late?.length ?? 0, same, tax.get(c.ban)?.[6] ?? null, hs.score, hs.cover.length, c.en ?? '', c.web ?? '', c.since ?? '', c.penalties.filter((p) => !p.void && !p.fine).length]);
+  (c.code ? L : O).push([c.id, c.ban, c.name, c.short, c.code, c.market, c.industry, c.factories.length, c.penalties.length, c.penalties.reduce((s, p) => s + (p.void ? 0 : p.fine ?? 0), 0), cnt('alert'), cnt('watch'), c.late?.length ?? 0, same, tax.get(c.ban)?.[6] ?? null, hs.score, hs.cover.length, c.en ?? '', c.web ?? '', c.since ?? '', c.penalties.filter((p) => !p.void && !p.fine).length, area(c.ban)]);
   // 未上市櫃公司把名稱也放進明細檔，打開公司頁就不必先下載整份清單。
   const rec = { ...(!c.code && { name: c.name, sameName: same }), ...x, ...(c.code && { tel: c.tel, on: c.on }), ...(c.factories.length && { factories: c.factories }), ...(c.penalties.length && { penalties: c.penalties }), ...(c.late && { late: c.late }) };
   if (Object.keys(rec).length) shards[n][c.id] = rec;
@@ -228,14 +230,13 @@ const sources = GROUPS.map((g) => {
   };
 });
 sources.push({ id: 'tender', name: '政府標案', agency: '公共工程委員會（經 OpenFun 標案 API）', page: 'https://pcc-api.openfun.app/', status: 'live', rows: null, note: '民間整理的電子採購網資料，查公司時由瀏覽器即時連線。訪客查太頻繁會被暫時拒絕。' });
-await write('meta.json', { builtAt: new Date().toISOString(), histFrom: hist.from, annFrom: days[0] ?? null, annTo: days.at(-1) ?? null, annDays: days.length, sources });
 // 稅籍：統編後三碼一檔；名稱索引依前兩字分檔，供瀏覽器查詢主檔以外的公司。
 await mkdir(join(out, 'tax'), { recursive: true }); await mkdir(join(out, 'names'), { recursive: true });
 const taxShard = Array.from({ length: 1000 }, () => []), names = Array.from({ length: 1000 }, () => []);
 let flagged = 0;
 // 主檔公司的分數也寫進名稱索引；少了它，搜尋清單會把有裁罰的公司顯示成 100 分。
 const done = new Map([...L, ...O].map((r) => [r[0], [r[10], r[11], r[15], r[16]]])), clean = (s) => (s && s.join() !== '0,0,100,4' ? s : null);
-for (const r of O) if (!tax.has(r[1])) names[nameBucket(r[2])].push([r[0], r[2], null, ...(clean(done.get(r[0])) ?? [])]);
+for (const r of O) if (!tax.has(r[1])) names[nameBucket(r[2])].push([r[0], r[2], null, -1, ...(clean(done.get(r[0])) ?? [])]);
 for (const [ban, t] of tax) {
   // 主檔以外的公司：先算好分數，搜尋與名單健檢才不必逐家下載明細。沒有訊號的不寫，省空間。
   const b = biz.get(ban), d = dissolvedAt(ban), tx = taxInfo(t);
@@ -247,8 +248,9 @@ for (const [ban, t] of tax) {
   }
   if (d) bz(ban).dis = d;
   taxShard[+ban.slice(-3)].push(`${JSON.stringify(ban)}:${JSON.stringify(s ? [...Array.from({ length: 10 }, (_, i) => t[i] ?? ''), s] : t)}`);
-  names[nameBucket(t[0])].push(s ? [ban, t[0], t[6], ...s] : [ban, t[0], t[6]]);
+  names[nameBucket(t[0])].push([ban, t[0], t[6], area(ban), ...(s ?? [])]);
 }
+await write('meta.json', { builtAt: new Date().toISOString(), histFrom: hist.from, annFrom: days[0] ?? null, annTo: days.at(-1) ?? null, annDays: days.length, areas: [...areas.keys()], sources });
 await each((i) => Promise.all([writeFile(join(out, `tax/${i}.json`), `{${taxShard[i].join(',')}}`), write(`names/${i}.json`, names[i])]));
 // 同一門牌與樓層的營業中公司（不含分公司）。只列兩家以上的，每處最多存 30 家。
 const rooms = new Map();

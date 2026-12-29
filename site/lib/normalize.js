@@ -56,6 +56,8 @@ export function isoDate(s) {
 /** 時刻 → 台灣日期 YYYY-MM-DD，或加上時分。伺服器在 UTC，直接切字串會差一天。 */
 const tw = (t) => new Date(new Date(t).getTime() + 8 * 3600e3).toISOString();
 export const twDate = (t = Date.now()) => tw(t).slice(0, 10);
+/** 地址 → 縣市加鄉鎮市區；沒寫區的只取縣市，看不出來就空白。 */
+export const areaOf = (addr) => String(addr ?? '').match(/^.{2}市.{1,3}?區|^.{2}縣.{1,3}?[鄉鎮市]|^.{2}[市縣]/)?.[0] ?? '';
 export const twTime = (t) => tw(t).slice(0, 16).replace('T', ' ');
 
 export const toInt = (s) => {

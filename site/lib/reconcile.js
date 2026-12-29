@@ -50,7 +50,7 @@ export function reconcile(c) {
   }
 
   const alt = fac.filter((f) => f.alt);
-  if (alt.length) add('factory-head', '工廠登記的負責人和公司代表人不同', alt.slice(0, 5).map((f) => `${f.name}（登記編號 ${f.no}）`),
+  if (alt.length) add('factory-head', '工廠登記的負責人和公司代表人不同', alt.slice(0, 5).map((f) => `${f.name.startsWith(c.name) && f.name.length > c.name.length ? f.name.slice(c.name.length) : f.name}（登記編號 ${f.no}）`),
     ['公司換了代表人，工廠登記還沒變更', '工廠登記的是廠長或其他負責人', '用字不同（異體字或外文譯名）']);
 
   const byName = pen.filter((p) => p.match === 'name');

@@ -32,7 +32,7 @@ test('已撤銷的裁罰不扣分', () => {
 test('工廠負責人不同時提醒，且不帶出姓名', () => {
   const c = { name: '甲有限公司', factories: [{ name: '甲有限公司一廠', no: '99000001', alt: 1 }, { name: '甲有限公司二廠', no: '99000002' }] };
   const hit = reconcile(c).find((x) => x.type === 'factory-head');
-  assert.deepEqual(hit.evidence, ['甲有限公司一廠（登記編號 99000001）']);
+  assert.deepEqual(hit.evidence, ['一廠（登記編號 99000001）']);
   assert.equal(reconcile({ ...c, factories: [c.factories[1]] }).some((x) => x.type === 'factory-head'), false);
 });
 test('毛利率與營業利益率', () => {
