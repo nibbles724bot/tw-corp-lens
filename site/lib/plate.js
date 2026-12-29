@@ -7,8 +7,17 @@ export const plateKey = (s) => nfkc(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g,
 export const plateShow = (k) => { for (const r of [/^([A-Z]{3})(\d{4})$/, /^([A-Z\d]{2})(\d{4})$/, /^(\d{4})([A-Z\d]{2})$/, /^([A-Z\d]{3})([A-Z\d]{3})$/, /^(\d{3})([A-Z\d]{2})$/, /^([A-Z\d]{2})(\d{3})$/]) { const m = r.exec(k); if (m) return `${m[1]}-${m[2]}`; } return k; };
 /** 查官方網站用的寫法：自己打的橫線位置優先，沒打才照規則補。 */
 export const plateText = (s) => { const t = nfkc(s ?? '').toUpperCase().replace(/\s/g, '').replace(/[‐-―−]/g, '-'); return /^[A-Z0-9]{2,4}-[A-Z0-9]{2,4}$/.test(t) ? t : plateShow(plateKey(t)); };
-/** 警政署的參數查詢網址，開了就會下載結果。kind 0 汽車、1 機車、2 貨車。 */
-export const stolenLinks = (plate, kind) => (/^[A-Z0-9]{2,4}-[A-Z0-9]{2,4}$/.test(plate) ? (kind === 1 ? [['B', '重機車'], ['C', '輕機車']] : [['A', '']]).map(([t, n]) => [`直接查 ${plate}${n ? `（${n}）` : ''}`, `https://eze8.npa.gov.tw/E82OpendataWebE/veh/query_veh?vehType=${t}&vehNumber=${plate}`]) : []);
+/** 查失竊的中繼程式（relay/stolen.js），由它向警政署詢問。 */
+export const RELAY = 'https://stolen.nibbles724bot.workers.dev/';
+/** 汽車、重機車、輕機車都問：種類選錯時官方只會回「查無資料」，不能因此當成沒有失竊。 */
+export const lostUrls = (plate) => (/^[A-Z0-9]{2,4}-[A-Z0-9]{2,4}$/.test(plate) ? ['A', 'B', 'C'].map((t) => `${RELAY}?type=${t}&plate=${plate}`) : []);
+/** 三個回覆合成一個結果。有一個列為失竊就是失竊；要全部都查無資料才算沒有。其他情況回 null，代表沒查到結果。 */
+export function lostOf(plate, l) {
+  const a = l.filter((x) => x?.plate === plate), hit = a.find((x) => x.stolen === true), clean = a.length === 3 && a.every((x) => x.stolen === false);
+  if (!hit && !clean) return null;
+  const x = hit ?? a[2], at = String(x.at ?? '').replace(/^(\d{2,3})\/(\d+)\/(\d+) (\d+:\d+).*$/, (_, y, m, d, t) => `${+y + 1911}-${m.padStart(2, '0')}-${d.padStart(2, '0')} ${t}`);
+  return { bad: !!hit, say: `警政署 ${at} 回覆 ${plate}：${x.result}` };
+}
 /** 七碼號牌 2012 年底才開始發。 */
 export const NEW_FROM = '2012-12';
 
@@ -42,7 +51,7 @@ export function readKm(now, last, months) {
 /** 要到官方網站查的項目：[代號, 名稱, 說明, 網址, 網站, 要準備, 沒問題的說法, 有問題的說法, 有問題時怎麼辦, 嚴重] */
 export const CHECKS = [
   ['base', '車籍資料', '核對廠牌、出廠年月、牌照狀態和行照是不是一樣。選「車輛」輸入車牌就能查，每筆 2 元，不用加入會員。', 'https://mvdvan.mvdis.gov.tw/mvdvan/mvdvan', '公路監理資料有償利用服務網', '車牌', '和行照一樣', '和行照不一樣', '行照和車籍對不起來，先弄清楚原因再談價錢。', 1],
-  ['lost', '失竊車與失竊車牌', '點下去會下載一個小檔案，打開看「失車查詢結果」：「查無資料」就是沒有失竊。', 'https://eze8.npa.gov.tw/E82OpendataWebE/veh', '警政署', '車牌', '沒有失竊', '列為失竊', '這台車或車牌列為失竊，不要收，並通知警察。', 1],
+  ['lost', '失竊車與失竊車牌', '輸入車牌後按「查失竊」，會直接問警政署並填好結果。', 'https://eze8.npa.gov.tw/E82OpendataWebE/veh', '警政署', '車牌', '沒有失竊', '列為失竊', '這台車或車牌列為失竊，不要收，並通知警察。', 1],
   ['ins', '強制險', '看保險還有沒有效、到哪一天。要請車主在場一起查。', 'https://ecard.cali.org.tw/PPCP_QRY/', '強制險保險證查詢', '車牌、車主證號', '有效', '查不到或已過期', '強制險沒有效力時不能上路，過戶前要先投保。', 0],
   ['lien', '動產擔保', '車子可能還在分期或已經抵押，沒還清前債權人可以把車取回，也不能過戶。用車主的姓名和證號（公司用統編）查，或一起到監理所查。', 'https://ppstrq.nat.gov.tw/', '動產擔保公示查詢', '車主姓名與證號', '沒有設定', '有設定，還沒塗銷', '車子還有擔保，等債權人塗銷後再付款。', 1],
   ['fine', '罰單、燃料費與牌照稅', '有欠繳就不能過戶，先講好誰付。牌照稅請車主向地方稅務局查。', 'https://www.mvdis.gov.tw/m3-emv-vil/vil/penaltyQueryPay', '查罰單', '車主證號、生日', '沒有欠繳', '有欠繳', '還有欠繳，繳清才能過戶，先講好誰付。', 0, [['查燃料費', 'https://www.mvdis.gov.tw/m3-emv-fee/fee/fuelFee']]],

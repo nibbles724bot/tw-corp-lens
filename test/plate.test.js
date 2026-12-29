@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CHECKS, km, plateKey, plateShow, plateText, readOwner, stolenLinks, readKm, readPlate, verdict } from '../site/lib/plate.js';
+import { CHECKS, km, plateKey, plateShow, plateText, readOwner, lostOf, lostUrls, readKm, readPlate, verdict } from '../site/lib/plate.js';
 import { madeOf, slimPlateKid, slimPlateWaste, slimPlateToxic } from '../scripts/slim.mjs';
 
 test('車牌整理：全形、空白、橫線都可以', () => {
@@ -9,7 +9,7 @@ test('車牌整理：全形、空白、橫線都可以', () => {
 });
 test('查失竊的網址：橫線位置不對會查不到，自己打的優先', () => {
   assert.deepEqual(['cgt1399', 'ＡＢ－1234', '12-3456', 'abc 1235'].map(plateText), ['CGT-1399', 'AB-1234', '12-3456', 'ABC-1235']);
-  assert.match(stolenLinks('CGT-1399', 0)[0][1], /vehType=A&vehNumber=CGT-1399$/); assert.equal(stolenLinks('CGT-1399', 1).length, 2); assert.deepEqual(stolenLinks('438BH?', 0), []);
+assert.equal(lostUrls('CGT-1399').length, 3); assert.deepEqual(lostUrls('438BH?'), []);
 });
 test('看不懂的車牌不猜', () => { for (const x of ['', '台北', '12345', 'ABCDEFG', 'AB12345', 'ABC12345']) assert.equal(readPlate(x).ok, false, x); });
 test('車牌看得出來的事', () => {
@@ -48,4 +48,10 @@ test('車主：代賣、不是車主、公司不在營業都要問', () => {
   assert.deepEqual(t('1', 'self', { ...f, liens: [] }), []);
   assert.match(t('1', 'self', { ...f, gone: true, status: '已解散', liens: [] })[0], /不在營業/);
   assert.deepEqual(t('1', 'self', { ban: '1', error: 'x' }), []);
+});
+test('失竊：三種車型都查無資料才算沒有，缺一個就是沒查到', () => {
+  const r = (stolen, plate = 'JFC-961') => ({ plate, stolen, result: stolen ? '車輛失竊' : '查無資料', at: '115/12/29 15:18:33' }), p = 'JFC-961';
+  assert.deepEqual(lostOf(p, [r(false), r(true), null]), { bad: true, say: '警政署 2026-12-29 15:18 回覆 JFC-961：車輛失竊' });
+  assert.equal(lostOf(p, [r(false), r(false), r(false)]).bad, false);
+  for (const l of [[r(false), r(false), null], [r(false), r(false), r(null)], [r(false), r(false), r(false, 'ABC-1235')], [null, null, null]]) assert.equal(lostOf(p, l), null);
 });

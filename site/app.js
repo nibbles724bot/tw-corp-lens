@@ -5,7 +5,7 @@ import { brandBan } from './lib/brands.js';
 import { totals } from './lib/announce.js';
 import { KINDS, find as findCar, load as loadCars, middle as midOf, monthsOld, priceAt, quotes, range } from './lib/cars.js';
 import { FIELDS, LINES, amount, analyse, conflicts } from './lib/calc.js';
-import { CHECKS, km, plateText, readOwner, stolenLinks, readKm, readPlate, verdict as carVerdict } from './lib/plate.js';
+import { CHECKS, km, plateText, readOwner, lostOf, lostUrls, readKm, readPlate, verdict as carVerdict } from './lib/plate.js';
 import { classText } from './lib/marks.js';
 import { CREDIT, LEVELS, NEED, STANDARD, rate } from './lib/rating.js';
 import { riskSignals, bigChanges, healthScore, POINTS, COVER, coverOf, isLaw, EV, regInfo, regOk, taxInfo, taxText, ratios, ASK_FOR, askText, MANUAL_CHECKS, courtUrl, LIMITS } from './lib/risk.js';
@@ -786,7 +786,7 @@ async function calc(ban, alive) {
 }
 /** 收車前要查的事：[名稱, 要看什麼, 官方網址, 需要什麼]。 */
 const CARASK = ['行照、新領牌照登記書正本，車主和賣方是同一人', '引擎號碼、車身號碼和行照相同', '原廠或保養廠的維修紀錄', '有沒有出過重大事故或泡過水，寫進合約', '貸款清償證明（曾經分期或抵押的車）', '第三方驗車報告'];
-let carForm = { id: '', ym: '', kind: 0, q: '', ask: '', seen: '', plate: '', km: '', km0: '', who: '', role: '', firm: null, done: {} }, carList = null;
+let carForm = { id: '', ym: '', kind: 0, q: '', ask: '', seen: '', plate: '', km: '', km0: '', who: '', role: '', firm: null, lost: null, done: {} }, carList = null;
 async function car(alive) {
   const [, , id0 = '', ym0 = ''] = location.hash.split('/'), [d, known] = await Promise.all([lazy('car/all.json'), lazy('car/plates.json').catch(() => null)]); if (!alive()) return;
   carList ??= loadCars(d);
@@ -797,7 +797,7 @@ async function car(alive) {
   view.innerHTML = `<section class="head wrap"><h1>收車檢查</h1><p>輸入車牌和車款，自動比對公開名單、推估車價，再把官方查詢結果整理成一份車輛背景報告。</p></section>
     <section class="body calc"><form class="card" id="cf">
       <label class="wide first">車牌（選填）<input type="text" id="cl" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="例如 ABC-1235" value="${esc(s.plate)}"></label>
-      <p class="mute">只在你的瀏覽器裡比對，不會上傳，也不會存起來。官方沒有免費開放「用車牌查車款」，所以車款和出廠年月請照行照選。</p>
+      <p class="mute">比對名單只在你的瀏覽器裡做，不會存起來。只有按「查失竊」時，車牌才會送到警政署。官方沒有免費開放「用車牌查車款」，所以車款和出廠年月請照行照選。</p>
       <div class="deal"><label class="all2">種類<select id="ck">${opt(KINDS.map((t, i) => [i, t]), s.kind)}</select></label>
       <label>出廠年<select id="cy">${opt([['', '選擇'], ...Array.from({ length: 30 }, (_, i) => [thisYear - i, `${thisYear - i} 年`])], s.ym.slice(0, 4))}</select></label>
       <label>出廠月<select id="cm">${opt(Array.from({ length: 12 }, (_, i) => [String(i + 1).padStart(2, '0'), `${i + 1} 月`]), s.ym.slice(5) || '01')}</select></label></div>
@@ -845,15 +845,25 @@ async function car(alive) {
       ${c.note ? `<p class="note">${esc(c.note)}。</p>` : ''}${far ? `<p class="note">這款車 ${c.from} 年才有資料，和 ${year} 年出廠的可能不是同一款，請再確認。</p>` : gone ? `<p class="note">這款車最近一次登錄是 ${c.last} 年，${year} 年可能已經停售，請再確認車款。</p>` : year && p.year && !p.exact ? `<p class="mute">沒有 ${year} 年的價格，用最接近的 ${p.year} 年。</p>` : ''}
       ${m >= 120 ? '<p class="note">車齡超過 10 年，車況的影響比年份大，請以實際看車和查到的行情為準。</p>' : ''}
       <p class="mute">${c.kind === 0 ? '推估範圍不是中古車成交價，沒有算進里程、車況和事故。熱門車款常常比較高，冷門車款可能更低。' : `${KINDS[c.kind]}沒有找到可以引用的折舊規則，所以不推估，請填查到的行情比較。`}政府沒有公開中古車成交價。</p>`}</div>
-      <div><h2>到官方網站查，再選結果</h2><p class="mute">失竊可以點一下直接查；其他項目官方沒有開放，要登入、付費，或輸入驗證碼與車主證號，所以要由你自己查。點連結時會先幫你複製車牌。</p><ul class="rows calcs carq">${CHECKS.map(([k, t, say, u, site, need, good, no, , , extra = []]) => skip.includes(k) ? `<li><div><b>${t}</b> <span class="tag good">不用查</span><p class="sub">出廠未滿五年還沒驗過車，沒有里程紀錄。請直接看儀表板和保養紀錄。</p></div></li>` : `<li><div><b>${t}</b> <span class="tag paper ${s.done[k] === 'bad' ? 'alert' : s.done[k] ? 'good' : ''}">${s.done[k] === 'bad' ? no : s.done[k] ? good : '還沒查'}</span><p class="sub">${say}</p><p class="sub">要準備：${need}　${((l) => (l.length ? l : [[site, u], ...extra]))(k === 'lost' && pl.ok ? stolenLinks(plateText(s.plate), s.kind) : []).map(([n, h]) => `<a class="nw" href="${esc(h)}" target="_blank" rel="noopener" data-go>${esc(n)}</a>`).join('　')}</p></div><select data-res="${k}" aria-label="${t}的結果"${s.done[k] ? ` class="${s.done[k]}"` : ''}>${opt([['', '還沒查'], ['ok', good], ['bad', no]], s.done[k] ?? '')}</select></li>`).join('')}</ul></div>
+      <div><h2>到官方網站查，再選結果</h2><p class="mute">失竊可以按一下直接查；其他項目官方沒有開放，要登入、付費，或輸入驗證碼與車主證號，所以要由你自己查。點連結時會先幫你複製車牌。</p><ul class="rows calcs carq">${CHECKS.map(([k, t, say, u, site, need, good, no, , , extra = []]) => skip.includes(k) ? `<li><div><b>${t}</b> <span class="tag good">不用查</span><p class="sub">出廠未滿五年還沒驗過車，沒有里程紀錄。請直接看儀表板和保養紀錄。</p></div></li>` : `<li><div><b>${t}</b> <span class="tag paper ${s.done[k] === 'bad' ? 'alert' : s.done[k] ? 'good' : ''}">${s.done[k] === 'bad' ? no : s.done[k] ? good : '還沒查'}</span><p class="sub">${say}</p><p class="sub">要準備：${need}　${[[site, u], ...extra].map(([n, h]) => `<a class="nw" href="${esc(h)}" target="_blank" rel="noopener" data-go>${esc(n)}</a>`).join('　')}</p>${k === 'lost' && pl.ok ? `${s.lost?.say ? `<p class="${s.lost.err ? 'note' : 'sub'}">${esc(s.lost.say)}</p>` : ''}<p class="noprint"><button type="button" class="plain" id="cz"${s.lost?.run ? ' disabled' : ''}>${s.lost?.run ? '查詢中…' : s.lost ? '再查一次' : `查失竊 ${esc(plateText(s.plate))}`}</button></p>` : ''}</div><select data-res="${k}" aria-label="${t}的結果"${s.done[k] ? ` class="${s.done[k]}"` : ''}>${opt([['', '還沒查'], ['ok', good], ['bad', no]], s.done[k] ?? '')}</select></li>`).join('')}</ul></div>
       <div><h2>請賣方提供</h2><ul>${CARASK.map((x) => `<li>${x}</li>`).join('')}</ul><p class="mute">賣方是車行或公司的話，<a href="#/">先查這家公司</a>有沒有裁罰、判決或停業。</p></div>
       <div><h2>怎麼算的</h2><p>新車價是保險業共用的「重置價格」，由保險事業發展中心向車商蒐集，每月更新。同一台車的每個等級、限量版各一筆，停產的也會留著。官方沒有標明停售時間，上市和最後變動的年份是從登錄、調價和換款的日期推出來的；沒有變動不代表停售。推估範圍用車體險條款的折舊：每年減 25%（常見，較低的數字）和每年減 15%（較高的數字），未滿一年按月平均。</p>
       <p class="mute">來源：${ext('https://data.gov.tw/dataset/156804', '汽車重置價格資料')}、${ext('https://www.cathay-ins.com.tw/cathayins/-/media/e6b1d22e426449fc8aed363c16559543.pdf', '25% 折舊條款')}、${ext('https://www.ctbcins.com/uploads/files/86dceea5ea9b49418ca464ce50202cfe.pdf', '15% 折舊條款')}</p></div>`;
     wirePrint();
-    box.querySelectorAll('[data-res]').forEach((e) => { e.onchange = () => { s.done[e.dataset.res] = e.value; paint(); box.querySelector(`[data-res=${e.dataset.res}]`).focus({ preventScroll: true }); }; });
+    box.querySelectorAll('[data-res]').forEach((e) => { e.onchange = () => { s.done[e.dataset.res] = e.value; if (e.dataset.res === 'lost') s.lost = null; paint(); box.querySelector(`[data-res=${e.dataset.res}]`).focus({ preventScroll: true }); }; });
+    if ($('cz')) $('cz').onclick = lost;
     box.querySelectorAll('[data-go]').forEach((e) => { e.onclick = () => { if (pl.ok) navigator.clipboard?.writeText(plateText(s.plate)).catch(() => {}); }; });
   };
   const box = $('cb');
+  // 問警政署。重查會先清掉舊結果，查不到就說沒查到；查的時候換了車牌，舊結果就丟掉。
+  const lost = async () => {
+    const plate = plateText(s.plate), me = s.lost = { run: 1 }; delete s.done.lost; paint();
+    const l = await Promise.all(lostUrls(plate).map((u) => fetch(u, { signal: AbortSignal.timeout(20e3) }).then((r) => (r.ok ? r.json() : null)).catch(() => null)));
+    if (s.lost !== me) return;
+    const r = lostOf(plate, l);
+    if (r) { s.done.lost = r.bad ? 'bad' : 'ok'; s.lost = { say: r.say }; } else s.lost = { err: 1, say: '這次沒有查到結果，不能當成沒有失竊。請再查一次，或到警政署網站查。' };
+    if (alive()) { paint(); $('cz')?.focus({ preventScroll: true }); }
+  };
   const pick = (c) => `<div class="chosen"><div><b>${esc(short(c))}</b><p class="sub">${esc([c.brand, c.spec].filter(Boolean).join('　'))}</p>${c.was.length ? `<p class="sub">官方也登記過：${esc([...new Set(c.was)].join('、'))}</p>` : ''}</div><button type="button" class="link" id="cx">換車款</button></div>`;
   const search = () => {
     const c = byCar.get(s.id);
@@ -881,7 +891,7 @@ async function car(alive) {
   const upper = (e) => { const t = e.target, at = t.selectionStart, v = t.value.toUpperCase(); if (v !== t.value) { t.value = v; t.setSelectionRange(at, at); } };
   $('cl').onchange = (e) => { const p = readPlate(e.target.value); if (p.ok) s.plate = e.target.value = plateText(e.target.value); }; // 離開欄位時補上橫線
   $('cl').addEventListener('compositionend', (e) => { upper(e); s.plate = e.target.value; });
-  $('cl').oninput = (e) => { if (!e.isComposing) upper(e); const old = readPlate(s.plate).key; s.plate = e.target.value; if (old && readPlate(s.plate).key !== old) s.done = {}; later('p', paint); };
+  $('cl').oninput = (e) => { if (!e.isComposing) upper(e); const old = readPlate(s.plate).key, was = plateText(s.plate); s.plate = e.target.value; if (old && readPlate(s.plate).key !== old) s.done = {}; if (plateText(s.plate) !== was) s.lost = null; later('p', paint); };
   // 統編：查稅籍與公開事實。查不到就說查不到，不當成沒有問題。
   const firmOf = async () => {
     const ban = nfkc(s.who).trim(); if (s.firm?.ban === ban) return;

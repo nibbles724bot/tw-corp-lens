@@ -94,14 +94,20 @@ jobs:
         with:
           node-version: 22
       # 保留上次的原始檔：某個來源這次失敗時，沿用舊資料並在網站上標明。
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: .cache/raw
-          key: raw-${{ github.run_id }}
+          key: raw-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: raw-
       - run: npm run fetch
         env:
           MOENV_API_KEY: ${{ secrets.MOENV_API_KEY }}
+      # 抓完就存，後面的步驟失敗也不用重抓。
+      - uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: .cache/raw
+          key: raw-${{ github.run_id }}-${{ github.run_attempt }}
       - run: npm run build
       - name: 存回逐日累積的資料
         run: |
