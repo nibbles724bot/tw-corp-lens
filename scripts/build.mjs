@@ -175,7 +175,7 @@ for (const [ban, ...r] of await readRaw('trade')) bz(ban).trade = r;
 const now = twDate(), lienSeen = new Set();
 for (const id of ['lien_A', 'lien_F', 'lien_D']) for (const [who, ...r] of await readRaw(id)) {
   const ban = who.startsWith('n:') ? fromTax(who.slice(2)) : who, k = `${ban}|${r.join('|')}`;
-  if (!tax.has(ban) || (r[5] && r[5] < now) || lienSeen.has(k)) continue;
+  if (!/^\d{8}$/.test(ban) || (r[5] && r[5] < now) || lienSeen.has(k)) continue; // 不是公司的，輸出時只留商號
   lienSeen.add(k); (bz(ban).lien ??= []).push(r);
 }
 for (const b of biz.values()) b.lien?.sort((x, y) => (x[0] < y[0] ? 1 : -1));
@@ -317,11 +317,13 @@ const cov = await json('data/coverage.json', {});
 const days = [...new Set(Object.values(cov).flat())].sort();
 // 獨資與合夥商號：和公司分開存，查公司時不會被淹沒。
 await mkdir(join(out, 'shops'), { recursive: true }); await mkdir(join(out, 'shopn'), { recursive: true });
-let shopCount = 0;
+let shopCount = 0; const shopBiz = new Map();
 {
   const a = Array.from({ length: 1000 }, () => []), b = Array.from({ length: 1000 }, () => []), at = (addr) => { const x = areaOf(addr); if (!x) return -1; if (!areas.has(x)) areas.set(x, areas.size); return areas.get(x); };
   for await (const [ban, name, addr, ...r] of readTax('shops')) {
     if (tax.has(ban)) continue;
+    // 商號只收官方有寫統編的紀錄，不用名稱比對。
+    const own = biz.get(ban), kept = own && Object.fromEntries(['lien', 'bad', 'osha', 'good', 'sub', 'trade'].filter((k) => own[k]).map((k) => [k, own[k]])); if (kept && Object.keys(kept).length) shopBiz.set(ban, kept);
     shopCount++; a[+ban.slice(-3)].push(`${JSON.stringify(ban)}:${JSON.stringify([name, tidy(addr), ...r])}`); b[nameBucket(name)].push([ban, name, 0, at(addr)]);
   }
   await Promise.all(a.map((x, i) => put(`shops/${i}.json`, `{${x.join(',')}}`)));
@@ -391,6 +393,8 @@ await each((i) => write(`room/${i}.json`, roomShard[i]));
 console.log(`和別家公司同一門牌樓層的公司 ${shared}，其中代表人也同名 ${kin}，30 天內先後搬到別區 ${together}`);
 const bizShard = Array.from({ length: 1000 }, () => []);
 for (const [ban, b] of biz) if (tax.has(ban) || cos.has(ban)) bizShard[+ban.slice(-3)].push(`${JSON.stringify(ban)}:${JSON.stringify(b)}`);
+for (const [ban, b] of shopBiz) if (!cos.has(ban)) bizShard[+ban.slice(-3)].push(`${JSON.stringify(ban)}:${JSON.stringify(b)}`);
+console.log(`商號有統編紀錄 ${shopBiz.size} 家`);
 // 董監事：只收營業中的公司；同一人同職稱重複列的只留一筆。職稱存編號。
 {
   const shard = Array.from({ length: 1000 }, () => new Map()), T = [], tNo = new Map(); let n = 0, same = 0, cmp = 0;
