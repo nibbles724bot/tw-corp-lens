@@ -235,6 +235,19 @@ const zip = promisify(gzip), put = async (p, text) => (/\/|^others/.test(p) ? wr
 await mkdir(join(out, 'deal'), { recursive: true });
 const deals = await buildDeals(join(root, '.cache/raw'), put);
 if (deals) await put('deals.json', JSON.stringify(deals));
+// 車輛重置價格：五欄是「前四年度～本年度」，本年度是哪一年從只有本年度價格的新車款建檔年推得。
+{
+  const [j1, j2, j4, series, brands] = await Promise.all(['J01', 'J02', 'J04', 'J03', 'J05'].map((x) => readRaw(`car_${x}`)));
+  if (j1.length && brands.length) {
+    const fresh = {}; for (const r of j1) if (r[4][4] && !r[4].slice(0, 4).some(Boolean)) { const y = r[5].slice(0, 4); fresh[y] = (fresh[y] ?? 0) + 1; }
+    const base = +(Object.entries(fresh).sort((a, b) => b[1] - a[1])[0]?.[0] ?? today.slice(0, 4));
+    const B = new Map(brands), S = new Map(series.map(([b, s, n]) => [b + s, n])), bs = [], ss = [], at = (l, v) => { const i = l.indexOf(v); return i < 0 ? l.push(v) - 1 : i; };
+    const c = [[0, j1], [1, j4], [2, j2]].flatMap(([k, l]) => l.map(([b, s, code, name, price, filed, note]) => [k, at(bs, B.get(b) ?? '其他'), at(ss, S.get(b + s) ?? ''), code, name, price, filed, ...(note ? [note] : [])]));
+    await mkdir(join(out, 'car'), { recursive: true });
+    await put('car/all.json', JSON.stringify({ base, b: bs, s: ss, c }));
+    console.log(`車輛重置價格 ${c.length} 款，本年度 ${base}`);
+  }
+}
 const shards = Array.from({ length: 1000 }, () => ({}));
 const cols = ['id', 'ban', 'name', 'short', 'code', 'market', 'industry', 'factories', 'penalties', 'fines', 'alerts', 'watches', 'late', 'sameName', 'tax', 'score', 'cover', 'en', 'web', 'since', 'nofine', 'area'];
 // 縣市鄉鎮市區只存編號，對照表放 meta.json。
@@ -299,7 +312,7 @@ const sources = GROUPS.map((g) => {
   if (g.id === 'court') return { ...g, status: court.months.length ? 'ok' : 'missing', rows: court.corp, fetchedAt: courtIdx.at, note: `${court.months.length ? `收錄 ${court.months[0]} 到 ${court.months.at(-1)}，共 ${court.months.length} 個月。` : ''}${g.note}` };
   const fs = FILES.filter((f) => f.group === g.id), got = fs.filter((f) => status[f.id]?.rows), bad = fs.filter((f) => isStale(f, status[f.id]));
   return {
-    ...g, status: !got.length ? 'missing' : bad.length ? 'partial' : 'ok', rows: g.id === 'mops' ? ann.length : got.filter((f) => f.id !== 'pub').reduce((s, f) => s + status[f.id].rows, 0),
+    ...g, status: !got.length ? 'missing' : bad.length ? 'partial' : 'ok', rows: g.id === 'mops' ? ann.length : got.filter((f) => !f.aux).reduce((s, f) => s + status[f.id].rows, 0),
     fetchedAt: got.map((f) => status[f.id].fetchedAt).sort()[0], failed: bad.map((f) => ({ id: f.id, part: partName(f.id), error: plainError(status[f.id]?.error), stale: status[f.id]?.fetchedAt ?? null })),
   };
 });

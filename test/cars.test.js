@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { find, load, middle, monthsOld, priceAt, quotes, range, words, worth } from '../site/lib/cars.js';
+import { slimCar, slimMoto, slimTruck } from '../scripts/slim.mjs';
+
+const list = load({ b: ['國瑞(國產)', 'Honda(日本)'], s: ['COROLLA', ''], c: [
+  [0, 0, 0, '09-01-01-00', 'Corolla Altis 1.8 豪華', [0, 780000, 795000, 805000, 805000], '2023-04'],
+  [0, 0, 0, '09-01-02-00', 'Corolla Altis 舊款', [700000, 700000, 700000, 700000, 700000], '2010-05'],
+  [1, 1, 1, 'HA-00-01-00', 'CB350', 250000, '2022-01'],
+] });
+
+test('用品牌名稱找得到國產廠牌，中英文黏在一起也可以', () => {
+  assert.deepEqual(words('豐田altis 1.8'), ['豐田', 'altis', '1.8']);
+  assert.equal(find(list, 'Toyota altis').length, 2);
+  assert.equal(find(list, '豐田ALTIS 1.8').length, 1);
+  assert.equal(find(list, 'altis', { kind: 1 }).length, 0);
+  assert.equal(find(list, '  ').length, 0);
+});
+test('有出廠年時，當年有價格的車款排前面', () => {
+  assert.equal(find(list, 'altis', { year: 2024, base: 2026 })[0].filed, '2023-04');
+  assert.equal(find(list, 'altis', { year: 2015, base: 2026 })[0].filed, '2010-05');
+});
+test('用出廠那一年的新車價；沒有那一年就用最接近的並標明', () => {
+  assert.deepEqual(priceAt(list[0], 2024, 2026), { price: 795000, year: 2024, exact: true });
+  assert.deepEqual(priceAt(list[0], 2019, 2026), { price: 780000, year: 2023, exact: false });
+  assert.deepEqual(priceAt(list[2], 2020, 2026), { price: 250000, year: null, exact: false });
+  assert.equal(priceAt({ prices: [0, 0, 0, 0, 0] }, 2024, 2026), null);
+});
+test('折舊對得回保險條款：滿一年剩 75% 與 85%，十一個月的下一刻不會跳動', () => {
+  assert.deepEqual(range(1000000, 12).map(Math.round), [750000, 850000]);
+  assert.deepEqual(range(1000000, 24).map(Math.round), [562500, 722500]);
+  assert.equal(worth(1000000, 0, 0.25), 1000000);
+  for (let m = 1; m < 200; m++) assert.ok(worth(1e6, m, 0.25) < worth(1e6, m - 1, 0.25));
+  assert.equal(monthsOld('2025-12', '2026-12-29'), 12);
+  assert.ok(monthsOld('2027-01', '2026-12-29') < 0);
+});
+test('行情以萬元計，看不懂的列出來不猜', () => {
+  assert.deepEqual(quotes('42、45.5萬, 48'), { ok: [420000, 455000, 480000], bad: [] });
+  assert.deepEqual(quotes('420000 四十萬 50'), { ok: [500000], bad: ['420000', '四十萬'] });
+  assert.equal(middle([1, 2, 9]), 2); assert.equal(middle([1, 2, 4, 9]), 3); assert.equal(middle([]), null);
+});
+test('原始檔整理：價格逐年對齊、底盤與改裝另外標明', () => {
+  const k = { 廠牌代號: '09', 車系代號: '01', 車型代號: '02', 電動車代碼: '00', 建檔日期: '20230425' };
+  assert.deepEqual(slimCar([{ ...k, 廠牌型式: '速利 303 ＊', 前四年度重置價格_元: '', 前三年度重置價格_元: '1', 前二年度重置價格_元: '2', 前一年度重置價格_元: '3', 本年度重置價格_金額元新台幣_元: '4' }]), [['09', '01', '09-01-02-00', '速利 303', [0, 1, 2, 3, 4], '2023-04']]);
+  assert.deepEqual(slimMoto([{ ...k, 廠牌型式: 'A', 重置價格_金額元新台幣: '5' }])[0].slice(4), [5, '2023-04']);
+  assert.equal(slimTruck([{ ...k, 廠牌型式: 'B 26噸 底盤', 重置價格_金額元新台幣: '5', 修改原因: '廠代1，車價3萬+改裝0萬' }])[0][6], '只有底盤，不含車斗或車廂');
+  assert.equal(slimTruck([{ ...k, 廠牌型式: 'B', 重置價格_金額元新台幣: '5', 修改原因: '廠代1，車價3萬+改裝12萬' }])[0][6], '含改裝 12 萬元');
+  assert.equal(slimCar([{ ...k, 廠牌型式: '沒有價格' }]).length, 0);
+});

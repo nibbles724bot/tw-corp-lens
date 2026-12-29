@@ -1,4 +1,4 @@
-import { slimBad, slimGood, slimOsha, slimTrade, slimCitd, slimMkt, slimOversea, slimNhi, slimLienTpe, slimLienNtp, slimLienTnn, slimBoard, slimRev, slimPub } from './slim.mjs';
+import { slimBad, slimGood, slimOsha, slimTrade, slimCitd, slimMkt, slimOversea, slimNhi, slimLienTpe, slimLienNtp, slimLienTnn, slimBoard, slimRev, slimPub, slimCar, slimMoto, slimTruck, slimCarBrand, slimCarSeries } from './slim.mjs';
 import { twDate } from '../site/lib/normalize.js';
 
 // 所有來源。url 為函式時，執行期向 data.gov.tw 查目前的官方下載網址。
@@ -35,6 +35,7 @@ export function withKey(url, key) {
 }
 
 const f = (id, group, url, type, page, extra = {}) => ({ id, group, url, type, page, ...extra });
+const TII = 'https://openapi.tii.org.tw/TIIOPENDATA/API/CSV_EXPORT?TableID=';
 const TRADE = 'https://www.trade.gov.tw/OpenData/getOpenData.aspx?oid=';
 export const FILES = [
   f('co_L', 'listed', TWSE + 't187ap03_L', 'json', ds(18419)),
@@ -49,7 +50,12 @@ export const FILES = [
   f('rev_L', 'revenue', TWSE + 't187ap05_L', 'json', 'https://openapi.twse.com.tw/', { slim: slimRev }),
   f('rev_O', 'revenue', TPEX + 'mopsfin_t187ap05_O', 'json', 'https://www.tpex.org.tw/openapi/', { slim: slimRev }),
   f('rev_P', 'revenue', TWSE + 't187ap05_P', 'json', 'https://openapi.twse.com.tw/', { slim: slimRev }),
-  f('pub', 'revenue', TWSE + 't187ap03_P', 'json', 'https://openapi.twse.com.tw/', { slim: slimPub }),
+  f('pub', 'revenue', TWSE + 't187ap03_P', 'json', 'https://openapi.twse.com.tw/', { slim: slimPub, aux: true }),
+  f('car_J01', 'car', TII + 'J01', 'csv', ds(156804), { slim: slimCar }),
+  f('car_J02', 'car', TII + 'J02', 'csv', ds(156805), { slim: slimTruck }),
+  f('car_J04', 'car', TII + 'J04', 'csv', ds(156806), { slim: slimMoto }),
+  f('car_J03', 'car', TII + 'J03', 'csv', ds(156807), { slim: slimCarSeries, aux: true }),
+  f('car_J05', 'car', TII + 'J05', 'csv', ds(156807), { slim: slimCarBrand, aux: true }),
   f('pledge_L', 'pledge', TWSE + 't187ap09_L', 'json', 'https://openapi.twse.com.tw/'),
   f('pledge_O', 'pledge', TPEX + 'mopsfin_t187ap09_O', 'json', 'https://www.tpex.org.tw/openapi/'),
   f('alter_L', 'trading', 'https://openapi.twse.com.tw/v1/exchangeReport/TWT85U', 'json', 'https://openapi.twse.com.tw/'),
@@ -125,6 +131,7 @@ export const GROUPS = [
   { id: 'tax', name: '全國營業（稅籍）登記：營業中、停業、非營業中', agency: '財政部財政資訊中心', page: ds(9400), note: '公司組織的部分。「非營業中」清單每月更新一次。' },
   { id: 'shops', name: '獨資與合夥商號（營業中）', agency: '財政部財政資訊中心', page: ds(9400), note: '只有稅籍資料。商號名稱全國可以重複，所以裁罰、判決等以名稱比對的資料不接到商號。' },
   { id: 'deal', name: '不動產買賣實價登錄（近三年）', agency: '內政部', page: 'https://plvr.land.moi.gov.tw/DownloadOpenData', note: '成交後要過一段時間才會公布，最近一兩個月的筆數會偏少。單獨買賣的車位、租賃與尚未交屋的預售屋不收。官方文字備註可能有人名，只標示「另有文字備註」。' },
+  { id: 'car', name: '汽車、機車與貨車重置價格', agency: '金管會保險局、保險事業發展中心', page: ds(156804), note: '保險公司算保額用的新車價，由保發中心向車商蒐集，每月更新。不是中古車成交價，也可能和實際新車售價不同。' },
   { id: 'factory', name: '登記工廠名錄', agency: '經濟部產業發展署', page: ds(6569), note: '只收生產中的工廠，已歇業的不在裡面。' },
   { id: 'labor', name: '違反勞動法令事業單位', agency: '勞動部', page: 'https://announcement.mol.gov.tw/', note: '來源沒有統一編號，以公司全名比對。個人商號不列。' },
   { id: 'moenv', name: '環境部裁罰處分', agency: '環境部', page: ds(10165), note: '只有中央環境部的裁處；地方環保局的裁處要到環境部列管污染源資料查詢系統查。' },

@@ -65,3 +65,12 @@ const whole = (s) => (s === '' || s == null || !Number.isFinite(+s) ? null : Mat
 export const slimRev = (rows) => rows.map((r) => [String(r['公司代號'] ?? '').trim(), rocYm(r['資料年月']), ...['營業收入-當月營收', '營業收入-上月營收', '營業收入-去年當月營收', '累計營業收入-當月累計營收', '累計營業收入-去年累計營收'].map((k) => whole(r[k])), /^[-－\s]*$/.test(r['備註'] ?? '') ? '' : nfkc(r['備註']).slice(0, 160)]).filter((r) => r[0] && r[1] && r[2] != null);
 /** 公開發行公司：[公司代號, 統一編號]，只用來把營收接到公司。 */
 export const slimPub = (rows) => rows.map((r) => [String(r['公司代號'] ?? '').trim(), String(r['營利事業統一編號'] ?? '').trim()]).filter((r) => r[0] && /^\d{8}$/.test(r[1]));
+
+// 汽車重置價格（保發中心）：[廠牌, 車系, 完整代號, 名稱, 價格（小客貨車為前四年度到本年度五欄）, 建檔年月, 說明]
+const carRow = (r, price, ...rest) => [r['廠牌代號'], r['車系代號'], [r['廠牌代號'], r['車系代號'], r['車型代號'], r['電動車代碼']].join('-'), nfkc(r['廠牌型式'] ?? '').replace(/[\s*]+$/, ''), price, day(r['建檔日期']).slice(0, 7), ...rest];
+const yuan = (v) => Math.round(+v) || 0;
+export const slimCar = (rows) => rows.map((r) => carRow(r, ['前四年度重置價格_元', '前三年度重置價格_元', '前二年度重置價格_元', '前一年度重置價格_元', '本年度重置價格_金額元新台幣_元'].map((k) => yuan(r[k])))).filter((r) => r[4].some(Boolean));
+export const slimMoto = (rows) => rows.map((r) => carRow(r, yuan(r['重置價格_金額元新台幣']))).filter((r) => r[4]);
+export const slimTruck = (rows) => rows.map((r) => { const m = +(/改裝([\d.]+)萬/.exec(r['修改原因'] ?? '')?.[1] ?? 0); return carRow(r, yuan(r['重置價格_金額元新台幣']), m ? `含改裝 ${m} 萬元` : /底盤/.test(r['廠牌型式']) ? '只有底盤，不含車斗或車廂' : ''); }).filter((r) => r[4]);
+export const slimCarBrand = (rows) => rows.map((r) => [r['廠牌代號'], nfkc(r['廠牌名稱'])]).filter((r) => r[0] && r[1]);
+export const slimCarSeries = (rows) => rows.map((r) => [r['廠牌代號'], r['車系代號'], nfkc(r['車系名稱說明'])]).filter((r) => r[0] && r[2]);

@@ -3,6 +3,7 @@ import { isoDate, nameKey, validBan, twDate, twTime, looseKey, roomKey, roomBuck
 import { createResolver, nameBucket, matchNames, shardOf, banIn, groupBy, parseList, monthsAgo, besides, agrees } from './lib/search.js';
 import { brandBan } from './lib/brands.js';
 import { totals } from './lib/announce.js';
+import { KINDS, find as findCar, load as loadCars, middle as midOf, monthsOld, priceAt, quotes, range } from './lib/cars.js';
 import { FIELDS, LINES, amount, analyse, conflicts } from './lib/calc.js';
 import { riskSignals, bigChanges, healthScore, POINTS, COVER, coverOf, isLaw, EV, regInfo, regOk, taxInfo, taxText, ratios, ASK_FOR, askText, MANUAL_CHECKS, courtUrl, LIMITS } from './lib/risk.js';
 import { reconcile } from './lib/reconcile.js';
@@ -261,7 +262,7 @@ async function home(q, alive = () => true) {
       : brand ? brandNote : shops.length ? `<p class="note">沒有這個名稱的公司，以下是獨資與合夥商號。</p><div id="hits"></div>` : `<h2>找不到「${esc(q)}」</h2>${/^\d{8}$/.test(banIn(q)) && !validBan(banIn(q)) ? '<p class="note">這組統編的檢查碼不對，可能打錯了一個數字。</p>' : /^\d{7}$|^\d{9,10}$/.test(num) ? `<p class="note">統編是 8 碼，你輸入了 ${num.length} 碼。</p>` : looseKey(q).length < 2 ? '<p class="note">這個字太籠統，請加上公司名稱的前兩個字。</p>' : ''}${near.length ? `<p>名稱開頭最接近的是：</p><ul class="rows found">${near.map(li).join('')}</ul>` : ''}<p>這裡收錄上市櫃與興櫃公司、有工廠登記或裁罰的公司，以及財政部稅籍資料裡的公司與營業中的商號。可以改用統編或名稱開頭的字查，或到 ${ext('https://findbiz.nat.gov.tw/', '經濟部商工登記公示資料')}確認正式名稱。</p>`;
   } else {
     const last = seen.get(), recent = db.ann.filter((a) => a.kind === 'equip' && a.status !== 'superseded').sort(newest).slice(0, 8);
-    body = `<div class="ways"><a href="#/check">${ICON('M9 6h11M9 12h11M9 18h11M3 6l1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2')}<b>名單健檢</b><span>貼上一串公司，一次比對分數與風險</span></a><a href="#/calc">${ICON('M6 3h12v18H6zM9 7h6M9 12h1M14 12h1M9 16h1M14 16h1')}<b>財報試算</b><span>填入對方給的報表數字，自動算財務狀況</span></a><a href="#/deal">${ICON('M4 11l8-7 8 7M6 10v10h12V10M10 20v-6h4v6')}<b>成交行情</b><span>各地房子和土地近三年的成交價</span></a><a href="#/sources">${ICON('M4 6c0-4 16-4 16 0v12c0 4-16 4-16 0zM4 6c0 4 16 4 16 0M4 12c0 4 16 4 16 0')}<b>資料來源</b><span>更新時間、筆數與已知限制</span></a></div>
+    body = `<div class="ways"><a href="#/check">${ICON('M9 6h11M9 12h11M9 18h11M3 6l1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2')}<b>名單健檢</b><span>貼上一串公司，一次比對分數與風險</span></a><a href="#/calc">${ICON('M6 3h12v18H6zM9 7h6M9 12h1M14 12h1M9 16h1M14 16h1')}<b>財報試算</b><span>填入對方給的報表數字，自動算財務狀況</span></a><a href="#/deal">${ICON('M4 11l8-7 8 7M6 10v10h12V10M10 20v-6h4v6')}<b>成交行情</b><span>各地房子和土地近三年的成交價</span></a><a href="#/car">${ICON('M3 16v-4l2-6h14l2 6v4zM3 12h18M6 16v3M18 16v3')}<b>收車檢查</b><span>查新車價、推估車價，列出收車前要查的事</span></a><a href="#/sources">${ICON('M4 6c0-4 16-4 16 0v12c0 4-16 4-16 0zM4 6c0 4 16 4 16 0M4 12c0 4 16 4 16 0')}<b>資料來源</b><span>更新時間、筆數與已知限制</span></a></div>
       ${last.length ? `<div><h2>最近看過</h2><div class="chips">${last.map((c) => `<a href="${link(c)}">${esc(c.name)}</a>`).join('')}<button class="link" id="forget">清除</button></div></div>` : ''}
       ${recent.length ? `<div class="wide"><h2>最近的設備採購公告</h2>${gap('mops')}${annRows(recent, true)}${shortSpan()}</div>` : ''}`;
     // 收錄量放最前面，像儀表板一樣先看到資料規模與狀態
@@ -730,6 +731,78 @@ async function calc(ban, alive) {
   if ($('kd')) $('kd').onclick = () => fill({ cash: '300,000', ar: '4,200,000', inv: '3,100,000', ca: '8,000,000', assets: '12,000,000', cl: '8,600,000', liab: '9,000,000', cap: '5,000,000', eq: '3,000,000', rev: '20,000,000', gp: '4,000,000', op: '-600,000', interest: '250,000', net: '150,000', vat: '17,000,000' }, { cash: '1,200,000', ar: '2,500,000', inv: '2,400,000', ca: '6,500,000', assets: '10,800,000', cl: '5,900,000', liab: '6,900,000', cap: '5,000,000', eq: '3,900,000', rev: '26,000,000', gp: '6,500,000', op: '900,000', interest: '180,000', net: '700,000' });
   paint();
 }
+/** 收車前要查的事：[名稱, 要看什麼, 官方網址, 需要什麼]。 */
+const CARCHECK = [
+  ['失竊車', '結果是「車輛失竊」就不要收。會下載一個小檔案，打開就看得到結果。', 'https://eze8.npa.gov.tw/E82OpendataWebE/veh', '車牌號碼', '警政署失車查詢'],
+  ['動產擔保', '車子可能還在分期或已經抵押，沒還清前債權人可以把車取回。請車主附清償證明，或一起到監理所查。', 'https://ppstrq.nat.gov.tw/', '車主資料', '動產擔保公示查詢'],
+  ['罰單、燃料費與牌照稅', '有欠繳就不能過戶，先講好誰付。', 'https://www.mvdis.gov.tw/', '車主證號與車牌', '監理服務網'],
+  ['驗車里程', '用「監理服務」App 查最近兩次驗車的里程，再和儀表板比。里程變少就是調過表。出廠未滿五年還沒驗過車，查不到。', 'https://www.thb.gov.tw/News_Content_table.aspx?n=87&s=62360', '車牌與出廠年月', '公路局說明'],
+  ['召回', '看這款車有沒有被召回，請車主附原廠改正紀錄。', 'https://www.car-safety.org.tw/car_safety/SearchCarCycleRecall', '廠牌與車型', '車輛安全資訊網'],
+];
+const CARASK = ['行照、新領牌照登記書正本，車主和賣方是同一人', '引擎號碼、車身號碼和行照相同', '原廠或保養廠的維修紀錄', '有沒有出過重大事故或泡過水，寫進合約', '貸款清償證明（曾經分期或抵押的車）', '第三方驗車報告'];
+let carForm = { id: '', ym: '', kind: 0, q: '', ask: '', seen: '' }, carList = null;
+async function car(alive) {
+  const [, , id0 = '', ym0 = ''] = location.hash.split('/'), d = await lazy('car/all.json'); if (!alive()) return;
+  carList ??= loadCars(d);
+  const byCar = new Map(carList.map((c) => [c.id, c])), s = carForm, now = today(), thisYear = +now.slice(0, 4);
+  if (byCar.has(id0)) { if (s.id !== id0) { s.ask = ''; s.seen = ''; s.q = ''; } s.id = id0; s.kind = byCar.get(id0).kind; } else s.id = '';
+  if (/^\d{4}-\d{2}$/.test(ym0)) s.ym = ym0;
+  const opt = (l, v) => l.map(([k, t]) => `<option value="${k}"${String(k) === String(v) ? ' selected' : ''}>${t}</option>`).join('');
+  view.innerHTML = `<section class="head wrap"><h1>收車檢查</h1><p>選車款和出廠年月，推估大概的車價，再照清單查一遍。</p></section>
+    <section class="body calc"><form class="card" id="cf">
+      <div class="deal"><label class="all2">種類<select id="ck">${opt(KINDS.map((t, i) => [i, t]), s.kind)}</select></label>
+      <label>出廠年<select id="cy">${opt([['', '選擇'], ...Array.from({ length: 30 }, (_, i) => [thisYear - i, `${thisYear - i} 年`])], s.ym.slice(0, 4))}</select></label>
+      <label>出廠月<select id="cm">${opt(Array.from({ length: 12 }, (_, i) => [String(i + 1).padStart(2, '0'), `${i + 1} 月`]), s.ym.slice(5) || '01')}</select></label></div>
+      <label class="wide">車款<input type="search" id="cq" autocomplete="off" enterkeyhint="search" placeholder="例如 豐田 altis 豪華" value="${esc(s.q)}"></label>
+      <div id="cr" aria-live="polite"></div>
+      <label class="wide">賣方開價（萬元，選填）<input type="text" inputmode="decimal" id="ca" autocomplete="off" placeholder="例如 42" value="${esc(s.ask)}"></label>
+      <label class="wide">你查到的行情（萬元，選填）<input type="text" id="cs" autocomplete="off" placeholder="例如 40、43.5、45" value="${esc(s.seen)}"></label>
+      <p class="mute">到中古車網站找同年份、同車款、里程相近的車，把幾個價格填進來最準。數字只在你的瀏覽器裡計算，不會上傳。</p>
+    </form><div class="sheet" id="cb" aria-live="polite"></div></section>`;
+  const $ = (x) => document.getElementById(x), full = (c) => `${c.maker ? `${c.maker.split(' ')[0]} ` : ''}${c.name}`;
+  const paint = () => {
+    const c = byCar.get(s.id), year = +s.ym.slice(0, 4) || 0, m = s.ym ? monthsOld(s.ym, now) : null, p = c && priceAt(c, year, d.base), q = quotes(s.seen), a = quotes(s.ask), ask = a.ok.length === 1 && !a.bad.length ? a.ok[0] : null, mid = midOf(q.ok);
+    const url = c ? `#/car/${c.id}${s.ym ? `/${s.ym}` : ''}` : '#/car'; if (location.hash !== url) { history.replaceState({ seen: 1 }, '', url); here = location.hash; }
+    const est = p && m != null && m >= 0 && c.kind === 0 ? range(p.price, m).map((v) => Math.round(v / 1e3) * 1e3) : null;
+    const bad = [...(s.ask && ask == null ? [`開價「${s.ask}」`] : []), ...q.bad.map((x) => `行情「${x}」`)], far = c && year && year < +c.filed.slice(0, 4) - 1;
+    const gap = ask && mid ? ask / mid - 1 : null, pc = (x) => `${Math.abs(x * 100).toFixed(0)}%`;
+    const verdict = gap != null ? (Math.abs(gap) < 0.05 ? '開價和你查到的行情差不多。' : gap < -0.2 ? `開價比行情的中間值低 ${pc(gap)}。便宜太多，要問清楚原因，特別是事故、泡水和貸款。` : `開價比行情的中間值${gap > 0 ? '高' : '低'} ${pc(gap)}。`)
+      : ask && est ? (ask > est[1] ? '開價比推估範圍高。熱門車款常常這樣，請再填幾筆中古車網站的價格比較。' : ask < est[0] ? '開價比推估範圍低，要問清楚原因。' : '開價在推估範圍內。') : '';
+    box.innerHTML = `<div class="paper">${paperHead('收車檢查')}<h1>${c ? esc(full(c)) : '收車檢查'}</h1>${s.ym ? `<p class="mute">${year} 年 ${+s.ym.slice(5)} 月出廠</p>` : ''}</div>
+      <div><div class="bar"><h2>${c ? '大概值多少' : '先選車款'}</h2><span class="btns">${c ? '<button class="plain" data-print>匯出 PDF</button>' : ''}</span></div>
+      ${bad.length ? `<p class="note">看不懂${esc(bad.join('、'))}，先略過。請填萬元，例如 42。</p>` : ''}
+      ${!c ? '<p>輸入廠牌和車名，再從清單點選。選好就會列出新車價和推估範圍。不選車款也可以直接看下面的檢查清單。</p>' : !p ? '<p>這款車沒有價格資料。</p>' : `<div class="figures rev">${[
+    mid && ['你查到的行情', q.ok.length > 1 ? `${wanRange(q.ok[0], q.ok.at(-1))}元` : `${wan(mid)}元`], mid && q.ok.length > 1 && ['行情中間值', `${wan(mid)}元`],
+    est && ['用保險折舊推估', `${wanRange(...est)}元`], ask && ['賣方開價', `${wan(ask)}元`], [p.year ? `${p.year} 年新車價` : '新車價', `${wan(p.price)}元`], m >= 0 && m != null && ['車齡', m < 12 ? `${m} 個月` : `${Math.floor(m / 12)} 年${m % 12 ? ` ${m % 12} 個月` : ''}`],
+  ].filter(Boolean).map(([t, v]) => `<div><small>${t}</small><b>${v}</b></div>`).join('')}</div>
+      ${verdict ? `<p><b>${verdict}</b></p>` : ''}${s.ym ? '' : '<p>再選出廠年月，才能推估現在的車價。</p>'}${m < 0 ? '<p class="note">出廠年月還沒到，請確認。</p>' : ''}
+      ${c.note ? `<p class="note">${esc(c.note)}。</p>` : ''}${far ? `<p class="note">這款車 ${c.filed.slice(0, 4)} 年才有資料，可能和 ${year} 年出廠的不是同一代，請再確認車款。</p>` : year && p.year && !p.exact ? `<p class="mute">沒有 ${year} 年的價格，用最接近的 ${p.year} 年。</p>` : ''}
+      ${m >= 120 ? '<p class="note">車齡超過 10 年，車況的影響比年份大，請以實際看車和查到的行情為準。</p>' : ''}
+      <p class="mute">${c.kind === 0 ? '推估範圍不是中古車成交價，沒有算進里程、車況和事故。熱門車款常常比較高，冷門車款可能更低。' : `${KINDS[c.kind]}沒有找到可以引用的折舊規則，所以不推估，請填查到的行情比較。`}政府沒有公開中古車成交價。</p>`}</div>
+      <div><h2>收車前要查的事</h2><ul class="rows calcs carq">${CARCHECK.map(([t, say, u, need, site]) => `<li><div><b>${t}</b><p class="sub">${say}</p><p class="sub">要準備：${need}　${ext(u, site)}</p></div></li>`).join('')}</ul></div>
+      <div><h2>請賣方提供</h2><ul>${CARASK.map((x) => `<li>${x}</li>`).join('')}</ul><p class="mute">賣方是車行或公司的話，<a href="#/">先查這家公司</a>有沒有裁罰、判決或停業。</p></div>
+      <div><h2>怎麼算的</h2><p>新車價是保險業共用的「重置價格」，由保發中心向車商蒐集，每月更新。推估範圍用車體險條款的折舊：每年減 25%（常見，較低的數字）和每年減 15%（較高的數字），未滿一年按月平均。</p>
+      <p class="mute">來源：${ext('https://data.gov.tw/dataset/156804', '汽車重置價格資料')}、${ext('https://www.cathay-ins.com.tw/cathayins/-/media/e6b1d22e426449fc8aed363c16559543.pdf', '25% 折舊條款')}、${ext('https://www.ctbcins.com/uploads/files/86dceea5ea9b49418ca464ce50202cfe.pdf', '15% 折舊條款')}</p></div>`;
+    wirePrint();
+  };
+  const box = $('cb');
+  const pick = (c) => `<div class="chosen"><div><b>${esc(full(c))}</b><p class="sub">${esc(c.brand)}</p></div><button type="button" class="link" id="cx">換車款</button></div>`;
+  const search = () => {
+    const c = byCar.get(s.id);
+    if (c) { $('cr').innerHTML = pick(c); $('cx').onclick = () => { s.id = ''; search(); paint(); $('cq').focus(); }; return; }
+    const w = s.q.trim(), l = findCar(carList, w, { kind: s.kind, year: +s.ym.slice(0, 4) || 0, base: d.base }), y = +s.ym.slice(0, 4) || 0;
+    $('cr').innerHTML = !w ? '' : !l.length ? '<p>找不到這個車款。少打幾個字，或換英文車名試試。</p>' : `<ul class="picks">${l.slice(0, 30).map((x) => { const p = priceAt(x, y, d.base); return `<li><button type="button" data-id="${esc(x.id)}"><span>${esc(full(x))}<small>${esc(x.brand)}　${x.filed.slice(0, 4)} 年起有資料</small></span><b>${p ? `${wan(p.price)}元` : ''}</b></button></li>`; }).join('')}</ul>${l.length > 30 ? `<p class="mute">共 ${int(l.length)} 款，先列 30 款。多打幾個字可以縮小範圍。</p>` : ''}`;
+    $('cr').querySelectorAll('[data-id]').forEach((b) => { b.onclick = () => { s.id = b.dataset.id; search(); paint(); if (innerWidth < 1000) box.scrollIntoView(); }; });
+  };
+  const wait = {}, later = (k, f) => { clearTimeout(wait[k]); wait[k] = setTimeout(f, 250); }; // 搜尋和重算各自計時，才不會互相取消
+  $('cf').onsubmit = (e) => { e.preventDefault(); document.activeElement?.blur(); };
+  $('ck').onchange = (e) => { s.kind = +e.target.value; s.id = ''; search(); paint(); };
+  $('cy').onchange = $('cm').onchange = () => { s.ym = $('cy').value ? `${$('cy').value}-${$('cm').value}` : ''; search(); paint(); };
+  $('cq').oninput = (e) => { s.q = e.target.value; later('q', () => { const had = s.id; s.id = ''; search(); if (had) paint(); }); };
+  $('ca').oninput = (e) => { s.ask = e.target.value; later('p', paint); };
+  $('cs').oninput = (e) => { s.seen = e.target.value; later('p', paint); };
+  search(); paint();
+}
 const PER = 20;
 /** 要列出的頁碼；0 是省略號。頭尾一定在，中間是目前頁的前後。 */
 const pageNums = (p, last) => { const l = [...new Set([1, p - 1, p, p + 1, last])].filter((x) => x >= 1 && x <= last); return l.flatMap((x, i) => (i && x - l[i - 1] === 2 ? [x - 1, x] : i && x - l[i - 1] > 2 ? [0, x] : [x])); };
@@ -742,7 +815,7 @@ async function deal(alive) {
   const st = { city: c0?.[0] ?? '', dist: c0?.[1].find(([d]) => d === c0[0] || d === want.slice(c0[0].length))?.[0] ?? '', land: k0 === 'land', road: dec(r0), type: -1, age: 0, years: 1, size: '', sort: '', page: { use: 1, skip: 1 }, key: '' };
   { const q = new URLSearchParams(q0), n = (k, max) => (/^\d$/.test(q.get(k) ?? '') && +q.get(k) <= max ? +q.get(k) : null); st.type = n('t', 7) ?? -1; st.age = n('a', AGES.length - 1) ?? 0; st.years = n('y', 3) || 1; if (+q.get('s') > 0) st.size = q.get('s'); if (/^(?:hi|lo|like)$/.test(q.get('o'))) st.sort = q.get('o'); if (/^\d{1,4}$/.test(q.get('p') ?? '')) st.page.use = +q.get('p'); }
   const opt = (list, v) => list.map(([k, t]) => `<option value="${esc(k)}"${String(k) === String(v) ? ' selected' : ''}>${esc(t)}</option>`).join('');
-  view.innerHTML = `<section class="head wrap"><h1>成交行情</h1><p>房子和土地近三年的實際成交，資料來自內政部實價登錄。這是別人的成交價，不是估價結果。</p></section>
+  view.innerHTML = `<section class="head wrap"><h1>成交行情</h1><p>房子和土地近三年的實際成交，資料來自內政部實價登錄。這是別人的成交價，不是估價結果。車子請看<a href="#/car">收車檢查</a>。</p></section>
     <section class="body"><form class="card deal" id="df">
       <label>縣市<select id="dc"><option value="">選擇縣市</option>${opt(idx.cities.map(([c]) => [c, c]), st.city)}</select></label>
       <label>行政區<select id="dd"></select></label>
@@ -889,7 +962,7 @@ let turn = 0;
 async function render() {
   const mine = ++turn, alive = () => mine === turn; // 慢的查詢回來時若已換頁，就不要蓋掉新頁面
   const { page, arg } = route();
-  const tab = ['check', 'deal', 'sources'].includes(page) ? page : 'home';
+  const tab = ['check', 'deal', 'sources'].includes(page) ? page : page === 'car' ? 'deal' : 'home';
   document.querySelectorAll('nav a').forEach((a) => (a.dataset.tab === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   const front = page === '' || page === 'home';
   document.body.dataset.page = front ? 'home' : 'in';
@@ -898,12 +971,13 @@ async function render() {
   try {
     if (!db) await load();
     if (!alive()) return;
-    title({ check: '名單健檢', deal: '成交行情', calc: '財報試算', sources: '資料來源' }[page]);
+    title({ check: '名單健檢', deal: '成交行情', calc: '財報試算', car: '收車檢查', sources: '資料來源' }[page]);
     if (page === 'c') await company(arg, alive);
     else if (page === 's') await home(arg, alive);
     else if (page === 'check') await check();
     else if (page === 'deal') await deal(alive);
     else if (page === 'calc') await calc(arg, alive);
+    else if (page === 'car') await car(alive);
     else if (page === 'sources') { sources(); if (arg === 'score') document.getElementById('score').scrollIntoView(); }
     else await home();
   } catch (e) {
