@@ -9,6 +9,7 @@ import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { FILES } from './sources.mjs';
 import { odsRows } from './slim.mjs';
 import { syncBulk } from './bulk.mjs';
@@ -97,13 +98,15 @@ async function load(s) {
   return rows;
 }
 
+// 快取存的是整理過的列；整理規則改了，舊快取就不能再用，否則網站會讀到缺欄位的資料。
+const slimVer = createHash('sha256').update(await readFile(join(import.meta.dirname, 'slim.mjs'))).digest('hex').slice(0, 12);
 const saveStatus = () => save(statusFile, JSON.stringify(status, null, 1));
 let chain = Promise.resolve();
 const queueStatus = () => (chain = chain.then(saveStatus)); // 多條線同時完成時依序寫
 async function run(s) {
   const t = Date.now(), last = status[s.id];
   // 每天只需要抓一次的來源，近期成功過就略過；指定來源時一律重抓。
-  if (!only.length && last?.ok && (!s.shops || existsSync(join(raw, 'shops.ndjson'))) && !['mops', 'trading'].includes(s.group) && t - Date.parse(last.fetchedAt) < (s.maxAgeH ?? 20) * 3600e3) { console.log(`skip ${s.id} 近期已更新`); return false; }
+  if (!only.length && last?.ok && (!s.slim || last.slim === slimVer) && (!s.shops || existsSync(join(raw, 'shops.ndjson'))) && !['mops', 'trading'].includes(s.group) && t - Date.parse(last.fetchedAt) < (s.maxAgeH ?? 20) * 3600e3) { console.log(`skip ${s.id} 近期已更新`); return false; }
   let err;
   for (let i = 0; i < 4; i++) {
     try {
@@ -118,7 +121,7 @@ async function run(s) {
       if (!['mops', 'pccbad', 'award'].includes(s.group) && prev > 200 && rows.length < prev / 2) throw new Error(`筆數從 ${prev} 掉到 ${rows.length}`);
       await writeFile(join(raw, `${s.id}.tmp`), JSON.stringify(rows));
       await rename(join(raw, `${s.id}.tmp`), join(raw, `${s.id}.json`));
-      status[s.id] = { ok: true, rows: rows.length, fetchedAt: new Date().toISOString() };
+      status[s.id] = { ok: true, rows: rows.length, fetchedAt: new Date().toISOString(), ...(s.slim ? { slim: slimVer } : {}) };
       console.log(`ok   ${s.id} ${rows.length} 筆 ${((Date.now() - t) / 1000).toFixed(1)}s`);
       return;
     } catch (e) { err = e; if (s.group === 'dirs' && Date.now() - t > 300e3) break; // 一次要好幾分鐘，重試會拖過整次更新的時限

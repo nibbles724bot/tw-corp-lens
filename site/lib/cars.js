@@ -24,7 +24,9 @@ export function split(name) {
  */
 export function load(d) {
   const out = [], same = new Map(), codes = new Map();
-  for (const [kind, b, s, code, name, price, filed, from, last, note] of d.c) {
+  for (const [kind, b, s, code, name, price, filed, a, z, note] of d.c) {
+    // 沒有期間資料時退回登錄那一年，不能讓畫面出現 null。
+    const from = a ?? +filed.slice(0, 4), last = z ?? from;
     const brand = d.b[b], series = d.s[s] ?? '', maker = MAKER[brand.replace(/\(.*/, '')] ?? '', [model, spec] = split(name), p = JSON.stringify(price);
     const key = norm(`${brand} ${maker} ${series} ${name}`), twin = `${kind}|${b}|${name}|${p}`, id = `${kind}-${code}`, l = codes.get(id) ?? codes.set(id, []).get(id);
     if (same.has(twin)) { const x = same.get(twin); if (filed > x.filed) x.filed = filed; x.from = Math.min(x.from, from); x.last = Math.max(x.last, last); x.key += ` ${key}`; if (!l.includes(x)) l.push(x); continue; }
