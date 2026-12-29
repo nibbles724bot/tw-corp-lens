@@ -51,7 +51,19 @@ test('兩種以上的重大變動才放在一起提醒', () => {
 
 test('處分對象：去掉負責人姓名，保留分公司與門市', async () => {
   const { penalized, nfkc } = await import('../site/lib/normalize.js');
-  for (const [a, b] of [['南山人壽保險股份有限公司陳棠', '南山人壽保險股份有限公司'], ['甲有限公司(王小明)', '甲有限公司'], ['乙股份有限公司斗六民生店', '乙股份有限公司斗六民生店'], ['丙有限公司新竹廠', '丙有限公司新竹廠'], ['丁股份有限公司企業工會', '丁股份有限公司企業工會'], ['戊有限公司', '戊有限公司']]) assert.equal(penalized(a), b);
+  for (const [a, b] of [['星展(台灣)商業銀行股份有限公司(林○○)', '星展(台灣)商業銀行股份有限公司'], ['己科技(股)公司王小明', '己科技股份有限公司'], ['(馬宗)毅通運有限公司(王○○)', '(馬宗)毅通運有限公司'], ['花旗商業銀行股份有限\n公司', '花旗商業銀行股份有限公司'], ['南山人壽保險股份有限公司陳棠', '南山人壽保險股份有限公司'], ['甲有限公司(王小明)', '甲有限公司'], ['乙股份有限公司斗六民生店', '乙股份有限公司斗六民生店'], ['丙有限公司新竹廠', '丙有限公司新竹廠'], ['丁股份有限公司企業工會', '丁股份有限公司企業工會'], ['戊有限公司', '戊有限公司']]) assert.equal(penalized(a), b);
   assert.equal(nfkc('&#21452;美生物科技'), '双美生物科技');
   assert.equal(nfkc('A&B 股份'), 'A&B 股份');
+});
+test('同一張裁處書重複登打：只差標點或括號附註的視為相同', async () => {
+  const { sameText } = await import('../site/lib/normalize.js');
+  assert.equal(sameText('職業安全衛生法第6條第1項（職業安全衛生法第40條）'), sameText('職業安全衛生法第6條第1項'));
+  assert.equal(sameText('工資未全額直接給付給勞工。'), sameText('工資未全額直接給付給勞工'));
+  assert.notEqual(sameText('勞動基準法第24條'), sameText('勞動基準法第32條'));
+});
+test('被勒令停工的工廠不算生產中，並列為守法紀錄、不扣分', async () => {
+  const { running, riskSignals, healthScore } = await import('../site/lib/risk.js');
+  const f = [{ name: '一廠' }, { name: '二廠', st: '勒令停工-環保主管機關' }, { name: '三廠', st: '部分停工-環保主管機關' }];
+  assert.deepEqual(running(f).map((x) => x.name), ['一廠', '三廠']);
+  const s = riskSignals({ factories: f }); assert.equal(s.length, 1); assert.match(s[0].title, /2 座/); assert.equal(healthScore(s, {}).score, 100);
 });

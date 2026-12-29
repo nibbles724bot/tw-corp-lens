@@ -31,8 +31,11 @@ export function ratios(f) {
 const wan = (n) => (n >= 1e8 ? `${+(n / 1e8).toFixed(2)} 億元` : n >= 1e4 ? `${(+(n / 1e4).toFixed(1)).toLocaleString('en-US')} 萬元` : `${n.toLocaleString('en-US')} 元`);
 const pct = (x) => `${(x * 100).toFixed(1)}%`;
 
+/** 還在生產的工廠；名錄裡少數是被機關勒令停工的。部分停工仍算在生產。 */
+export const running = (l) => l.filter((x) => !/^勒令停工/.test(x.st ?? ''));
+
 /** 回傳 [{level:'alert'|'watch', title, detail, date, src}]，alert 在前。 */
-export function riskSignals({ biz = {}, code, tax, finance: f, rev, pledge, registry, dissolved, trading = [], control, announcements = [], penalties = [], late = [], today = twDate() }) {
+export function riskSignals({ factories = [], biz = {}, code, tax, finance: f, rev, pledge, registry, dissolved, trading = [], control, announcements = [], penalties = [], late = [], today = twDate() }) {
   registry ??= regInfo(biz.reg);
   const out = [];
   const add = (key, level, title, detail, src, date = '') => out.push({ key, level, title, detail, src, date });
@@ -76,6 +79,8 @@ export function riskSignals({ biz = {}, code, tax, finance: f, rev, pledge, regi
   if (tax?.noInvoice && !tax.status) add('noInvoice', 'watch', '免用統一發票', '多半是每月營業額很小的營業人，請用存摺或報稅資料核對營收', 'tax');
   if (biz.nhi) add('nhi', 'watch', '健保投保單位已停歇業', '同名的投保單位已註銷，名單裡也沒有看到重新成立。可能已沒有員工，也可能併入其他投保單位', 'nhi', biz.nhi);
   for (const b of (biz.bad ?? []).slice(0, 1)) if (b[1] >= today) add('pccBad', 'alert', '政府採購停權中（拒絕往來廠商）', `${b[2]}。${b[3]}刊登，停權到 ${b[1]}。這不是票據的拒絕往來戶`, 'pccbad', b[0]);
+  const halt = factories.filter((x) => x.st);
+  if (halt.length) add('halt', 'watch', `有 ${halt.length} 座工廠被要求停工`, `${halt[0].name}：${halt[0].st.replace('-', '，')}`, 'factory');
   const hurt = (biz.osha ?? []).filter((o) => o[0] >= y3);
   if (hurt.length) add('osha', 'watch', `近 3 年有 ${hurt.length} 件重大職業災害`, `${hurt[0][1]}，罹災 ${hurt[0][2]} 人。可能衍生賠償、停工或罰鍰`, 'osha', hurt[0][0]);
 
@@ -128,7 +133,7 @@ export const POINTS = {
   repMove: ['經營者', 15, '近 12 個月換代表人又搬遷'], repMany: ['經營者', 10, '近 12 個月換代表人 2 次以上'], repOnce: ['經營者', 3, '近 12 個月換過代表人'],
   capUp: ['資本', 0, '近 12 個月資本額增為 3 倍以上'], capDown: ['資本', 5, '近 3 年曾減資'], noInvoice: ['營收', 0, '免用統一發票'], revDown: ['營收', 0, '今年累計營收比去年同期少 30% 以上'], nhi: ['員工', 0, '健保投保單位停歇業'], pccBad: ['採購', 20, '政府採購停權中'], 
   // 守法紀錄：和財務好壞沒有直接關係，只列出，不扣分。
-  osha: ['守法', 0, '近 3 年重大職業災害'], sfb: ['守法', 0, '證券法令或資訊申報裁罰'],
+  halt: ['守法', 0, '工廠被勒令停工'], osha: ['守法', 0, '近 3 年重大職業災害'], sfb: ['守法', 0, '證券法令或資訊申報裁罰'],
 };
 /** 守法類訊號，畫面上另外列。 */
 export const isLaw = (key) => POINTS[key]?.[0] === '守法';

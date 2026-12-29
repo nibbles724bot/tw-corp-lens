@@ -29,14 +29,15 @@ export const looseKey = (s) => looseOf(nameKey(s));
 
 /** 只拿到公司本體名稱：去掉分公司、廠別與括號內的負責人或註記。 */
 export function legalEntity(s) {
-  const t = nfkc(s).replace(/\(股\)(?:有限)?公司/g, '股份有限公司');
+  const t = nfkc(s).replace(/[\r\n]+/g, '').replace(/\(股\)(?:有限)?公司/g, '股份有限公司'); // 官方資料的名稱中間偶爾有換行
   const m = t.match(/^(.*?(?:股份有限公司|有限公司|無限公司|兩合公司))/);
   return m ? m[1].trim() : t.replace(/\(.*$/, '').trim();
 }
 
 /** 處分對象：保留分公司、廠與門市，去掉接在公司名後面的負責人姓名。 */
 export function penalized(raw) {
-  const s = nfkc(raw).replace(/\([^)]*\)/g, '').trim(), own = legalEntity(s), rest = s.startsWith(own) ? s.slice(own.length).trim() : '';
+  // 只拿掉公司名後面的括號；「星展(台灣)商業銀行」的括號是名稱的一部分。
+  const t = nfkc(raw).replace(/[\r\n]+/g, '').replace(/\(股\)(?:有限)?公司/g, '股份有限公司'), own = legalEntity(t), s = t.startsWith(own) ? own + t.slice(own.length).replace(/\([^)]*\)/g, '').trim() : t.replace(/\([^)]*\)/g, '').trim(), rest = s.startsWith(own) ? s.slice(own.length).trim() : '';
   return /^[\u4e00-\u9fff]{2,4}$/.test(rest) && !/[廠厰店處所部站場院館室課組區心倉庫校屋城園坊局市段線案路房務會號樓]/.test(rest) ? own : s;
 }
 
@@ -82,6 +83,8 @@ export function validBan(s) {
 }
 
 /** 顯示用的標點整理：半形分號、換行、中文字間空白、結尾多餘標點。只動標點與空白，不動文字與數字。 */
+/** 比對是不是同一張裁處書用：官方重複登打時，常只差句號或多一個括號附註。 */
+export const sameText = (s) => nfkc(s).replace(/\([^)]*\)/g, '').replace(/[\s,.;:、。，；：]/g, '');
 export const tidy = (s) => String(s ?? '')
   .replace(/\s+/g, ' ')
   .replace(/(?<=[\u4e00-\u9fff、，；。）」]) (?=[\u4e00-\u9fff（「第])/g, '')

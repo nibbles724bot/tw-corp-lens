@@ -9,11 +9,11 @@ import { FILES, GROUPS } from './sources.mjs';
 import { sideOf } from './court.mjs';
 import { readRaw, listed, pick, codeOf, penaltyKey, readTax, isStale, partName, plainError } from './lib.mjs';
 import { readReg, readHistory } from './bulk.mjs';
-import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roomKey, roomBucket, penaltyRemark, areaOf, penalized } from '../site/lib/normalize.js';
+import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roomKey, roomBucket, penaltyRemark, areaOf, penalized, sameText } from '../site/lib/normalize.js';
 import { nameBucket, shardOf, groupBy, monthsAgo } from '../site/lib/search.js';
 import { parseAnnouncement, markDuplicates } from '../site/lib/announce.js';
 import { peerTable } from '../site/lib/peers.js';
-import { riskSignals, healthScore, taxInfo, regOk, ORGS, EV } from '../site/lib/risk.js';
+import { riskSignals, running, healthScore, taxInfo, regOk, ORGS, EV } from '../site/lib/risk.js';
 
 const root = join(import.meta.dirname, '..'), out = join(root, 'site/data');
 const json = async (p, d) => (existsSync(join(root, p)) ? JSON.parse(await readFile(join(root, p))) : d);
@@ -36,7 +36,7 @@ for (const f of await readRaw('factory')) {
   if (!validBan(ban)) continue;
   const name = nfkc(f['工廠名稱']);
   const c = cos.get(ban) ?? add({ id: ban, ban, name: legalEntity(name) || name, short: '', code: '', market: '', industry: '', factories: [], penalties: [] });
-  c.factories.push({ name, no: f['工廠登記編號'], address: nfkc(f['工廠地址']), date: isoDate(f['工廠登記核准日期']), industry: digits(f['產業類別']), products: digits(f['主要產品']), boss: nfkc(f['工廠負責人姓名']).replace(/\s/g, '') });
+  c.factories.push({ name, no: f['工廠登記編號'], address: nfkc(f['工廠地址']), date: isoDate(f['工廠登記核准日期']), industry: digits(f['產業類別']), products: digits(f['主要產品']), boss: nfkc(f['工廠負責人姓名']).replace(/\s/g, ''), ...(f['工廠登記狀態'] && f['工廠登記狀態'] !== '生產中' && { st: nfkc(f['工廠登記狀態']) }) });
 }
 
 // ── 稅籍：營業中 > 停業 > 非營業中，同一統編以前面的為準
@@ -82,7 +82,7 @@ function penalize(rawName, p, remark) {
   // 勞退金滯納是遲繳，不是裁罰；分開放，才不會灌大裁罰數。
   for (const c of hits) if (p.late) { if (!fix.void) (c.late ??= []).push([p.date, fix.fine ?? p.fine]); } else {
     // 同一張裁處書列了兩次：文號、日期、法條、事由、處分對象都相同，金額相同或其中一筆沒寫。只算一次，並在那一筆註明。
-    const o = { ...p, ...fix, name: site, match: 'name' }, k = p.no && [c.id, p.date, tidy(p.no), tidy(p.law), tidy(p.fact), site].join('|'), old = k && papers.get(k)?.find((x) => x.fine === o.fine || x.fine == null || o.fine == null);
+    const o = { ...p, ...fix, name: site, match: 'name' }, k = p.no && [c.id, p.date, tidy(p.no), sameText(p.law), sameText(p.fact), site].join('|'), old = k && papers.get(k)?.find((x) => x.fine === o.fine || x.fine == null || o.fine == null);
     if (old) { old.rep = (old.rep ?? 1) + 1; if (old.fine == null && o.fine != null) old.fine = o.fine; twice++; continue; }
     if (k) push(papers, k, o);
     c.penalties.push(o);
@@ -290,11 +290,11 @@ for (const c of cos.values()) {
   c.late?.sort((a, b) => b[0].localeCompare(a[0]));
   const x = extra.get(c.id) ?? {}, n = shardOf(c.id);
   const tx = taxInfo(tax.get(c.ban)), h = (sig) => healthScore(sig, { ...x, biz: biz.get(c.ban), history: hist.from, ban: c.ban, tax: tx, code: c.code, penalties: c.penalties, today });
-  const sig = riskSignals({ ...x, biz: biz.get(c.ban), code: c.code, tax: tx, today, late: c.late, penalties: c.penalties, announcements: annBy.get(c.code) ?? [] });
+  const sig = riskSignals({ ...x, factories: c.factories, biz: biz.get(c.ban), code: c.code, tax: tx, today, late: c.late, penalties: c.penalties, announcements: annBy.get(c.code) ?? [] });
   const same = c.code ? 1 : new Set(byName.get(nameKey(c.name))).size;
   const hs = h(sig);
   const cnt = (l) => sig.filter((s) => s.level === l).length;
-  (c.code ? L : O).push([c.id, c.ban, c.name, c.short, c.code, c.market, c.industry, c.factories.length, c.penalties.length, c.penalties.reduce((s, p) => s + (p.void ? 0 : p.fine ?? 0), 0), cnt('alert'), cnt('watch'), c.late?.length ?? 0, same, tax.get(c.ban)?.[6] ?? null, hs.score, hs.cover.length, c.en ?? '', c.web ?? '', c.since ?? '', c.penalties.filter((p) => !p.void && !p.fine).length, area(c.ban)]);
+  (c.code ? L : O).push([c.id, c.ban, c.name, c.short, c.code, c.market, c.industry, running(c.factories).length, c.penalties.length, c.penalties.reduce((s, p) => s + (p.void ? 0 : p.fine ?? 0), 0), cnt('alert'), cnt('watch'), c.late?.length ?? 0, same, tax.get(c.ban)?.[6] ?? null, hs.score, hs.cover.length, c.en ?? '', c.web ?? '', c.since ?? '', c.penalties.filter((p) => !p.void && !p.fine).length, area(c.ban)]);
   // 未上市櫃公司把名稱也放進明細檔，打開公司頁就不必先下載整份清單。
   const rec = { ...(!c.code && { name: c.name, sameName: same }), ...x, ...(c.code && { tel: c.tel, on: c.on }), ...(c.factories.length && { factories: c.factories }), ...(c.penalties.length && { penalties: c.penalties }), ...(c.late && { late: c.late }) };
   if (Object.keys(rec).length) shards[n][c.id] = rec;
