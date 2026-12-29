@@ -275,3 +275,7 @@ ul.outs{list-style:none;margin:0;padding:0}
 /* 法院判決 */
 .court{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:0 0 12px}.court div{background:var(--soft);border-radius:10px;padding:10px 12px}.court dt{color:var(--mute);font-size:13px}.court dd{margin:2px 0 0;font-weight:700;font-size:18px}
 h3.law{margin:18px 0 4px;font-size:15px}h3.law small{font-weight:400;color:var(--mute);font-size:13px}
+
+/* 摘要卡片可以點 */
+.kpi.go{position:relative;cursor:pointer}.kpi.go::after{content:"";position:absolute;right:13px;top:18px;width:6px;height:6px;border:solid var(--mute);border-width:1.6px 1.6px 0 0;transform:rotate(45deg)}.kpi.go:hover{border-color:var(--blue)}
+@media print{.kpi.go::after{display:none}}

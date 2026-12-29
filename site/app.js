@@ -414,7 +414,7 @@ async function company(id, alive) {
     ${kp(penYear ? 'no' : penalties.length ? 'hm' : okSrc('labor') && okSrc('moenv') ? 'ok' : '', '裁罰', okSrc('labor') || okSrc('moenv') ? `${int(penalties.length)}<small>筆</small>` : '—', penalties.length ? `${fine ? `${unsaid ? `${int(fined.length)} 筆有金額，共` : '合計'} ${money(fine)}<br>` : '來源沒寫金額<br>'}近 12 個月 ${penYear ? `${int(penYear)} 筆` : '沒有'}` : okSrc('moenv') ? '' : '環境部這次未取得')}
     ${kp(factories.length ? (facts0.dissolved || tax?.status ? 'hm' : 'ok') : '', '生產中工廠', okSrc('factory') ? `${int(factories.length)}<small>座</small>` : '—', factories.length && (facts0.dissolved || tax?.status) ? '工廠登記還沒註銷' : '')}
     ${c.code ? kp(eq.length ? 'ok' : '', '設備採購', eq.length ? sumText(eqYear) : '—', eq.length ? span() : `${span()}未收到公告`) : ''}
-    <div class="kpi"><span>政府標案</span><b id="tn">…</b></div></div>`;
+    <div class="kpi"><span>政府標案</span><b id="tn">…</b><p id="td"></p></div></div>`;
   const trade = biz.trade && (biz.trade[1] || biz.trade[2] ? `有${biz.trade[1] ? '進口' : ''}${biz.trade[1] && biz.trade[2] ? '、' : ''}${biz.trade[2] ? '出口' : ''}資格` : '曾登記，目前沒有進出口資格');
   const taxS = tax && (tax.status ? `<span class="bad">${esc(taxText(tax))}</span>` : esc(taxText(tax))), regS = g?.status || reg?.status;
   const rep = g?.chair ? [g.chair, isoDate(g.changed ?? '')] : Array.isArray(biz.rep) ? biz.rep : biz.rep ? [biz.rep, ev[0]?.[0]] : null;
@@ -502,12 +502,13 @@ async function company(id, alive) {
     const issues = reconcile({ ...c, tax, registry: rec.registry, reg, filing: rec.filing, factories, penalties, announcements: ann, tenders });
     show('h-check', issues.length); document.getElementById('h-check').textContent = `來源核對（${issues.length} 項對不上）`;
     document.getElementById('issues').innerHTML = issues.map((i) => `<div class="issue"><h3>${esc(i.title)}</h3><div><span class="mute">各來源怎麼寫</span><ul>${i.evidence.map((e) => `<li>${esc(e)}</li>`).join('')}</ul></div><div><span class="mute">常見原因</span><ul>${i.causes.map((e) => `<li>${esc(e)}</li>`).join('')}</ul></div></div>`).join('');
-    const t = document.getElementById('tenders'), tn = document.getElementById('tn') ?? {};
+    const t = document.getElementById('tenders'), tn = document.getElementById('tn') ?? {}, last = document.getElementById('td') ?? {};
+    last.textContent = err ? '暫時連不上' : tenders?.length ? `最近一筆 ${tenders[0].date.slice(0, 7)}` : '';
     show('h-ten', err || tenders?.length); ten = err || tenders?.length ? '' : tenders ? '查無標案紀錄' : '查詢中…'; paintNone(issues);
     if (err) { tn.textContent = '—'; t.innerHTML = `<p class="note">標案資料暫時連不上（${esc(err)}）。${ext('https://openfunltd.github.io/pcc-viewer/', '改到標案瀏覽網站查')}</p><p><button class="plain" id="tretry">重新查詢標案</button></p>`; document.getElementById('tretry').onclick = ask; return; }
     if (!tenders) return;
     tn.textContent = `${int(tenders.total)}`;
-    if (tenders.length) t.innerHTML = `<p class="mute">共 ${int(tenders.total)} 筆相關公告${tenders.total > tenders.length ? `，先列最近 ${tenders.length} 筆` : ''}。含招標、決標與更正公告。</p>` + more(tenders, (r) => `<ul class="rows">${r.map((x) => `<li><time>${esc(x.date)}</time><div>${ext(x.url, x.title) || esc(x.title)}<p class="sub">${esc(x.unit)}　${esc(x.type)}</p></div><span>${x.role ? `<span class="tag${x.role === '得標' ? ' good' : ''}">${esc(x.role)}</span>` : ''}</span></li>`).join('')}</ul>`);
+    if (tenders.length) t.innerHTML = `<p class="mute">共 ${int(tenders.total)} 筆相關公告${tenders.total > tenders.length ? `，先列最近 ${tenders.length} 筆` : ''}。含招標、決標與更正公告。點標案名稱可看金額與得標廠商。</p>` + more(tenders, (r) => `<ul class="rows">${r.map((x) => `<li><time>${esc(x.date)}</time><div>${ext(x.url, x.title) || esc(x.title)}<p class="sub">${esc(x.unit)}　${esc(x.type)}</p></div><span>${x.role ? `<span class="tag${x.role === '得標' ? ' good' : ''}">${esc(x.role)}</span>` : ''}</span></li>`).join('')}</ul>`);
   };
   view.innerHTML = `<section class="hero mini wrap">${searchForm()}</section>
   <section class="body">
@@ -520,7 +521,15 @@ async function company(id, alive) {
   bindSearch();
   drawLife = () => { const el = document.getElementById('life'); if (life && el) el.innerHTML = lifeSvg(life, el.clientWidth, money); };
   drawLife();
-  view.querySelectorAll('[data-to]').forEach((b) => { b.onclick = () => { const h = document.getElementById(b.dataset.to); h.tabIndex = -1; h.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); h.focus({ preventScroll: true }); }; });
+  const jump = (h) => { h.tabIndex = -1; h.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); h.focus({ preventScroll: true }); };
+  view.querySelectorAll('[data-to]').forEach((b) => { b.onclick = () => jump(document.getElementById(b.dataset.to)); });
+  // 上方的摘要卡片也能點；那一段沒有資料時，跳到「查過了，沒有紀錄」。
+  const GO = { 健檢分數: ['h-risk'], 資本額: ['h-life', 'h-ev', 'h-about'], 登記狀態: ['h-about'], 裁罰: ['h-pen'], 生產中工廠: ['h-fac'], 設備採購: ['h-eq'], 政府標案: ['h-ten'] };
+  view.querySelectorAll('.kpi').forEach((k) => {
+    const name = k.querySelector('span').textContent, go = () => { const h = [...(GO[name] ?? []), 'h-none'].map((x) => document.getElementById(x)).find((x) => x && !x.parentElement.hidden); if (h) jump(h); };
+    k.setAttribute('role', 'button'); k.tabIndex = 0; k.classList.add('go');
+    k.onclick = go; k.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
+  });
   document.getElementById('print').onclick = () => print();
   document.getElementById('share').onclick = async (e) => {
     const b = e.target, text = `${c.name}${c.ban ? `（統編 ${c.ban}）` : ''}\n健檢 ${hs.score} 分，用到 ${hs.cover.length}／${hs.total} 類資料${sig.length || fines ? `\n${[...money1, ...law, ...(fines ? [{ key: 'osha', title: finesText }] : [])].map((s) => `・${isLaw(s.key) ? '守法紀錄' : s.level === 'alert' ? '警示' : '留意'}：${s.title}`).join('\n')}` : '，公開紀錄裡沒有風險訊號'}`;

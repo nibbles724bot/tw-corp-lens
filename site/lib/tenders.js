@@ -3,6 +3,8 @@ import { nfkc, nameKey } from './normalize.js';
 const API = 'https://pcc-api.openfun.app/api/';
 export const tenderSearchUrl = (c) => (c.ban ? `${API}searchbycompanyid?query=${c.ban}` : `${API}searchbycompanyname?query=${encodeURIComponent(c.name)}`);
 
+/** 標案內容頁。編號有特殊字元時，瀏覽網站會讀錯，就不給連結。 */
+const viewer = (unit, job) => (/^[\w.-]+$/.test(unit ?? '') && /^[\w.-]+$/.test(job ?? '') ? `https://openfunltd.github.io/pcc-viewer/tender.html?unit_id=${unit}&job_number=${job}` : '');
 /** 把 API 紀錄整理成畫面用的格式。得標與否只在紀錄有寫明時標示。 */
 export function mapTenders(j, c) {
   const rows = (j.records ?? []).map((r) => {
@@ -12,7 +14,7 @@ export function mapTenders(j, c) {
     return {
       date: /^\d{8}$/.test(d) ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}` : d, title: nfkc(r.brief?.title), type: nfkc(r.brief?.type), unit: nfkc(r.unit_name),
       vendor: i >= 0 ? co.names?.[i] ?? '' : '', role: /未得標/.test(mine) ? '未得標' : /得標/.test(mine) ? '得標' : '',
-      url: /^https:\/\//.test(r.url ?? '') ? r.url : '',
+      url: /^https:\/\//.test(r.url ?? '') ? r.url : viewer(r.unit_id, r.job_number),
     };
   }).sort((a, b) => b.date.localeCompare(a.date));
   rows.total = j.total_records ?? rows.length;

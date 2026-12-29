@@ -47,9 +47,10 @@ test('登記資料核對', () => {
   assert.deepEqual(reconcile(c).map((x) => x.type), ['chair', 'capital']);
 });
 test('標案：未得標不會被當成得標', () => {
-  const j = { total_records: 2, records: [{ date: 20260102, unit_name: '某機關', brief: { title: 'A', type: '決標公告', companies: { ids: ['11111111'], names: ['虛構公司'], id_key: { 11111111: ['投標廠商:未得標廠商'] } } } }, { date: 20260202, brief: {} }] };
+  const j = { total_records: 2, records: [{ date: 20260102, unit_name: '某機關', brief: { title: 'A', type: '決標公告', companies: { ids: ['11111111'], names: ['虛構公司'], id_key: { 11111111: ['投標廠商:未得標廠商'] } } } }, { date: 20260202, brief: {}, unit_id: '3.79', job_number: '1050204S0015' }, { date: 20250101, brief: {}, unit_id: '3.79', job_number: 'A&b=1' }] };
   const r = mapTenders(j, { ban: '11111111', name: '虛構公司' });
-  assert.deepEqual(r.map((x) => [x.date, x.role]), [['2026-02-02', ''], ['2026-01-02', '未得標']]);
+  assert.deepEqual(r.map((x) => [x.date, x.role]), [['2026-02-02', ''], ['2026-01-02', '未得標'], ['2025-01-01', '']]);
+  assert.deepEqual(r.map((x) => x.url), ['https://openfunltd.github.io/pcc-viewer/tender.html?unit_id=3.79&job_number=1050204S0015', '', '']);
 });
 test('CSV 與公告正規化', () => {
   assert.deepEqual(parseCsv('\ufeffa,b\r\n"x,1","y\n""2"""\r\n'), [{ a: 'x,1', b: 'y\n"2"' }]);
