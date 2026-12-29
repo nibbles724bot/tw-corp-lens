@@ -346,9 +346,6 @@ ul.deals b a{color:var(--ink)}ul.deals b a::after{color:var(--link)}ul.deals b a
 @media(max-width:760px){html{--bar:50px}header{top:-60px}}
 @media print{header,.tools{position:static}}
 .calc label.first{margin-top:0}.calc label.first+.mute{margin:6px 0 14px}.crep h3{margin:14px 0 0;font-size:15px}.tot2{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}.tot2 .tag{font-size:15px;padding:3px 12px;margin:0}
-.carq select{flex:none;align-self:center;width:150px;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:var(--soft);color:var(--ink);font:inherit;font-size:15px}.carq select.ok{background:var(--good-bg);color:var(--good)}.carq select.bad{background:var(--alert);color:#fff}.carq select option{background:var(--panel);color:var(--ink)}
-@media(max-width:560px){ul.carq>li{flex-direction:column;gap:8px}.carq select{width:100%;font-size:16px}}
-@media print{.carq select{display:none}.carq .tag.paper{display:inline-block!important}}
 .liens{list-style:none;margin:0 0 14px;padding:0;display:grid;gap:12px}.liens>li{border:1px solid var(--line);border-radius:12px;padding:16px 18px}
 .lh{display:flex;justify-content:space-between;gap:10px 20px;align-items:flex-start}.lh>div:first-child{min-width:0}.lh .tag{display:table;margin:0 0 7px}.lh b{font-size:17px;line-height:1.4}.lh small{display:block;color:var(--mute);font-size:13px;margin-top:1px}.lh .num{text-align:right;white-space:nowrap;flex:none}.lh .num b{font-size:20px}
 .liens dl{display:flex;flex-wrap:wrap;gap:12px 34px;margin:14px 0 0;padding:14px 0 0;border-top:1px solid var(--line)}.liens dt{color:var(--mute);font-size:13px}.liens .long dd{white-space:nowrap}.liens dd{margin:1px 0 0;font-size:15px;font-weight:500;overflow-wrap:anywhere}
@@ -373,3 +370,11 @@ ul.deals b a{color:var(--ink)}ul.deals b a::after{color:var(--link)}ul.deals b a
 .kv{margin:6px 0 0;display:grid}.kv>div{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:15px}.kv dt{color:var(--mute)}.kv dd{margin:0;overflow-wrap:anywhere}
 @media(max-width:560px){.crep .chk{grid-template-columns:1fr}}
 @media print{.vd{padding:6px 10px;break-inside:avoid}.vd b{font-size:12px}.vd span,.chk li,.kv>div{font-size:10.5px}.chk li{min-height:22px}.kv>div{padding:3px 0}.crep h3{margin-top:10px}}
+/* 逐項結果：一列一項，結果點一下就選好 */
+ul.carq{margin-top:6px}ul.carq>li{display:block;padding:14px 0}.carq .hd{display:flex;justify-content:space-between;align-items:center;gap:8px 14px;min-height:40px}.carq .hd>b{font-size:16px}.carq .hd .tag{flex:none;margin:0;font-size:14px;padding:4px 12px}
+.carq .sub{margin:4px 0 0;max-width:44em}
+.yn{display:flex;flex:none;border:1px solid var(--line);border-radius:10px;overflow:hidden}.carq .yn button{min-height:44px;min-width:92px;margin:0;padding:0 14px;border:0;border-radius:0;background:var(--panel);color:var(--mute);font-size:14.5px;font-weight:500;white-space:nowrap}.carq .yn button+button{margin:0;border-left:1px solid var(--line)}.yn button:hover{background:var(--soft);color:var(--ink)}
+.yn [data-v=ok][aria-pressed=true]{background:var(--good-bg);color:var(--good);font-weight:700}.yn [data-v=bad][aria-pressed=true]{background:var(--alert);color:#fff;font-weight:700}.yn button:focus-visible{outline-offset:-3px}
+.carq .go{display:flex;flex-wrap:wrap;align-items:center;gap:0 18px;margin:0;font-size:14.5px}.carq .go>:is(a,button){display:inline-flex;align-items:center;min-height:40px;margin:0;padding:0}.carq .go>span{color:var(--mute);font-size:13.5px}
+@media(max-width:560px){.carq .hd:has(.yn){display:block}.carq .yn{margin-top:8px}.carq .yn button{flex:1 1 50%;min-width:0;padding:4px 6px;white-space:normal;line-height:1.3}}
+@media print{.sheet>.each{display:none}}
