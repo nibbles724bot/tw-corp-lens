@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { penaltyRemark as r, ownUnit, nameKey } from '../site/lib/normalize.js';
+import { penaltyRemark as r, ownUnit, nameKey, bossIn } from '../site/lib/normalize.js';
 import { unglue, byCase, sideOf } from '../scripts/court.mjs';
 import { formerOf } from '../site/lib/search.js';
 import { reconcile } from '../site/lib/reconcile.js';
@@ -113,4 +113,12 @@ test('當事人欄黏在公司名前面時拆開；剩下的不是登記公司�
 test('同一案號的多份裁判書只算一件，列最新一份', () => {
   const r = byCase([['TYDV,112,國,20,20240913,4', '桃園地院', 'a', '原告'], ['TYDV,112,國,20,20241212,8', '桃園地院', 'a', '原告'], ['TPSV,114,台聲,1,20251008,1', '最高法院', 'b', '聲請人'], ['TYDV,112,國,20,20241105,5', '桃園地院', 'a', '原告'], ['TYDV,112,國,20,20241105,6', '桃園地院', 'a', '原告']]);
   assert.deepEqual(r, [['TPSV,114,台聲,1,20251008,1', '最高法院', 'b', '聲請人'], ['TYDV,112,國,20,20241212,8', '桃園地院', 'a', '原告', 4]]);
+});
+
+test('裁罰名單上的負責人姓名：只在公司名後面、沒有遮住時才取', () => {
+  assert.equal(bossIn('甲乙有限公司(王小明)'), '王小明');
+  assert.equal(bossIn('甲乙有限公司台中廠(王小明)'), '王小明');
+  assert.equal(bossIn('甲乙有限公司王小明'), '王小明');
+  assert.equal(bossIn('甲乙有限公司(王○明)'), '');
+  assert.equal(bossIn('星展(台灣)商業銀行股份有限公司'), '');
 });

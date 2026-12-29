@@ -9,7 +9,7 @@ import { FILES, GROUPS } from './sources.mjs';
 import { sideOf, unglue, caseOf, byCase } from './court.mjs';
 import { readRaw, listed, pick, codeOf, penaltyKey, readTax, isStale, partName, plainError } from './lib.mjs';
 import { readReg, readHistory } from './bulk.mjs';
-import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roomKey, roomBucket, penaltyRemark, areaOf, penalized, sameText, ownUnit } from '../site/lib/normalize.js';
+import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roomKey, roomBucket, penaltyRemark, areaOf, penalized, sameText, ownUnit, bossIn } from '../site/lib/normalize.js';
 import { nameBucket, shardOf, groupBy, monthsAgo } from '../site/lib/search.js';
 import { parseAnnouncement, markDuplicates } from '../site/lib/announce.js';
 import { peerTable } from '../site/lib/peers.js';
@@ -65,10 +65,11 @@ const LAWS = { lab_lsa: '勞動基準法', lab_osh: '職業安全衛生法', lab
 const seen = new Set();
 let dropped = 0;
 let revoked = 0, amended = 0, twice = 0;
-const papers = new Map();
+const papers = new Map(), bosses = new Map();
 function penalize(rawName, p, remark) {
   const name = legalEntity(rawName);
   if (!/公司$/.test(name)) return; // 個人與商號不收
+  const boss = bossIn(rawName); if (boss) push(bosses, nameKey(name), boss);
   const site = penalized(rawName);
   const dup = penaltyKey(rawName, p);
   if (seen.has(dup)) { dropped++; return; }
@@ -181,21 +182,29 @@ for (const id of ['lien_A', 'lien_F', 'lien_D']) for (const [who, ...r] of await
 for (const b of biz.values()) b.lien?.sort((x, y) => (x[0] < y[0] ? 1 : -1));
 // 食品業者登錄的場所：[地址, 種類…]；連鎖店家數很多，明細最多存 60 處。
 for (const [ban, at, kind] of await readRaw('food')) { if (!tax.has(ban)) continue; const b = bz(ban), l = (b.food ??= []), x = l.find((r) => r[0] === at); if (x) x.push(kind); else if (l.length < 60) l.push([at, kind]); else b.foodN = (b.foodN ?? 60) + 1; }
-// 註冊商標：名稱對到唯一一家公司才算。
-let marks = 0;
-{
-  const dir = join(root, '.cache/raw/tmark'), had = new Set();
-  for (const f of existsSync(dir) ? (await readdir(dir)).filter((x) => /^\d+\.json$/.test(x)) : []) for (const [no, name, who, , on, end, cls] of JSON.parse(await readFile(join(dir, f)))) {
-    const ban = end < now ? '' : banOf(who); if (!ban || had.has(`${no}|${ban}`)) continue;
-    had.add(`${no}|${ban}`); (bz(ban).tm ??= []).push([name, on, end, cls, no]); marks++;
-  }
-  for (const b of biz.values()) if (b.tm) { b.tm.sort((x, y) => (x[1] < y[1] ? 1 : -1)); if (b.tm.length > 40) { b.tmN = b.tm.length; b.tm.length = 40; } }
-  console.log(`註冊商標對到公司 ${marks} 件`);
-}
 // 改名前的名稱：健保名單寫著名稱與統編。目前全國還有公司用這個名稱、或對到兩個以上統編的不算。
 const prior = new Map();
 for (const id of ['nhi_close', 'nhi_open']) for (const [ban, , name] of await readRaw(id)) if (tax.has(ban) && /公司$/.test(name) && !name.includes('?')) { const k = nameKey(name); if (!taxName.has(k)) { const x = prior.get(k) ?? prior.set(k, [name, new Set()]).get(k); x[1].add(ban); } }
 const formerBan = (name) => { const b = prior.get(nameKey(name))?.[1]; return b?.size === 1 ? [...b][0] : ''; };
+// 只差「有限／股份有限」：公司改組織時統編不變，多半是同一家；但也可能是後來沿用名稱的另一家，所以只連結、不併入。那家公司要全國只有一家，而且在事件發生前就已設立。
+const noOrg = (k) => k.replace(/(?:股份)?有限公司$/, ''), byBase = new Map();
+for (const [ban, t] of tax) if (/有限公司$/.test(t[0])) { const b = noOrg(nameKey(t[0])); byBase.set(b, byBase.has(b) ? '' : ban); }
+const orgBan = (name, date) => { const k = nameKey(name); if (taxName.has(k) || !/有限公司$/.test(k)) return ''; const b = byBase.get(noOrg(k)); return b && date && tax.get(b)[3] && tax.get(b)[3] <= date ? b : ''; };
+/** 舊名稱 → [統編, 依據]；依據 1＝健保名單，2＝只差組織型態。 */
+const formerly = (name, date) => { const a = formerBan(name); if (a) return [a, 1]; const b = orgBan(name, date); return b ? [b, 2] : null; };
+// 註冊商標：名稱對到唯一一家公司才算。
+let marks = 0;
+{
+  const dir = join(root, '.cache/raw/tmark'), had = new Set();
+  const oldTm = new Map();
+  for (const f of existsSync(dir) ? (await readdir(dir)).filter((x) => /^\d+\.json$/.test(x)) : []) for (const [no, name, who, , on, end, cls] of JSON.parse(await readFile(join(dir, f)))) {
+    const ban = end < now ? '' : banOf(who); if (!ban && end >= now) { const f = formerly(who, on); if (f) { const x = oldTm.get(who) ?? oldTm.set(who, [f, new Set()]).get(who); x[1].add(no); } } if (!ban || had.has(`${no}|${ban}`)) continue;
+    had.add(`${no}|${ban}`); (bz(ban).tm ??= []).push([name, on, end, cls, no]); marks++;
+  }
+  for (const b of biz.values()) if (b.tm) { b.tm.sort((x, y) => (x[1] < y[1] ? 1 : -1)); if (b.tm.length > 40) { b.tmN = b.tm.length; b.tm.length = 40; } }
+  for (const [name, [[ban, why], nos]] of oldTm) (bz(ban).tmOld ??= []).push([name, nos.size, why]);
+  console.log(`註冊商標對到公司 ${marks} 件；登記在舊名稱的 ${oldTm.size} 個名稱`);
+}
 // 裁判書：以公司名稱比對當事人。名稱依法不得相同，但同名（多半已解散）有兩家以上時不猜，不列。
 const courtIdx = await json('data/court/index.json', { months: {} }), court = { months: Object.keys(courtIdx.months).sort(), all: 0, corp: 0, unsure: 0 };
 {
@@ -212,11 +221,12 @@ const courtIdx = await json('data/court/index.json', { months: {} }), court = { 
     for (const l of gunzipSync(await readFile(join(root, `data/court/${ym}.ndjson.gz`))).toString().split('\n')) {
       if (!l) continue;
       const [jid, where, title, who] = JSON.parse(l), seenHere = new Map(); court.corp++;
+      const day = jid.split(',')[4].replace(/^(\d{4})(\d\d)/, '$1-$2-');
       for (const [raw, said] of who) {
         let name = raw, role = said, { ban, known } = firmOf(name);
-        if (!ban && !known && !formerBan(name)) { const x = unglue(raw, said, (t) => firmOf(t).known); if (x) { [name, role] = x; ({ ban, known } = firmOf(name)); glued++; } }
+        if (!ban && !known && !formerly(name, day)) { const x = unglue(raw, said, (t) => firmOf(t).known); if (x) { [name, role] = x; ({ ban, known } = firmOf(name)); glued++; } }
         const count = (m) => { const k = nameKey(name); (m.get(k) ?? m.set(k, new Set()).get(k)).add(caseOf(jid)); };
-        if (!ban) { court.unsure++; if (known) count(same); else if (formerBan(name)) (past.get(name) ?? past.set(name, new Set()).get(name)).add(caseOf(jid)); continue; }
+        if (!ban) { court.unsure++; if (known) count(same); else { const f = formerly(name, day); if (f) (past.get(name) ?? past.set(name, [f, new Set()]).get(name))[1].add(caseOf(jid)); } continue; }
         if (!seenHere.has(ban)) { seenHere.set(ban, role); count(hit); }
       }
       for (const [ban, role] of seenHere) push(by, ban, [jid, where, title, role]);
@@ -228,7 +238,7 @@ const courtIdx = await json('data/court/index.json', { months: {} }), court = { 
     bz(ban).jud = { side, t: Object.entries(t).sort((a, b) => b[1] - a[1]).slice(0, 6), r: r.slice(0, 40), ...(n > r.length && { docs: n }) };
   }
   // 當事人是改名前的名稱：不併入件數，另外註明。
-  for (const [name, ids] of past) (bz(formerBan(name)).judOld ??= []).push([name, ids.size]);
+  for (const [name, [[ban, why], ids]] of past) (bz(ban).judOld ??= []).push([name, ids.size, why]);
   console.log(`裁判書當事人欄拆開後對到 ${glued} 次`);
   console.log(`裁判書當事人是舊名 ${past.size} 個`);
   // 同名而分不出是哪一家的，要在那幾家的頁面說明，不能顯示成「沒有查到」。
@@ -245,13 +255,13 @@ for (const [ban, d, name] of await readRaw('nhi_close')) {
 }
 // 裁罰名單只有舊名、對不到統編的公司：健保名單若寫明那個名稱的統編，兩頁互相連結。舊名可能被別家用過，所以不併入件數與分數；目前全國還有公司用這個名稱的不連。
 {
-  let n = 0;
+  let n = 0; const byWhy = [0, 0, 0];
   for (const c of cos.values()) {
-    const ban = !c.ban && !c.code && formerBan(c.name);
-    if (!ban) continue;
-    ex(c.id).now = [ban, tax.get(ban)[0]]; (bz(ban).was ??= []).push([c.id, c.name, c.penalties.length, c.late?.length ?? 0]); n++;
+    const f = !c.ban && !c.code && formerly(c.name, [...c.penalties.map((p) => p.date), ...(c.late ?? []).map((x) => x[0])].filter(Boolean).sort()[0]);
+    if (!f) continue;
+    const [ban, why] = f, rep = hist.rep.get(ban)?.[0], sure = rep && bosses.get(nameKey(c.name))?.includes(rep) ? 1 : 0; ex(c.id).now = [ban, tax.get(ban)[0], why, sure]; byWhy[why]++; if (sure) byWhy[0]++; (bz(ban).was ??= []).push([c.id, c.name, c.penalties.length, c.late?.length ?? 0, why, sure]); n++;
   }
-  console.log(`只有舊名的裁罰，由健保名單找到現在的公司 ${n} 家`);
+  console.log(`只有舊名的裁罰，找到現在的公司 ${n} 家：健保名單 ${byWhy[1]}、只差組織 ${byWhy[2]}；負責人也相同 ${byWhy[0]}`);
 }
 // 解散後又恢復登記的，以現在的登記狀態為準。
 const gcis = await json('data/gcis.json', {}), dissolvedAt = (ban) => { const d = hist.dissolved.get(ban); return d && !regOk(gcis[ban]?.status ?? reg.get(ban)?.[0] ?? '') ? d : undefined; };

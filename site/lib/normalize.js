@@ -141,3 +141,9 @@ export function penaltyRemark(text) {
 
 /** 統編相同的投保單位是不是公司本身：名稱相同，或是另一個完整的公司名（改過名、缺字）；分公司與廠不算。 */
 export const ownUnit = (unit, name) => nameKey(unit) === nameKey(name) || (/公司$/.test(unit) && !/分公司|公司.+公司$/.test(unit));
+
+/** 裁罰名單寫在公司名後面的負責人姓名；沒有寫、遮住或不是人名就回傳空字串。只用來和代表人核對，不顯示。 */
+export function bossIn(raw) {
+  const t = nfkc(raw).replace(/\s/g, '');
+  return t.match(/公司[^()]*\(([\u3400-\u9fff]{2,4})\)$/)?.[1] ?? t.match(/公司([\u3400-\u9fff]{2,4})$/)?.[1] ?? '';
+}
