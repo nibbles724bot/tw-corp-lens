@@ -163,6 +163,5 @@ export const MANUAL_CHECKS = [
   { name: '不動產抵押', why: '用地號或建號申請登記謄本', url: 'https://ep.land.nat.gov.tw/' },
 ];
 
-/** 司法院裁判書查詢：網址直接帶公司全名，可再加一個案由關鍵字。 */
-export const COURT_WORDS = ['本票', '給付票款', '給付貨款', '清償借款'];
-export const courtUrl = (name, word = '') => `https://judgment.judicial.gov.tw/LAW_Mobile_FJUD/FJUD/qryresult.aspx?kw=${encodeURIComponent(word ? `${name}&${word}` : name)}&judtype=JUDBOOK`;
+/** 司法院裁判書查詢：網址直接帶公司全名。 */
+export const courtUrl = (name) => `https://judgment.judicial.gov.tw/LAW_Mobile_FJUD/FJUD/qryresult.aspx?kw=${encodeURIComponent(name)}&judtype=JUDBOOK`;

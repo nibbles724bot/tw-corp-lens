@@ -64,6 +64,7 @@ if (del) {
   console.log('撤下清單', gone.size, '（檔案', text.length, '字）本站拿掉', n);
 }
 for (const ym in index.months) if (ym < all.at(-1).ym) { delete index.months[ym]; await rm(join(dir, `${ym}.ndjson.gz`), { force: true }); }
+index.at = new Date().toISOString();
 index.months = Object.fromEntries(Object.entries(index.months).sort());
 await writeFile(join(dir, 'index.json'), JSON.stringify(index, null, 1));
 if (bad) process.exitCode = 1;

@@ -3,7 +3,7 @@ import { isoDate, nameKey, validBan, twDate, twTime, looseKey, roomKey, roomBuck
 import { createResolver, nameBucket, matchNames, shardOf, banIn, groupBy, parseList, monthsAgo, besides, agrees } from './lib/search.js';
 import { brandBan } from './lib/brands.js';
 import { totals } from './lib/announce.js';
-import { riskSignals, bigChanges, healthScore, POINTS, COVER, coverOf, EV, regInfo, regOk, taxInfo, taxText, ratios, ASK_FOR, askText, MANUAL_CHECKS, COURT_WORDS, courtUrl, LIMITS } from './lib/risk.js';
+import { riskSignals, bigChanges, healthScore, POINTS, COVER, coverOf, EV, regInfo, regOk, taxInfo, taxText, ratios, ASK_FOR, askText, MANUAL_CHECKS, courtUrl, LIMITS } from './lib/risk.js';
 import { reconcile } from './lib/reconcile.js';
 import { lifeData, lifeSvg } from './lib/life.js';
 import { xlsx } from './lib/xlsx.js';
@@ -271,6 +271,26 @@ ${state}
 }
 const more = (rows, render, n = 10) => (rows.length <= n + 2 ? render(rows) : `${render(rows.slice(0, n))}<details><summary>再看 ${int(rows.length - n)} 筆</summary>${render(rows.slice(n))}</details>`);
 
+/** 裁判書：本站先算好件數，再附司法院連結。沒查到只代表收錄的月份裡沒有。 */
+const jidUrl = (id) => `https://judgment.judicial.gov.tw/FJUD/data.aspx?ty=JD&id=${encodeURIComponent(id)}`;
+function courtSec(c, jud, ok) {
+  const k = db.meta.court, has = ok && k && c.ban, all = jud?.side ? jud.side.reduce((a, b) => a + b, 0) : 0;
+  const range = k && (k.n > 1 ? `${k.from} 到 ${k.to}` : k.from);
+  const rows = (r) => `<ul class="rows">${r.map(([id, court, title, role]) => { const [, y, w, no, d] = id.split(','); return `<li><time>${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}</time><div>${ext(jidUrl(id), title || '（沒有案由）')}<p class="sub">${esc(court)}　${esc(`${y} 年度${w}字第 ${no} 號`)}</p></div><span class="num">${esc(role)}</span></li>`; }).join('')}</ul>`;
+  const sides = all && [['被告、相對人或債務人', jud.side[1]], ['原告、聲請人或債權人', jud.side[0]], ['上訴、抗告或其他', jud.side[2]]].filter((x) => x[1]);
+  const top = !has ? '<p class="mute">這家公司的件數本站沒有算到，請用下面的連結查。</p>'
+    : jud?.same ? `<p><b>同名公司不只一家，無法判斷。</b>${range} 公開的裁判書中，有 ${int(jud.same)} 件的當事人叫這個名稱，但裁判書沒有寫統一編號，請點下面的連結核對。</p>`
+    : all ? `<dl class="court">${sides.map(([t, n]) => `<div><dt>${t}</dt><dd>${int(n)} 件</dd></div>`).join('')}</dl>
+      <p class="mute">${range} 公開的裁判書中，以這家公司為當事人的共 ${int(all)} 件。有案件不代表有過失，不計入健檢分數。</p>
+      ${jud.t.length > 1 ? `<p class="sub">常見案由：${jud.t.map(([t, n]) => `<span class="nw">${esc(t || '沒有案由')} ${int(n)}</span>`).join('、')}</p>` : ''}
+      ${more(jud.r, rows, 5)}${all > jud.r.length ? `<p class="mute">只列最近 ${jud.r.length} 件，其餘到司法院看。</p>` : ''}`
+      : /分公司|辦事處|營業所$/.test(c.name) ? `<p><b>分公司的案件算在總公司。</b>請查總公司的頁面，或用下面的連結查。</p>`
+      : `<p><b>沒有查到。</b>${range} 公開的裁判書中，沒有以這家公司為當事人的案件。更早、最近三個月、改名前或不公開的不在內。</p>`;
+  const tw = c.name.replace(/台/g, '臺');
+  const links = `<ul class="outs"><li><a href="${esc(courtUrl(c.name))}" target="_blank" rel="noopener"><b>到司法院查全部年份</b><span>內文提到公司名就會列出，不一定是當事人；顯示「查無資料」就是沒有</span></a></li>${tw !== c.name ? `<li><a href="${esc(courtUrl(tw))}" target="_blank" rel="noopener"><b>改用「臺」字再查</b><span>判決書可能寫成${esc(tw)}</span></a></li>` : ''}</ul>`;
+  return { hid: 'h-court', tab: '判決', html: `<h2 id="h-court">法院判決${all ? `（${int(all)}）` : ''}</h2>${top}${links}` };
+}
+
 const lawOf = (p) => (p.src === 'sfb' ? '證券法令與資訊申報' : p.law.replace(/^\d+[.、]\s*/, '').match(/^[^第\d\s;；、,，]*?(?:法|條例|規則|標準|辦法)/)?.[0].replace(/^勞基法$/, '勞動基準法') ?? '其他');
 /** 依法規篩選：四種以內用按鈕，更多就用選單，手機上才不會佔掉好幾行。 */
 const lawPick = (list) => {
@@ -422,9 +442,7 @@ async function company(id, alive) {
     c.code && sec('h-eq', '設備採購', '設備採購公告', eq.length && more(eq, (r) => annRows(r)) + shortSpan(), `${span()}沒有。未達公告門檻的採購不會公告`, ['mops']),
     sec('h-exp', '擴產', '擴產與建廠公告', exp.length && more(exp, (r) => annRows(r))),
     sec('h-pen', '裁罰', `裁罰紀錄${n(penalties.length)}`, penalties.length && `<p class="mute">${fine ? `${unsaid ? `有寫金額的 ${int(fined.length)} 筆` : '罰鍰'}合計 ${money(fine)}。` : ''}${unsaid ? `<b class="mid">${fine ? '另外' : ''} ${int(unsaid)} 筆來源沒寫金額</b>，實際罰鍰${fine ? '可能更高' : '不明'}。` : ''}${valid.length < penalties.length ? `已撤銷的 ${int(penalties.length - valid.length)} 筆照列，但不計入金額與分數。` : ''}${penalties.some((p) => p.match === 'name') ? '勞動與環保裁罰沒有附統編，是以公司全名比對。' : ''}</p>${lawPick(penalties)}<div id="pl"></div>${from(...new Set(penalties.map((p) => p.src)))}`, '已取得的來源裡沒有', ['labor', 'moenv', ...(c.code ? ['sfb'] : [])]),
-    { hid: 'h-court', tab: '判決', html: `<h2 id="h-court">法院判決</h2><p class="mute">先看全部。司法院顯示<b>「查無資料」就是沒有查到判決</b>，不是連結壞掉，也不用再點下面的分類。</p>
-      <ul class="outs"><li><a href="${esc(courtUrl(c.name))}" target="_blank" rel="noopener"><b>查全部判決</b><span>內文提到公司名就會列出，不一定是當事人</span></a></li>${c.name.includes('台') ? `<li><a href="${esc(courtUrl(c.name.replace(/台/g, '臺')))}" target="_blank" rel="noopener"><b>改用「臺」字再查</b><span>判決書可能寫成${esc(c.name.replace(/台/g, '臺'))}</span></a></li>` : ''}</ul>
-      <p class="mute only">件數很多時，只看這幾類：</p><div class="chips">${COURT_WORDS.map((w) => ext(courtUrl(c.name, w), w)).join('')}</div>` },
+    courtSec(c, biz.jud, bizOk),
     sec('h-late', '勞退滯納', `勞工退休金滯納紀錄${n(rec.late?.length)}`, rec.late && `<p class="mute">以公司名稱比對。這是遲繳加徵的滯納金，不計入裁罰。</p>${more(rec.late, (r) => `<ul class="rows">${r.map(([d, m]) => `<li><time>${esc(d)}</time><div>未按時繳納勞工退休金</div><span class="num">${m ? `${int(m)}元` : ''}</span></li>`).join('')}</ul>`, 6)}`, '沒有列名'),
     sec('h-osha', '職災', `重大職業災害${n(biz.osha?.length)}`, biz.osha && `<ul class="rows">${biz.osha.map(([d, t, m, w]) => `<li><time>${esc(d)}</time><div>${esc(t)}<p class="sub">${esc(w)}</p></div><span class="num">${m ? `罹災 ${int(m)} 人` : ''}</span></li>`).join('')}</ul>${from('osha')}`, '沒有列名', ['osha']),
     sec('h-bad', '停權', '政府採購停權紀錄', biz.bad && `<ul class="rows">${biz.bad.map(([a, b, why, org, cs]) => `<li><time>${esc(a)}</time><div>${esc(why)}<p class="sub">${esc(cs)}</p><p class="sub">${esc(org)}刊登，停權到 ${esc(b)}</p></div><span></span></li>`).join('')}</ul>${from('pccbad')}`, '目前沒有被停權', ['pccbad']),

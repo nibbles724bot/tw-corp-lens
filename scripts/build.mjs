@@ -2,7 +2,9 @@
 import { mkdir, readFile, writeFile, readdir, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { FILES, GROUPS } from './sources.mjs';
+import { sideOf } from './court.mjs';
 import { readRaw, listed, pick, codeOf, penaltyKey, readTax, isStale, partName, plainError } from './lib.mjs';
 import { readReg, readHistory } from './bulk.mjs';
 import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roomKey, roomBucket, penaltyRemark, areaOf, penalized } from '../site/lib/normalize.js';
@@ -160,6 +162,34 @@ for (const id of ['lien_A', 'lien_F', 'lien_D']) for (const [who, ...r] of await
   lienSeen.add(k); (bz(ban).lien ??= []).push(r);
 }
 for (const b of biz.values()) b.lien?.sort((x, y) => (x[0] < y[0] ? 1 : -1));
+// 裁判書：以公司名稱比對當事人。名稱依法不得相同，但同名（多半已解散）有兩家以上時不猜，不列。
+const courtIdx = await json('data/court/index.json', { months: {} }), court = { months: Object.keys(courtIdx.months).sort(), all: 0, corp: 0, unsure: 0 };
+{
+  const by = new Map(), same = new Map(), hit = new Map();
+  for (const ym of court.months) {
+    court.all += courtIdx.months[ym].all;
+    for (const l of gunzipSync(await readFile(join(root, `data/court/${ym}.ndjson.gz`))).toString().split('\n')) {
+      if (!l) continue;
+      const [jid, where, title, who] = JSON.parse(l), seenHere = new Map(); court.corp++;
+      for (const [name, role] of who) {
+        const cs = byName.get(nameKey(name))?.filter((c) => c.ban), listedOne = cs?.filter((c) => c.code);
+        const ban = listedOne?.length === 1 ? listedOne[0].ban : cs?.length === 1 ? cs[0].ban : cs?.length ? '' : fromTax(name);
+        if (!ban) { court.unsure++; if (cs?.length || taxName.has(nameKey(name))) same.set(nameKey(name), (same.get(nameKey(name)) ?? 0) + 1); continue; }
+        if (!seenHere.has(ban)) { seenHere.set(ban, role); hit.set(nameKey(name), (hit.get(nameKey(name)) ?? 0) + 1); }
+      }
+      for (const [ban, role] of seenHere) push(by, ban, [jid, where, title, role]);
+    }
+  }
+  for (const [ban, r] of by) {
+    r.sort((a, b) => (a[0].split(',')[4] < b[0].split(',')[4] ? 1 : -1));
+    const side = [0, 0, 0], t = {}; for (const x of r) { side[sideOf(x[3])]++; t[x[2]] = (t[x[2]] ?? 0) + 1; }
+    bz(ban).jud = { side, t: Object.entries(t).sort((a, b) => b[1] - a[1]).slice(0, 6), r: r.slice(0, 40) };
+  }
+  // 同名而分不出是哪一家的，要在那幾家的頁面說明，不能顯示成「沒有查到」。
+  let twins = 0;
+  if (same.size + hit.size) for (const [ban, t] of tax) { const n = !by.has(ban) && (same.get(nameKey(t[0])) ?? hit.get(nameKey(t[0]))); if (n) { bz(ban).jud = { same: n }; twins++; } }
+  console.log(`裁判書 ${court.months.length} 個月，公司當事人 ${court.corp} 件，對到 ${by.size} 家，名稱對不到或不只一家 ${court.unsure} 次，同名待確認 ${twins} 家`);
+}
 // 健保：單位名稱和公司全名相同才算，之後（同月或更晚）又成立的不列。
 const opened = new Map();
 for (const [ban, ym] of await readRaw('nhi_open')) if (!(opened.get(ban) >= ym)) opened.set(ban, ym);
@@ -231,6 +261,7 @@ const cov = await json('data/coverage.json', {});
 const days = [...new Set(Object.values(cov).flat())].sort();
 const sources = GROUPS.map((g) => {
   if (g.id === 'gcis') { const v = Object.values(gcis); return { ...g, status: v.length ? 'ok' : 'missing', rows: v.length, fetchedAt: v.map((x) => x.at).sort().at(-1) }; }
+  if (g.id === 'court') return { ...g, status: court.months.length ? 'ok' : 'missing', rows: court.corp, fetchedAt: courtIdx.at, note: `${court.months.length ? `收錄 ${court.months[0]} 到 ${court.months.at(-1)}，共 ${court.months.length} 個月。` : ''}${g.note}` };
   const fs = FILES.filter((f) => f.group === g.id), got = fs.filter((f) => status[f.id]?.rows), bad = fs.filter((f) => isStale(f, status[f.id]));
   return {
     ...g, status: !got.length ? 'missing' : bad.length ? 'partial' : 'ok', rows: g.id === 'mops' ? ann.length : got.reduce((s, f) => s + status[f.id].rows, 0),
@@ -258,7 +289,7 @@ for (const [ban, t] of tax) {
   taxShard[+ban.slice(-3)].push(`${JSON.stringify(ban)}:${JSON.stringify(s ? [...Array.from({ length: 10 }, (_, i) => t[i] ?? ''), s] : t)}`);
   names[nameBucket(t[0])].push([ban, t[0], t[6], area(ban), ...(s ?? [])]);
 }
-await write('meta.json', { builtAt: new Date().toISOString(), histFrom: hist.from, annFrom: days[0] ?? null, annTo: days.at(-1) ?? null, annDays: days.length, areas: [...areas.keys()], sources });
+await write('meta.json', { builtAt: new Date().toISOString(), histFrom: hist.from, court: court.months.length ? { from: court.months[0], to: court.months.at(-1), n: court.months.length } : null, annFrom: days[0] ?? null, annTo: days.at(-1) ?? null, annDays: days.length, areas: [...areas.keys()], sources });
 await each((i) => Promise.all([writeFile(join(out, `tax/${i}.json`), `{${taxShard[i].join(',')}}`), write(`names/${i}.json`, names[i])]));
 await write('peers.json', peerTable([...tax.values()].filter((t) => !t[6] && !/分公司|辦事處/.test(ORGS[t[4]] ?? t[4])).map((t) => [t[5], t[2], t[3]])));
 // 同一門牌與樓層的營業中公司（不含分公司）。只列兩家以上的，每處最多存 30 家。

@@ -271,3 +271,6 @@ ul.outs{list-style:none;margin:0;padding:0}
  h1{font-size:24px!important}h2{font-size:15px;margin:14px 0 6px;break-after:avoid}ul.rows>li,.tl li,.issue,tr{break-inside:avoid;padding-block:5px}
  .sub,.mute,.tag,.note,footer,table,.figures span{font-size:11px}
 }
+
+/* 法院判決 */
+.court{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:0 0 12px}.court div{background:var(--soft);border-radius:10px;padding:10px 12px}.court dt{color:var(--mute);font-size:13px}.court dd{margin:2px 0 0;font-weight:700;font-size:18px}
