@@ -127,6 +127,20 @@ for (const m of ['L', 'O']) {
   }
   for (const r of await readRaw(`control_${m}`)) { const c = byCode.get(codeOf(r)); if (c) ex(c.id).control = { date: isoDate(pick(r, '經營權異動日期')), detail: cut(pick(r, '經營權異動說明').replace(/\s+/g, ' '), 240) }; }
 }
+const biz = new Map(), bz = (ban) => biz.get(ban) ?? biz.set(ban, {}).get(ban);
+// 每月營收（千元）；上市櫃用代號接，公開發行公司用統編接。
+{
+  const dir = join(root, 'data/revenue'), old = new Map(), pub = new Map(await readRaw('pub'));
+  for (const f of existsSync(dir) ? (await readdir(dir)).sort() : []) old.set(f.slice(0, 7), JSON.parse(await readFile(join(dir, f))));
+  let lost = 0;
+  for (const id of ['rev_L', 'rev_O', 'rev_P']) for (const [code, ym, cur, prev, ly, cum, cumLy, note] of await readRaw(id)) {
+    const c = byCode.get(code), ban = id === 'rev_P' ? pub.get(code) : '';
+    if (!c && !ban) { lost++; continue; }
+    const more = [...old].filter(([m]) => m < ym).map(([m, x]) => [m, x[code]]).filter((x) => x[1] != null).slice(-24);
+    (c ? ex(c.id) : bz(ban)).rev = { ym, cur, prev, ly, cum, cumLy, ...(note && { note }), ...(more.length && { more }) };
+  }
+  if (lost) console.log(`每月營收對不到公司 ${lost} 家`);
+}
 for (const id of ['board_L', 'board_O', 'board_R']) for (const [code, ym, ...r] of await readRaw(id)) {
   const c = byCode.get(code); if (!c) continue;
   const b = (ex(c.id).board ??= { ym: `${+ym.slice(0, 3) + 1911}-${ym.slice(3)}`, rows: [] });
@@ -143,7 +157,6 @@ for (const r of await readRaw('alter_O')) {
 }
 // ── 每個統編的公開事實：登記狀態、變更、健保、採購、職災、進出口、補助
 const reg = await readReg(join(root, '.cache/raw')), hist = await readHistory(join(root, '.cache/raw'));
-const biz = new Map(), bz = (ban) => biz.get(ban) ?? biz.set(ban, {}).get(ban);
 for (const [ban, r] of reg) bz(ban).reg = r;
 for (const [ban, e] of hist.ev) {
   const known = e.filter((x) => x[1]), blank = e.length - known.length;
@@ -286,7 +299,7 @@ const sources = GROUPS.map((g) => {
   if (g.id === 'court') return { ...g, status: court.months.length ? 'ok' : 'missing', rows: court.corp, fetchedAt: courtIdx.at, note: `${court.months.length ? `收錄 ${court.months[0]} 到 ${court.months.at(-1)}，共 ${court.months.length} 個月。` : ''}${g.note}` };
   const fs = FILES.filter((f) => f.group === g.id), got = fs.filter((f) => status[f.id]?.rows), bad = fs.filter((f) => isStale(f, status[f.id]));
   return {
-    ...g, status: !got.length ? 'missing' : bad.length ? 'partial' : 'ok', rows: g.id === 'mops' ? ann.length : got.reduce((s, f) => s + status[f.id].rows, 0),
+    ...g, status: !got.length ? 'missing' : bad.length ? 'partial' : 'ok', rows: g.id === 'mops' ? ann.length : got.filter((f) => f.id !== 'pub').reduce((s, f) => s + status[f.id].rows, 0),
     fetchedAt: got.map((f) => status[f.id].fetchedAt).sort()[0], failed: bad.map((f) => ({ id: f.id, part: partName(f.id), error: plainError(status[f.id]?.error), stale: status[f.id]?.fetchedAt ?? null })),
   };
 });

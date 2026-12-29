@@ -58,3 +58,10 @@ export function odsRows(xml) {
   }
   return out;
 }
+
+const rocYm = (s) => (/^\d{5}$/.test(s ?? '') ? `${+s.slice(0, 3) + 1911}-${s.slice(3)}` : '');
+const whole = (s) => (s === '' || s == null || !Number.isFinite(+s) ? null : Math.round(+s));
+/** 每月營收（千元）：[公司代號, 年月, 當月, 上月, 去年同月, 今年累計, 去年累計, 備註] */
+export const slimRev = (rows) => rows.map((r) => [String(r['公司代號'] ?? '').trim(), rocYm(r['資料年月']), ...['營業收入-當月營收', '營業收入-上月營收', '營業收入-去年當月營收', '累計營業收入-當月累計營收', '累計營業收入-去年累計營收'].map((k) => whole(r[k])), /^[-－\s]*$/.test(r['備註'] ?? '') ? '' : nfkc(r['備註']).slice(0, 160)]).filter((r) => r[0] && r[1] && r[2] != null);
+/** 公開發行公司：[公司代號, 統一編號]，只用來把營收接到公司。 */
+export const slimPub = (rows) => rows.map((r) => [String(r['公司代號'] ?? '').trim(), String(r['營利事業統一編號'] ?? '').trim()]).filter((r) => r[0] && /^\d{8}$/.test(r[1]));

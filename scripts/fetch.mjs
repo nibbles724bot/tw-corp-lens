@@ -158,6 +158,17 @@ for (const [id, market] of [['ann_L', '上市'], ['ann_O', '上櫃']]) {
   await save(cf, JSON.stringify(cov) + '\n');
 }
 
+// ── 累積：每月營收。官方只給最新一個月，逐月存一檔（千元）
+await mkdir(join(root, 'data/revenue'), { recursive: true });
+{
+  const months = new Map();
+  for (const id of ['rev_L', 'rev_O', 'rev_P']) if (status[id]?.ok && (!only.length || only.includes(id))) for (const [code, ym, cur] of await readRaw(id)) (months.get(ym) ?? months.set(ym, {}).get(ym))[code] = cur;
+  for (const [ym, m] of months) {
+    const f = join(root, `data/revenue/${ym}.json`), all = { ...(existsSync(f) ? JSON.parse(await readFile(f)) : {}), ...m };
+    await save(f, '{\n' + Object.keys(all).sort().map((k) => `${JSON.stringify(k)}:${all[k]}`).join(',\n') + '\n}\n');
+  }
+}
+
 // ── 累積：上市櫃公司登記現況，每次更新最舊的一批
 if (!only.length || only.includes('gcis')) {
   const f = join(root, 'data/gcis.json');

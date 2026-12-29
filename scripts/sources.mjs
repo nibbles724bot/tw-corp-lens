@@ -1,4 +1,4 @@
-import { slimBad, slimGood, slimOsha, slimTrade, slimCitd, slimMkt, slimOversea, slimNhi, slimLienTpe, slimLienNtp, slimLienTnn, slimBoard } from './slim.mjs';
+import { slimBad, slimGood, slimOsha, slimTrade, slimCitd, slimMkt, slimOversea, slimNhi, slimLienTpe, slimLienNtp, slimLienTnn, slimBoard, slimRev, slimPub } from './slim.mjs';
 import { twDate } from '../site/lib/normalize.js';
 
 // 所有來源。url 為函式時，執行期向 data.gov.tw 查目前的官方下載網址。
@@ -46,6 +46,10 @@ export const FILES = [
   f('is_L', 'finance', TWSE + 't187ap06_L_ci', 'json', ds(91998)),
   f('bs_O', 'finance', TPEX + 'mopsfin_t187ap07_O_ci', 'json', ds(91967)),
   f('is_O', 'finance', TPEX + 'mopsfin_t187ap06_O_ci', 'json', ds(94853)),
+  f('rev_L', 'revenue', TWSE + 't187ap05_L', 'json', 'https://openapi.twse.com.tw/', { slim: slimRev }),
+  f('rev_O', 'revenue', TPEX + 'mopsfin_t187ap05_O', 'json', 'https://www.tpex.org.tw/openapi/', { slim: slimRev }),
+  f('rev_P', 'revenue', TWSE + 't187ap05_P', 'json', 'https://openapi.twse.com.tw/', { slim: slimRev }),
+  f('pub', 'revenue', TWSE + 't187ap03_P', 'json', 'https://openapi.twse.com.tw/', { slim: slimPub }),
   f('pledge_L', 'pledge', TWSE + 't187ap09_L', 'json', 'https://openapi.twse.com.tw/'),
   f('pledge_O', 'pledge', TPEX + 'mopsfin_t187ap09_O', 'json', 'https://www.tpex.org.tw/openapi/'),
   f('alter_L', 'trading', 'https://openapi.twse.com.tw/v1/exchangeReport/TWT85U', 'json', 'https://openapi.twse.com.tw/'),
@@ -100,6 +104,7 @@ export const GROUPS = [
   { id: 'listed', name: '上市、上櫃、興櫃公司基本資料', agency: '金管會證期局', page: ds(18419), note: '' },
   { id: 'mops', name: '重大訊息（設備採購、擴產與信用事件）', agency: '證交所、櫃買中心', page: 'https://mops.twse.com.tw/', note: '官方開放資料只提供當日公告，因此從開始收集那天起逐日累積。興櫃公司尚未納入。' },
   { id: 'finance', name: '最近一季資產負債表與綜合損益表', agency: '證交所、櫃買中心', page: ds(94831), note: '只含一般業；金融、保險、證券業的報表結構不同，未納入。' },
+  { id: 'revenue', name: '每月營業收入', agency: '證交所、櫃買中心', page: 'https://mops.twse.com.tw/', note: '上市、上櫃與公開發行公司每月自己申報，約次月 10 日更新，未經會計師查核。官方只提供最新一個月，更早的從 2026 年 11 月起逐月累積。興櫃公司沒有開放資料。' },
   { id: 'pledge', name: '董監事持股設質比例', agency: '證交所、櫃買中心', page: 'https://openapi.twse.com.tw/', note: '官方彙總表，更新較慢，請看每筆的資料日期。' },
   { id: 'trading', name: '變更交易、管理股票與停止買賣', agency: '證交所、櫃買中心', page: 'https://openapi.twse.com.tw/', note: '' },
   { id: 'control', name: '經營權異動', agency: '證交所、櫃買中心', page: ds(31613), note: '' },

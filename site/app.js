@@ -3,6 +3,7 @@ import { isoDate, nameKey, validBan, twDate, twTime, looseKey, roomKey, roomBuck
 import { createResolver, nameBucket, matchNames, shardOf, banIn, groupBy, parseList, monthsAgo, besides, agrees } from './lib/search.js';
 import { brandBan } from './lib/brands.js';
 import { totals } from './lib/announce.js';
+import { FIELDS, LINES, amount, analyse, conflicts } from './lib/calc.js';
 import { riskSignals, bigChanges, healthScore, POINTS, COVER, coverOf, isLaw, EV, regInfo, regOk, taxInfo, taxText, ratios, ASK_FOR, askText, MANUAL_CHECKS, courtUrl, LIMITS } from './lib/risk.js';
 import { reconcile } from './lib/reconcile.js';
 import { lifeData, lifeSvg } from './lib/life.js';
@@ -260,7 +261,7 @@ async function home(q, alive = () => true) {
       : brand ? brandNote : shops.length ? `<p class="note">沒有這個名稱的公司，以下是獨資與合夥商號。</p><div id="hits"></div>` : `<h2>找不到「${esc(q)}」</h2>${/^\d{8}$/.test(banIn(q)) && !validBan(banIn(q)) ? '<p class="note">這組統編的檢查碼不對，可能打錯了一個數字。</p>' : /^\d{7}$|^\d{9,10}$/.test(num) ? `<p class="note">統編是 8 碼，你輸入了 ${num.length} 碼。</p>` : looseKey(q).length < 2 ? '<p class="note">這個字太籠統，請加上公司名稱的前兩個字。</p>' : ''}${near.length ? `<p>名稱開頭最接近的是：</p><ul class="rows found">${near.map(li).join('')}</ul>` : ''}<p>這裡收錄上市櫃與興櫃公司、有工廠登記或裁罰的公司，以及財政部稅籍資料裡的公司與營業中的商號。可以改用統編或名稱開頭的字查，或到 ${ext('https://findbiz.nat.gov.tw/', '經濟部商工登記公示資料')}確認正式名稱。</p>`;
   } else {
     const last = seen.get(), recent = db.ann.filter((a) => a.kind === 'equip' && a.status !== 'superseded').sort(newest).slice(0, 8);
-    body = `<div class="ways"><a href="#/check">${ICON('M9 6h11M9 12h11M9 18h11M3 6l1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2')}<b>名單健檢</b><span>貼上一串公司，一次比對分數與風險</span></a><a href="#/deal">${ICON('M4 11l8-7 8 7M6 10v10h12V10M10 20v-6h4v6')}<b>成交行情</b><span>各地房子和土地近三年的成交價</span></a><a href="#/sources">${ICON('M4 6c0-4 16-4 16 0v12c0 4-16 4-16 0zM4 6c0 4 16 4 16 0M4 12c0 4 16 4 16 0')}<b>資料來源</b><span>更新時間、筆數與已知限制</span></a></div>
+    body = `<div class="ways"><a href="#/check">${ICON('M9 6h11M9 12h11M9 18h11M3 6l1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2')}<b>名單健檢</b><span>貼上一串公司，一次比對分數與風險</span></a><a href="#/calc">${ICON('M6 3h12v18H6zM9 7h6M9 12h1M14 12h1M9 16h1M14 16h1')}<b>財報試算</b><span>填入對方給的報表數字，自動算財務狀況</span></a><a href="#/deal">${ICON('M4 11l8-7 8 7M6 10v10h12V10M10 20v-6h4v6')}<b>成交行情</b><span>各地房子和土地近三年的成交價</span></a><a href="#/sources">${ICON('M4 6c0-4 16-4 16 0v12c0 4-16 4-16 0zM4 6c0 4 16 4 16 0M4 12c0 4 16 4 16 0')}<b>資料來源</b><span>更新時間、筆數與已知限制</span></a></div>
       ${last.length ? `<div><h2>最近看過</h2><div class="chips">${last.map((c) => `<a href="${link(c)}">${esc(c.name)}</a>`).join('')}<button class="link" id="forget">清除</button></div></div>` : ''}
       ${recent.length ? `<div class="wide"><h2>最近的設備採購公告</h2>${gap('mops')}${annRows(recent, true)}${shortSpan()}</div>` : ''}`;
     // 收錄量放最前面，像儀表板一樣先看到資料規模與狀態
@@ -411,7 +412,7 @@ async function company(id, alive) {
   const mix = c.code ? [] : bigChanges(ev, today());
   const risk = `<h2 id="h-risk">要注意的事</h2><div class="score">
       <p class="say">${found ? `${!alertN ? `查到 ${found} 件` : alertN === found ? `查到 ${found} 件，${found > 1 ? '都' : ''}比較嚴重` : `查到 ${found} 件，其中 ${alertN} 件比較嚴重`}。${cut ? `健檢分數扣 ${cut} 分。` : '不一定是壞事，所以沒有扣分。'}` : mix.length ? '沒有要扣分的事，但有幾個變動值得一起看。' : lawN ? '沒有查到要扣分的事，只有下面的守法紀錄。' : '公開紀錄裡沒有查到。'}</p><svg class="meter" aria-hidden="true"><rect class="full" width="100%" height="6"/><rect class="got ${tone(hs.score)}" width="${hs.score}%" height="6" rx="3"/></svg>
-      <p class="sub">${cut ? '' : '100 分只代表公開紀錄沒有扣分的項目，不代表公司安全。'}${noFin ? `<b class="mid">看不到財報，所以不知道賺不賺錢、欠多少債</b>，分數也沒有算進去。` : cut ? '分數只看公開紀錄，不代表全部的狀況。' : ''}${lack.length ? `這次也沒有${esc(lack.join('、'))}的資料。` : ''}<a href="#/sources/score">分數怎麼算</a></p></div>
+      <p class="sub">${cut ? '' : '100 分只代表公開紀錄沒有扣分的項目，不代表公司安全。'}${noFin ? `<b class="mid">看不到財報，所以不知道賺不賺錢、欠多少債</b>，分數也沒有算進去。${!c.code && c.ban ? `<a href="#/calc/${c.ban}">拿到財報可以自己試算</a>。` : ''}` : cut ? '分數只看公開紀錄，不代表全部的狀況。' : ''}${lack.length ? `這次也沒有${esc(lack.join('、'))}的資料。` : ''}<a href="#/sources/score">分數怎麼算</a></p></div>
     ${mix.length ? `<div class="mix"><b>近兩年的變動，放在一起看</b><ol>${mix.map(([d, t]) => `<li><time>${esc(d)}</time><span>${esc(t)}</span></li>`).join('')}</ol><p>每一件單獨看都很常見。一起出現時，經營的人或做的生意可能已經不同，建議問清楚現在由誰經營、主要做什麼。</p></div>` : ''}
     ${money1.length ? `<ul class="rows sig">${money1.map(sigRow).join('')}</ul>` : ''}
     ${lawN ? `<h3 class="law">守法紀錄 <small>和財務沒有直接關係，不扣分</small></h3><ul class="rows sig">${law.map(sigRow).join('')}${fines ? `<li><time></time><div><b>${esc(finesText)}</b><p class="sub">明細見下方裁罰紀錄</p></div><span class="num"></span></li>` : ''}</ul>` : ''}
@@ -467,6 +468,7 @@ async function company(id, alive) {
   const nearRows = near ? near[1].filter((x) => x[0] !== c.ban) : [], kin = nearRows.filter((x) => x[3] && x[3] === rep?.[0]), myMove = ev.find((e) => e[1] & EV.zone && !(e[1] & EV.start))?.[0];
   const gapOf = (x) => (x[4] && myMove ? Math.round(Math.abs(Date.parse(x[4]) - Date.parse(myMove)) / 864e5) : 99), mates = nearRows.filter((x) => gapOf(x) <= 30), first = [...new Set([...kin, ...mates])], nearList = [...first, ...nearRows.filter((x) => !first.includes(x)).slice(0, 30)];
   const put = (dirs ?? []).reduce((a, x) => a + x.sh, 0);
+  const rv = rec.rev ?? biz.rev;
   const life = lifeData({ ev, since, from: bizOk && db.meta.histFrom, capital: g?.paid || reg?.paid || reg?.capital || tax?.capital, today: today(), penalties });
   const lienCity = /^(?:台|臺)北市/.test(tax?.address ?? '') ? '台北市' : /^新北市/.test(tax?.address ?? '') ? '新北市' : /^(?:台|臺)南市/.test(tax?.address ?? '') ? '台南市' : '';
   const secs = [
@@ -475,6 +477,7 @@ async function company(id, alive) {
     { ...sec('h-about', '概況', '公司概況', about), side: 1, o: 3 },
     peer && { hid: 'h-peer', tab: '同業', html: peerHtml(tax, peer) },
     sec('h-fin', '財報', f ? `民國 ${f.year} 年第 ${f.quarter} 季財務摘要（累計）` : '', fin && fin + from('finance'), c.code ? '金融、保險、證券業與興櫃公司的財報未納入' : '', ['finance']),
+    sec('h-rev', '營收', rv ? `每月營收（${+rv.ym.slice(0, 4)} 年 ${+rv.ym.slice(5)} 月）` : '', rv && revHtml(rv) + from('revenue'), c.code ? '沒有這家公司的每月營收（興櫃沒有開放資料）' : '', ['revenue']),
     sec('h-ev', '變更', `登記變更紀錄${n(ev.length)}`, ev.length && `<p class="mute">和前一次登記比較得出，只收 ${esc(db.meta.histFrom)} 之後。${biz.evx ? `另有 ${int(biz.evx)} 次變更看不出改了什麼（例如章程、董監事或沒有前一筆可比）。` : ''}</p>${more(ev, evRows, 6)}${from('history')}`, bizOk && c.ban && db.meta.histFrom ? (biz.evx ? `${db.meta.histFrom} 之後辦過 ${int(biz.evx)} 次，資本額、代表人與地址看不出變動` : `${db.meta.histFrom} 之後沒有變更登記`) : ''),
     { hid: 'h-check', tab: '對不上', dyn: 1, html: '<h2 id="h-check">來源核對</h2><div id="issues"></div>' },
     c.code && sec('h-eq', '設備採購', '設備採購公告', eq.length && more(eq, (r) => annRows(r)) + shortSpan(), `${span()}沒有。未達公告門檻的採購不會公告`, ['mops']),
@@ -499,7 +502,7 @@ async function company(id, alive) {
     debt: lenders.length && [['動產擔保登記的債權人', lenders.slice(0, 5).join('、') + (lenders.length > 5 ? `等 ${lenders.length} 家` : '')]],
     reg: [['代表人', rep?.[0]], ['資本額', capNow && money(capNow)], ['最近變更', ev[0]?.[0]]],
   };
-  const askHtml = c.code ? '' : `<h2 id="h-ask">請對方提供的文件</h2><p class="mute">未上市櫃公司沒有公開財報，要靠這些文件判斷。</p>
+  const askHtml = c.code ? '' : `<h2 id="h-ask">請對方提供的文件</h2><p class="mute">未上市櫃公司沒有公開財報，要靠這些文件判斷。</p>${c.ban ? `<p><a class="try" href="#/calc/${c.ban}"><b>拿到財報了？填數字自動算</b><span>負債、週轉、獲利一次看，數字不會上傳</span></a></p>` : ''}
     <div class="acts ask">${navigator.share ? '<button id="askshare" class="go">傳給對方</button>' : ''}<button id="askcopy"${navigator.share ? '' : ' class="go"'}>複製訊息</button></div>
     <ol class="docs">${ASK_FOR.map((a) => { const v = (seeAlso[a.key] || []).filter((x) => x[1]); return `<li><b>${esc(a.name)}</b><p class="sub">${esc(a.why)}</p>${a.url ? `<p class="sub">${ext(a.url, '申請網站')}</p>` : ''}${v.length ? `<dl class="match">${v.map(([k, t]) => `<div><dt>${k}</dt><dd>${esc(t)}</dd></div>`).join('')}</dl>` : ''}</li>`; }).join('')}</ol>
     <details class="manual"><summary>先看訊息內容</summary><pre>${esc(askText(c.name, c.ban))}</pre></details>`;
@@ -663,6 +666,68 @@ const wanRange = (a, b) => { if (b >= 1e7 && b < 1e8) { a = Math.round(a / 1e4) 
 const day = (n) => `${String(n).slice(0, 4)}-${String(n).slice(4, 6)}-${String(n).slice(6)}`;
 const ping = (m2) => +(m2 / PING).toFixed(m2 < 33 ? 2 : 1);
 const yearsAgo = (n) => +today().replace(/-/g, '') - n * 10000;
+/** 每月營收：千元。去年同月是 0 或空白時不算百分比。 */
+function revHtml(r) {
+  const k = (v) => (v == null ? '—' : v < 0 ? `-${money(-v * 1000)}` : money(v * 1000));
+  const rate = (a, b) => { if (a == null || !(b > 0)) return '—'; const x = a / b - 1; return `<span class="${x < 0 ? 'down' : 'up'}">${x < 0 ? '▼' : '▲'} ${Math.abs(x) >= 5 ? `${int(Math.round(x + 1))} 倍` : `${(Math.abs(x) * 100).toFixed(1)}%`}</span>`; };
+  const m = +r.ym.slice(5), shift = (n) => { const d = new Date(Date.UTC(+r.ym.slice(0, 4), m - 1 + n, 1)); return d.toISOString().slice(0, 7); };
+  const months = new Map([[shift(-12), r.ly], ...(r.more ?? []), [shift(-1), r.prev], [r.ym, r.cur]].filter((x) => x[1] != null));
+  return `<div class="figures rev">${[['當月營收', k(r.cur)], ['比去年同月', rate(r.cur, r.ly)], ['比上個月', rate(r.cur, r.prev)], [`1 到 ${m} 月累計`, k(r.cum)], ['比去年同期', rate(r.cum, r.cumLy)]].map(([t, v]) => `<div><span>${t}</span><b>${v}</b></div>`).join('')}</div>
+    <table class="half"><thead><tr><th scope="col">月份</th><th scope="col" class="num">營收</th></tr></thead><tbody>${[...months].sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([t, v]) => `<tr><td>${t}</td><td class="num">${k(v)}</td></tr>`).join('')}</tbody></table>
+    ${r.note ? `<p>公司說明：「${esc(r.note)}」</p>` : ''}<p class="mute">公司自己申報，沒有經過會計師查核。單月常受出貨時間和假期影響，看累計比較準。</p>`;
+}
+/** 填到一半換頁再回來時保留；只在記憶體裡，關掉或重新整理就清掉。 */
+let sheet = { ban: null, now: {}, before: {}, unit: 1, months: 12 };
+const UNITS = [[1, '元'], [1e3, '千元'], [1e4, '萬元']];
+async function calc(ban, alive) {
+  const c = isBan(ban) ? await byId(ban) : null, biz = c ? await bizOf(ban).catch(() => ({})) : {}, tax = c ? await taxOf(ban).catch(() => null) : null;
+  if (!alive()) return;
+  if (sheet.ban !== ban) sheet = { ban, now: {}, before: {}, unit: 1, months: 12 };
+  const reg = regInfo(biz.reg), regCap = reg?.paid || reg?.capital || tax?.capital || 0, s = sheet;
+  title(c ? `${c.name}財報試算` : '財報試算');
+  const cell = (side, key, name, neg) => `<input data-side="${side}" data-key="${key}" aria-label="${side === 'now' ? '本期' : '前一期'}${esc(name)}" type="text" inputmode="${neg ? 'text' : 'decimal'}" autocomplete="off" value="${esc(s[side][key] ?? '')}">`;
+  view.innerHTML = `<section class="head wrap"><h1>財報試算</h1><p>${c ? `<a href="#/c/${esc(ban)}">${esc(c.name)}</a>。` : ''}照著對方給的報表填，有幾格填幾格。數字只在你的瀏覽器裡計算，不會上傳，也不會存起來。</p></section>
+    <section class="body calc"><form class="card${Object.values(s.before).some(Boolean) ? ' two' : ''}" id="kf">
+      <div class="deal"><label>報表單位<select id="ku">${UNITS.map(([v, t]) => `<option value="${v}"${v === s.unit ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+      <label>損益表涵蓋幾個月<select id="km">${[12, 9, 6, 3].map((v) => `<option value="${v}"${v === s.months ? ' selected' : ''}>${`${v} 個月`}</option>`).join('')}</select></label></div>
+      ${FIELDS.map(([t, l]) => `<fieldset><legend>${t}</legend><div class="gr hd"><span></span><span>本期</span><span>前一期</span></div>${l.map(([key, name, hint, neg]) => `<div class="gr"><span>${name}${hint ? `<small>${hint}</small>` : ''}</span>${cell('now', key, name, neg)}${cell('before', key, name, neg)}</div>`).join('')}</fieldset>`).join('')}
+      <p class="mute">虧損填負號或括號都可以，例如 -500 或 (500)。前一期可以不填，填了會多比較變化。</p>
+      <p><button type="button" class="link" id="k2">加填前一期</button>${c ? '' : '<button type="button" class="link" id="kd">填入範例</button>'}<button type="button" class="link" id="kc">清空</button></p>
+    </form><div class="sheet" id="kr" aria-live="polite"></div></section>`;
+  const $ = (id) => document.getElementById(id), box = $('kr');
+  const show = (kind, v) => ({ money: () => (v < 0 ? `-${money(Math.round(-v * s.unit))}` : money(Math.round(v * s.unit))), pct: () => `${(v * 100).toFixed(1)}%`, month: () => `${v < 0 ? '—' : `${+v.toFixed(1)} 個月`}`, times: () => `${+v.toFixed(1)} 倍`, day: () => `${int(Math.round(v))} 天`, change: () => `${v < 0 ? '▼' : '▲'} ${(Math.abs(v) * 100).toFixed(1)}%`, point: () => `${v < 0 ? '▼' : '▲'} ${(Math.abs(v) * 100).toFixed(1)} 個百分點` }[kind]());
+  const paint = () => {
+    const wrong = [], read = (side) => Object.fromEntries(FIELDS.flatMap((x) => x[1]).map(([key, name]) => { const v = amount(s[side][key]); if (Number.isNaN(v)) wrong.push(`${side === 'now' ? '本期' : '前一期'}「${name}」`); return [key, Number.isNaN(v) ? null : v]; }));
+    const now = read('now'), before = read('before'), bad = conflicts(now, { regCap, unit: s.unit }), old = conflicts(before, { unit: s.unit }).filter((x) => !x.soft), items = analyse(now, before, { months: s.months });
+    view.querySelectorAll('#kf input').forEach((e) => { const x = Number.isNaN(amount(e.value)); e.toggleAttribute('aria-invalid', x); });
+    if (!items.length && !bad.length && !wrong.length) { box.innerHTML = `<div><h2>結果會出現在這裡</h2><p>至少填「資產總計」和「負債總計」，就能算負債比。要看賺不賺錢，再填營業收入、營業利益和稅後淨利。</p></div>`; return; }
+    const asks = [...bad.map((x) => (x.soft ? `${x.title}，原因是什麼？` : `報表${x.title}，請確認數字。`)), ...items.filter((x) => x.ask).map((x) => x.ask)], n = asks.length;
+    const row = (x) => `<li><div><b>${esc(x.name)}</b>${x.level === 'watch' ? ' <span class="tag warn">要問</span>' : ''}<p class="sub">${esc(x.say)}</p></div><span class="num">${show(x.kind, x.value)}${x.prev != null ? `<small>前一期 ${show(x.kind, x.prev)}</small>` : ''}</span></li>`;
+    const filled = FIELDS.flatMap((x) => x[1]).filter(([key]) => now[key] != null || before[key] != null), val = (v) => (v == null ? '—' : v.toLocaleString('en-US'));
+    box.innerHTML = `<div class="paper">${paperHead('財報試算')}<h1>${esc(c ? c.name : '財報試算')}</h1><p class="mute">${c ? `統編 ${esc(ban)}。` : ''}數字由對方提供，沒有經過查證。</p></div>
+      <div><div class="bar"><h2>${n ? `有 ${n} 件事要問清楚` : items.length ? '沒有超過提醒線的項目' : '先看看填的數字'}</h2><span class="btns">${n ? '<button class="plain" id="ka">複製問題</button>' : ''}<button class="plain" data-print>匯出 PDF</button></span></div>
+      ${wrong.length ? `<p class="note">看不懂這幾格的數字，先略過：${esc(wrong.join('、'))}。</p>` : ''}
+      ${n ? `<ol class="asks">${asks.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}
+      <p class="mute">這是對方自己給的數字，沒有經過查證，所以不算進健檢分數。有會計師簽證，或和 401／403 申報書對得起來的，比較可信。</p></div>
+      ${bad.length || old.length ? `<div><h2>數字對不起來</h2><ul class="rows calcs">${[...bad, ...old.map((x) => ({ ...x, title: `前一期：${x.title}` }))].map((x) => `<li><div><b>${esc(x.title)}</b><p class="sub">${esc(x.say)}</p></div></li>`).join('')}</ul></div>` : ''}
+      ${items.length ? `<div><h2>財務狀況</h2><ul class="rows calcs">${items.map(row).join('')}</ul></div>` : ''}
+      ${c && regCap ? `<div><h2>官方登記的資料</h2>${facts([['登記資本額', money(regCap)], ['設立', esc(reg?.since || tax?.since || '')], ['營業項目', esc(tax?.industry ?? '')]])}</div>` : ''}
+      <div class="paper"><h2>填入的數字（${UNITS.find((x) => x[0] === s.unit)[1]}）</h2><table><thead><tr><th>項目</th><th class="num">本期</th><th class="num">前一期</th></tr></thead><tbody>${filled.map(([key, name]) => `<tr><td>${name}</td><td class="num">${val(now[key])}</td><td class="num">${val(before[key])}</td></tr>`).join('')}</tbody></table></div>
+      <div><h2>提醒線怎麼訂</h2><p>負債比超過 ${LIMITS.debtRatio * 100}%、流動比率低於 ${LIMITS.currentRatio * 100}%、扣掉存貨後低於 ${LINES.quick * 100}%、現金不到 ${LINES.cashMonths} 個月開銷、利息保障倍數低於 ${LINES.cover} 倍、收款超過 ${LINES.arDays} 天、存貨超過 ${LINES.invDays} 天、營收減少超過 ${LINES.drop * 100}%、毛利率下滑超過 ${LINES.gross * 100} 個百分點。</p><p class="mute">這是本站自己訂的參考，不是銀行或法規標準。不同行業差很多，超過只代表值得問，不代表有問題。</p></div>`;
+    if ($('ka')) $('ka').onclick = async () => { const b = $('ka'); try { await navigator.clipboard.writeText(`您好，看過${c ? `${c.name}的` : ''}財務報表後，想請教幾個問題：\n${asks.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n謝謝。`); b.textContent = '已複製'; } catch { b.textContent = '無法複製'; } setTimeout(() => { b.textContent = '複製問題'; }, 2000); };
+    wirePrint();
+  };
+  let wait;
+  $('kf').onsubmit = (e) => e.preventDefault();
+  $('kf').oninput = (e) => { const d = e.target.dataset; if (!d.key) return; s[d.side][d.key] = e.target.value; clearTimeout(wait); wait = setTimeout(paint, 300); };
+  $('ku').onchange = (e) => { s.unit = +e.target.value; paint(); };
+  $('km').onchange = (e) => { s.months = +e.target.value; paint(); };
+  const fill = (a, b) => { s.now = a; s.before = b; $('kf').classList.toggle('two', Object.keys(b).length > 0); view.querySelectorAll('#kf input').forEach((e) => { e.value = s[e.dataset.side][e.dataset.key] ?? ''; }); paint(); };
+  $('kc').onclick = () => fill({}, {});
+  $('k2').onclick = () => { $('kf').classList.add('two'); view.querySelector('#kf fieldset').scrollIntoView(); };
+  if ($('kd')) $('kd').onclick = () => fill({ cash: '300,000', ar: '4,200,000', inv: '3,100,000', ca: '8,000,000', assets: '12,000,000', cl: '8,600,000', liab: '9,000,000', cap: '5,000,000', eq: '3,000,000', rev: '20,000,000', gp: '4,000,000', op: '-600,000', interest: '250,000', net: '150,000', vat: '17,000,000' }, { cash: '1,200,000', ar: '2,500,000', inv: '2,400,000', ca: '6,500,000', assets: '10,800,000', cl: '5,900,000', liab: '6,900,000', cap: '5,000,000', eq: '3,900,000', rev: '26,000,000', gp: '6,500,000', op: '900,000', interest: '180,000', net: '700,000' });
+  paint();
+}
 async function deal(alive) {
   const [, , a0 = '', k0 = '', r0 = '', q0 = ''] = location.hash.split('/'), dec = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
   const idx = await lazy('deals.json');
@@ -819,11 +884,12 @@ async function render() {
   try {
     if (!db) await load();
     if (!alive()) return;
-    title({ check: '名單健檢', deal: '成交行情', sources: '資料來源' }[page]);
+    title({ check: '名單健檢', deal: '成交行情', calc: '財報試算', sources: '資料來源' }[page]);
     if (page === 'c') await company(arg, alive);
     else if (page === 's') await home(arg, alive);
     else if (page === 'check') await check();
     else if (page === 'deal') await deal(alive);
+    else if (page === 'calc') await calc(arg, alive);
     else if (page === 'sources') { sources(); if (arg === 'score') document.getElementById('score').scrollIntoView(); }
     else await home();
   } catch (e) {

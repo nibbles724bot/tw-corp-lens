@@ -4,7 +4,7 @@ import { monthsAgo } from './search.js';
 import { isoDate, twDate } from './normalize.js';
 
 /** 檢視門檻。這是本站設定的提醒線，不是法規或銀行標準；畫面會一併列出。 */
-export const LIMITS = { debtRatio: 0.7, currentRatio: 1, pledge: 50, lateBatches: 4, youngYears: 1, newYears: 3, capSurge: 3 };
+export const LIMITS = { debtRatio: 0.7, currentRatio: 1, pledge: 50, lateBatches: 4, youngYears: 1, newYears: 3, capSurge: 3, revDrop: 0.3 };
 /** 登記變更的種類，可以同時發生好幾種。 */
 export const EV = { rep: 1, zone: 2, addr: 4, up: 8, down: 16, start: 32 };
 /** 經濟部登記狀態是否正常。「核准設立，但已命令解散」不算。 */
@@ -32,7 +32,7 @@ const wan = (n) => (n >= 1e8 ? `${+(n / 1e8).toFixed(2)} 億元` : n >= 1e4 ? `$
 const pct = (x) => `${(x * 100).toFixed(1)}%`;
 
 /** 回傳 [{level:'alert'|'watch', title, detail, date, src}]，alert 在前。 */
-export function riskSignals({ biz = {}, code, tax, finance: f, pledge, registry, dissolved, trading = [], control, announcements = [], penalties = [], late = [], today = twDate() }) {
+export function riskSignals({ biz = {}, code, tax, finance: f, rev, pledge, registry, dissolved, trading = [], control, announcements = [], penalties = [], late = [], today = twDate() }) {
   registry ??= regInfo(biz.reg);
   const out = [];
   const add = (key, level, title, detail, src, date = '') => out.push({ key, level, title, detail, src, date });
@@ -55,6 +55,8 @@ export function riskSignals({ biz = {}, code, tax, finance: f, pledge, registry,
     if (f.net != null && f.net < 0) add('netLoss', 'watch', '累計稅後淨損', `${f.net.toLocaleString('en-US')} 千元`, 'finance', q);
     if (f.operating != null && f.operating < 0) add('opLoss', 'watch', '本業虧損', `營業損失 ${Math.abs(f.operating).toLocaleString('en-US')} 千元`, 'finance', q);
   }
+  const rv = rev ?? biz.rev, dv = rv?.cumLy > 0 && rv.cum != null ? rv.cum / rv.cumLy - 1 : null;
+  if (dv != null && dv < -LIMITS.revDrop) add('revDown', 'watch', '今年營收比去年同期明顯減少', `累計到 ${+rv.ym.slice(5)} 月，比去年同期少 ${pct(-dv)}。有些行業本來就起伏大，可以問對方原因`, 'revenue', rv.ym);
   // ── 未上市櫃公司也有的資料
   const y1 = monthsAgo(today, 12), y3 = monthsAgo(today, 36), since = registry?.since || tax?.since;
   if (!code && since && !tax?.status && !dissolved) {
@@ -124,7 +126,7 @@ export const POINTS = {
   lateMany: ['勞退', 20, '近 12 個月 4 批以上勞退滯納'], lateSome: ['勞退', 5, '近 12 個月曾有勞退滯納'],
   young: ['年資', 10, '設立未滿 1 年'], newish: ['年資', 5, '設立未滿 3 年'],
   repMove: ['經營者', 15, '近 12 個月換代表人又搬遷'], repMany: ['經營者', 10, '近 12 個月換代表人 2 次以上'], repOnce: ['經營者', 3, '近 12 個月換過代表人'],
-  capUp: ['資本', 0, '近 12 個月資本額增為 3 倍以上'], capDown: ['資本', 5, '近 3 年曾減資'], noInvoice: ['營收', 0, '免用統一發票'], nhi: ['員工', 0, '健保投保單位停歇業'], pccBad: ['採購', 20, '政府採購停權中'], 
+  capUp: ['資本', 0, '近 12 個月資本額增為 3 倍以上'], capDown: ['資本', 5, '近 3 年曾減資'], noInvoice: ['營收', 0, '免用統一發票'], revDown: ['營收', 0, '今年累計營收比去年同期少 30% 以上'], nhi: ['員工', 0, '健保投保單位停歇業'], pccBad: ['採購', 20, '政府採購停權中'], 
   // 守法紀錄：和財務好壞沒有直接關係，只列出，不扣分。
   osha: ['守法', 0, '近 3 年重大職業災害'], sfb: ['守法', 0, '證券法令或資訊申報裁罰'],
 };
