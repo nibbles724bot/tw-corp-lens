@@ -48,8 +48,8 @@ async function month({ ym, tag, id }) {
   console.log('  稱謂', Object.entries(roles).sort((a, b) => b[1] - a[1]).slice(0, 25).map((x) => x.join(' ')).join('；'));
   console.log('  沒抽到的案由', Object.entries(miss).sort((a, b) => b[1] - a[1]).slice(0, 12).map((x) => x.join(' ')).join('；'));
 }
-let bad = 0;
-const lane = async () => { for (let x; (x = todo.shift());) await month(x).catch((e) => { bad++; console.log(x.ym, '失敗', e.message); }); };
+let bad = 0, fresh = 0;
+const lane = async () => { for (let x; (x = todo.shift());) await month(x).then(() => { fresh++; }).catch((e) => { bad++; console.log(x.ym, '失敗', e.message); }); };
 await Promise.all([lane(), lane()]); // 只開兩條，不佔用太多頻寬
 
 // 司法院事後撤下的裁判，本站也要拿掉。
@@ -61,10 +61,11 @@ if (del) {
     const p = join(dir, `${ym}.ndjson.gz`), rows = gunzipSync(await readFile(p)).toString().split('\n').filter(Boolean), left = rows.filter((r) => !gone.has(JSON.parse(r)[0]));
     if (left.length < rows.length) { n += rows.length - left.length; index.months[ym].corp = left.length; await writeFile(p, gzipSync(left.join('\n'), { level: 9 })); }
   }
+  fresh += n;
   console.log('撤下清單', gone.size, '（檔案', text.length, '字）本站拿掉', n);
 }
 for (const ym in index.months) if (ym < all.at(-1).ym) { delete index.months[ym]; await rm(join(dir, `${ym}.ndjson.gz`), { force: true }); }
-index.at = new Date().toISOString();
+if (fresh) index.at = new Date().toISOString(); // 沒有變動就不改檔，更新流程才知道可以停
 index.months = Object.fromEntries(Object.entries(index.months).sort());
 await writeFile(join(dir, 'index.json'), JSON.stringify(index, null, 1));
 if (bad) process.exitCode = 1;

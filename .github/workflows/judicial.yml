@@ -5,12 +5,13 @@ on:
     # 司法院每月中旬更新上一批；每月 17 日與 27 日台灣時間 02:40 各檢查一次。
     - cron: '40 18 16,26 * *'
   push:
-    branches: [main, 'claude/kind-carson-79hq50']
+    branches: [main]
     paths: ['scripts/judicial.mjs', 'scripts/court.mjs', '.github/workflows/judicial.yml']
   workflow_dispatch:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: judicial-${{ github.ref_name }}
@@ -29,19 +30,23 @@ jobs:
         with:
           node-version: 22
       - run: sudo apt-get install -y -q unrar > /dev/null
-      # 開發分支只試一個月，不存回。
-      - if: github.ref_name != 'main'
-        run: node scripts/judicial.mjs 1
-      # 每四個月存回一次，中途中斷也不會白跑。
-      - if: github.ref_name == 'main'
+      # 每四個月存回一次，中途中斷也不會白跑；某個月失敗時，其他月份照存，最後才回報失敗。
+      - env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          fail=0; n=0
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           for i in 1 2 3 4 5 6 7 8 9; do
-            node scripts/judicial.mjs 4
+            node scripts/judicial.mjs 4 || fail=1
             git add data/court
             git diff --cached --quiet && break
             git commit -q -m "裁判書更新 $(TZ=Asia/Taipei date +%F)"
             git pull -q --rebase origin main
             git push -q origin HEAD:main
+            n=$i
+            # 第一批先發布一次，不必等全部跑完
+            [ $i = 1 ] && gh workflow run update.yml --ref main
           done
+          [ $n -gt 1 ] && gh workflow run update.yml --ref main
+          exit $fail
