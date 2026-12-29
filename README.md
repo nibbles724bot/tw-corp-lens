@@ -28,6 +28,8 @@ npm start       # http://localhost:8080
 
 ## 自動更新與發布
 
+推送到 main 時，如果只改畫面（沒動到整理資料的程式），會沿用已整理好的資料直接發布；其他情況才重抓資料。
+
 `.github/workflows/update.yml` 每天抓四次，並發布到 GitHub Pages。使用前要做兩件事：
 
 1. 確認這份程式在預設分支。GitHub 的排程只在預設分支執行。

@@ -17,23 +17,82 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: update
-  cancel-in-progress: false
-
 jobs:
-  update:
+  # 先看這次推送有沒有動到整理資料的程式。沒有的話，沿用已整理好的資料，幾分鐘內就能上線。
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+    outputs:
+      hash: ${{ steps.hash.outputs.hash }}
+      ready: ${{ github.event_name == 'push' && steps.look.outputs.cache-matched-key || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm test
+      - id: hash
+        run: echo "hash=$(node scripts/inputs.mjs)" >> "$GITHUB_OUTPUT"
+      - id: look
+        uses: actions/cache/restore@v4
+        with:
+          path: site/data
+          key: site-${{ steps.hash.outputs.hash }}-${{ github.run_id }}
+          restore-keys: site-${{ steps.hash.outputs.hash }}-
+          lookup-only: true
+
+  # 只改畫面：套用現有資料直接發布，不必等正在跑的資料更新。
+  quick:
+    needs: plan
+    if: needs.plan.outputs.ready != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: quick
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url || steps.again.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache/restore@v4
+        with:
+          path: site/data
+          key: ${{ needs.plan.outputs.ready }}
+          fail-on-cache-miss: true
+      - run: node scripts/stamp.mjs
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      # 剛好撞上另一個發布時，等一下再試一次。
+      - if: steps.deploy.outcome == 'failure'
+        run: sleep 45
+      - id: again
+        if: steps.deploy.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+
+  update:
+    needs: plan
+    if: needs.plan.outputs.ready == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency:
+      group: update
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url || steps.again.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       # 保留上次的原始檔：某個來源這次失敗時，沿用舊資料並在網站上標明。
       - uses: actions/cache@v4
         with:
@@ -54,6 +113,19 @@ jobs:
           # 執行期間 main 可能有新提交；先接上再推，否則整次發布會失敗。
           git pull --rebase origin "$GITHUB_REF_NAME"
           git push origin "HEAD:$GITHUB_REF_NAME"
+      # 更新期間可能已有新的畫面上線；整理資料的程式沒變時改用最新畫面，才不會蓋回舊版。
+      - name: 換上最新的畫面
+        env:
+          HASH: ${{ needs.plan.outputs.hash }}
+        run: |
+          git fetch --depth=1 origin "$GITHUB_REF_NAME"
+          git checkout FETCH_HEAD -- site scripts
+          if [ "$(node scripts/inputs.mjs)" != "$HASH" ]; then git checkout HEAD -- site scripts; fi
+      - uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: site/data
+          key: site-${{ needs.plan.outputs.hash }}-${{ github.run_id }}
       # 要在存回資料之後才做，版本號不會進到 main。
       - run: node scripts/stamp.mjs
       - uses: actions/configure-pages@v5
@@ -61,4 +133,10 @@ jobs:
         with:
           path: site
       - id: deploy
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      - if: steps.deploy.outcome == 'failure'
+        run: sleep 45
+      - id: again
+        if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4
