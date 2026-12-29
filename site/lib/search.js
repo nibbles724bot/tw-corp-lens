@@ -17,6 +17,11 @@ export function banIn(input) {
   return /^\d{7}$/.test(q) && validBan(`0${q}`) ? `0${q}` : '';
 }
 
+/** 輸入裡除了號碼以外的名稱，例如「2330 台積電」的「台積電」。 */
+export const besides = (input, num) => looseKey(nfkc(input).replace(num, ' ').replace(/統一編號|統編|股票代號|代號|公司名稱|[:()\[\]#-]/g, ' '));
+/** 名稱和號碼查到的公司是不是同一家。沒寫名稱就不必比。 */
+export const agrees = (rest, c) => rest.length < 2 || [c.name, c.short, c.en].filter(Boolean).map(looseKey).some((n) => n && (n.includes(rest) || rest.includes(n)));
+
 /** 輸入公司名、簡稱、英文簡稱、統編、股票代號 → 候選清單，附比對方式。 */
 export function createResolver(companies) {
   const code = new Map(), en = new Map(), push = (m, k, v) => { if (k) (m.get(k) ?? m.set(k, []).get(k)).push(v); };
@@ -46,12 +51,13 @@ export function createResolver(companies) {
     const q = nfkc(input);
     if (!q) return { how: 'none', hits: [] };
     const paren = q.match(/^(|.*?[^\d-])[\s(]*\(?(\d{4,6}[A-Z]?|\d{8})\)?$/);
-    for (const t of [q, paren?.[2]].filter(Boolean)) {
+    const found = (how, t, hits) => (agrees(besides(q, t), hits[0]) ? { how, hits } : { how: 'partial', clash: true, hits, total: hits.length });
+    for (const t of [q, paren?.[2], q.match(/^(\d{4,6}[A-Z]?|\d{8})[\s-]+[^\d\s]/)?.[1]].filter(Boolean)) {
       if (/^\d{8}$/.test(t)) {
         if (!ban) { ban = new Map(); for (const c of companies) push(ban, c.ban, c); }
-        if (ban.has(t)) return { how: 'ban', hits: ban.get(t) };
+        if (ban.has(t)) return found('ban', t, ban.get(t));
       }
-      if (code.has(t)) return { how: 'code', hits: code.get(t) };
+      if (code.has(t)) return found('code', t, code.get(t));
     }
     const lk = looseKey(q), nk = nameKey(q), same = lk && !anywhere ? scan(`${lk}\t`, true) : [], f = same.filter((c) => nameKey(c.name) === nk);
     if (f.length) { const co = f.filter((c) => c.code); return { how: 'name', hits: co.length === 1 ? co : f }; }
@@ -90,7 +96,16 @@ export function matchNames(rows, q) {
 export function parseList(text) {
   const seen = new Set();
   const strip = (s) => s.trim().replace(/^(?:\d{1,3}[.)、]\s*|[-•*]\s*)/, '').replace(/^"|"$/g, '').trim();
-  return String(text).split('\n').map(strip).join('\n').split(/[\n\t;；、]|,(?!\s*(?:Ltd|Inc|Co))/i).map(strip)
+  // 從試算表貼上時，同一列的名稱和統編是同一家，合成一筆；標題列略過。
+  const row = (l) => {
+    const cells = l.split(/\t|,(?!\s*(?:Ltd|Inc|Co))/i).map((s) => s.trim()).filter(Boolean);
+    if (cells.length > 1 && cells.every((s) => !/\d/.test(s)) && cells.some((s) => /^(?:統一編號|統編)$/.test(s))) return '';
+    const bans = cells.filter((s) => /^\d{8}$/.test(s)), names = cells.filter((s) => !/^[\d\s./-]+$/.test(s));
+    if (cells.length < 2 || bans.length !== 1 || (cells.length > 2 && !l.includes('\t'))) return l;
+    const name = names.find((s) => /公司|商行|企業社/.test(s)) ?? names[0];
+    return name ? `${name} ${bans[0]}` : l;
+  };
+  return String(text).replace(/\r/g, '').split('\n').map(row).map(strip).join('\n').split(/[\n\t;；、]|,(?!\s*(?:Ltd|Inc|Co))/i).map(strip)
     .filter((s) => s && !seen.has(nameKey(s)) && seen.add(nameKey(s)));
 }
 

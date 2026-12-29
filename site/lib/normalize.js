@@ -22,7 +22,7 @@ export function nameKey(s) {
 }
 
 /** 搜尋用的寬鬆名稱：去掉組織型態。只能用來找候選，不能用來認定同一家公司。 */
-export const looseOf = (key) => key.replace(/(?:股份)?有限公司|公司$/g, '');
+export const looseOf = (key) => key.replace(/(?:股份)?有限公司|公司$|(?<=.{2})(?:股份|\([股有]\))$|^\([股有]\)/g, '');
 export const looseKey = (s) => looseOf(nameKey(s));
 
 /** 只拿到公司本體名稱：去掉分公司、廠別與括號內的負責人或註記。 */

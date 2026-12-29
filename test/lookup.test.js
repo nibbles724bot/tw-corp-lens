@@ -68,3 +68,15 @@ test('地址取出縣市與鄉鎮市區', async () => {
   const { areaOf } = await import('../site/lib/normalize.js');
   for (const [a, b] of [['台北市士林區德行東路283巷', '台北市士林區'], ['新竹市東區光復路', '新竹市東區'], ['台南市左鎮區', '台南市左鎮區'], ['桃園市平鎮區', '桃園市平鎮區'], ['屏東縣三地門鄉', '屏東縣三地門鄉'], ['新竹縣竹北市', '新竹縣竹北市'], ['新竹市中華路5段193號1樓', '新竹市'], ['', '']]) assert.equal(areaOf(a), b);
 });
+
+test('號碼和名稱一起寫：對得上才算，對不上要說', () => {
+  const c = { id: '22099131', ban: '22099131', name: '台灣積體電路製造股份有限公司', short: '台積電', code: '2330' };
+  const find = createResolver([c, { id: '04541302', ban: '04541302', name: '鴻海精密工業股份有限公司', short: '鴻海', code: '2317' }]);
+  for (const q of ['2330 台積電', '台積電(2330)', '台積電 2330', '2330', '台積電 22099131', '統編 22099131']) assert.equal(find(q).hits[0]?.code, '2330', q), assert.ok(!find(q).clash, q);
+  assert.equal(find('鴻海 2330').clash, true);
+  assert.equal(find('鴻海 2330').how, 'partial');
+  for (const q of ['(股)鴻海', '鴻海(股)', '鴻海股份']) assert.equal(find(q).how, 'short', q);
+});
+test('從試算表貼上：同一列的名稱和統編合成一筆', () => {
+  assert.deepEqual(parseList('公司名稱\t統一編號\t地址\n奇岩實業有限公司\t82872427\t新北市八里區\r\n台積電\t鴻海\n大同,11026506\n22099131,04541302'), ['奇岩實業有限公司 82872427', '台積電', '鴻海', '大同 11026506', '22099131', '04541302']);
+});
