@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { find, load, middle, monthsOld, priceAt, quotes, range, words, worth } from '../site/lib/cars.js';
+import { find as search, load, split, middle, monthsOld, priceAt, quotes, range, words, worth } from '../site/lib/cars.js';
 import { slimCar, slimMoto, slimTruck } from '../scripts/slim.mjs';
 
 const list = load({ b: ['國瑞(國產)', 'Honda(日本)'], s: ['COROLLA', ''], c: [
@@ -9,6 +9,8 @@ const list = load({ b: ['國瑞(國產)', 'Honda(日本)'], s: ['COROLLA', ''], 
   [1, 1, 1, 'HA-00-01-00', 'CB350', 250000, '2022-01'],
 ] });
 
+const find = (...a) => search(...a).near;
+
 test('用品牌名稱找得到國產廠牌，中英文黏在一起也可以', () => {
   assert.deepEqual(words('豐田altis 1.8'), ['豐田', 'altis', '1.8']);
   assert.equal(find(list, 'Toyota altis').length, 2);
@@ -16,9 +18,23 @@ test('用品牌名稱找得到國產廠牌，中英文黏在一起也可以', ()
   assert.equal(find(list, 'altis', { kind: 1 }).length, 0);
   assert.equal(find(list, '  ').length, 0);
 });
-test('有出廠年時，當年有價格的車款排前面', () => {
-  assert.equal(find(list, 'altis', { year: 2024, base: 2026 })[0].filed, '2023-04');
-  assert.equal(find(list, 'altis', { year: 2015, base: 2026 })[0].filed, '2010-05');
+test('有出廠年時，只先列那幾年建檔的，其他的不刪、另外放', () => {
+  const r = search(list, 'altis', { year: 2024 });
+  assert.deepEqual([r.near.map((c) => c.filed), r.far.map((c) => c.filed)], [['2023-04'], ['2010-05']]);
+  assert.equal(find(list, 'altis', { year: 2015 })[0].filed, '2010-05');
+  assert.equal(find(list, 'altis', { year: 2000 }).length, 2, '那幾年都沒有就全部列出');
+});
+test('同代號不同價格是兩款車，編號不能相同；只改名稱的合成一筆並留舊名', () => {
+  const p = [0, 0, 1, 1, 1], l = load({ b: ['Mini(英國)'], s: [''], c: [
+    [0, 0, 0, 'X', 'MINI C 1499c.c. 3D 4人座', p, '2024-03'], [0, 0, 0, 'X', 'MINI Cooper C 1499c.c. 3D 4人座', p, '2024-03'],
+    [0, 0, 0, 'X', 'MINI Cooper C 1499c.c. 3D 4人座', [0, 0, 2, 2, 2], '2024-03'], [0, 0, 0, 'Y', 'MINI Cooper C 1499c.c. 3D 4人座', p, '2024-09'],
+  ] });
+  assert.deepEqual(l.map((c) => [c.id, c.model, c.was, c.filed]), [['0-X', 'MINI Cooper C', ['MINI C'], '2024-09'], ['0-X-2', 'MINI Cooper C', [], '2024-03']]);
+});
+test('車名和規格分開', () => {
+  assert.deepEqual(split('MINI 3-Door Cooper C 1499c.c. 3D 4人座'), ['MINI 3-Door Cooper C', '1499c.c. 3 門 4 人座']);
+  assert.deepEqual(split('MINI Countryman E 204hp 5D 5人座'), ['MINI Countryman E', '204hp 5 門 5 人座']);
+  assert.deepEqual(split('March 1.3 GXD 5D (A) ABS型'), ['March 1.3 GXD 5D (A) ABS型', '']);
 });
 test('用出廠那一年的新車價；沒有那一年就用最接近的並標明', () => {
   assert.deepEqual(priceAt(list[0], 2024, 2026), { price: 795000, year: 2024, exact: true });

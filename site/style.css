@@ -279,7 +279,7 @@ ul.calcs>li{display:flex!important;justify-content:space-between;gap:14px}ul.cal
 @media(min-width:761px){#k2{display:none}}
 .calc label.wide{display:block;flex:1 1 100%;width:100%;max-width:none;margin-top:14px;color:var(--mute);font-size:14px}.calc label.wide input{display:block;box-sizing:border-box;width:100%;max-width:none;min-height:46px;margin:4px 0 0;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--soft);color:var(--ink);font:inherit;font-size:16px}.calc .deal .all2{grid-column:1/-1}
 .picks{list-style:none;margin:8px 0 0;padding:0;max-height:380px;overflow:auto;border:1px solid var(--line);border-radius:10px}.picks li+li{border-top:1px solid var(--line)}
-.picks button{box-sizing:border-box;max-width:none;margin:0;display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:48px;padding:9px 12px;background:none;border:0;border-radius:0;color:var(--ink);text-align:left;font-weight:400;font-size:15px;white-space:normal;line-height:1.4}.picks button:hover{background:var(--soft)}.picks small{display:block;color:var(--mute);font-size:13px}.picks span{min-width:0;overflow-wrap:anywhere}.picks b{flex:none;white-space:nowrap}
+.picks button{box-sizing:border-box;max-width:none;margin:0;display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:48px;padding:9px 12px;background:none;border:0;border-radius:0;color:var(--ink);text-align:left;font-weight:400;font-size:15px;white-space:normal;line-height:1.4}.picks button:hover{background:var(--soft)}.picks .yr{padding:6px 12px;background:var(--soft);color:var(--mute);font-size:13.5px;position:sticky;top:0}.picks small{display:block;color:var(--mute);font-size:13px}.picks span{min-width:0;overflow-wrap:anywhere}.picks b{flex:none;white-space:nowrap}
 .chosen{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:10px;padding:10px 12px;background:var(--tint);border-radius:10px}.chosen .sub{margin:0}.chosen>div{min-width:0}.chosen .link{flex:none;white-space:nowrap;margin:0}
 ul.calcs .num small{display:block;font-weight:400;font-size:13px;color:var(--mute)}.asks{margin:6px 0 12px;padding-left:1.9em}.asks li{padding:3px 0}
 .try{display:block;padding:12px 15px;border-radius:10px;background:var(--tint);text-decoration:none!important}.try span{display:block;color:var(--mute);font-size:13.5px}
@@ -341,3 +341,4 @@ ul.deals b a{color:var(--ink)}ul.deals b a::after{color:var(--link)}ul.deals b a
 }
 .rev small{font-size:13.5px;color:var(--mute)}
 @media screen and (min-width:761px){.calc .rev{grid-template-columns:repeat(3,minmax(0,1fr))}}
+#cf>#cr{flex:1 1 100%;width:100%}

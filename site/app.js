@@ -759,7 +759,8 @@ async function car(alive) {
       <label class="wide">你查到的行情（萬元，選填）<input type="text" id="cs" autocomplete="off" placeholder="例如 40、43.5、45" value="${esc(s.seen)}"></label>
       <p class="mute">到中古車網站找同年份、同車款、里程相近的車，把幾個價格填進來最準。數字只在你的瀏覽器裡計算，不會上傳。</p>
     </form><div class="sheet" id="cb" aria-live="polite"></div></section>`;
-  const $ = (x) => document.getElementById(x), full = (c) => `${c.maker ? `${c.maker.split(' ')[0]} ` : ''}${c.name}`;
+  const $ = (x) => document.getElementById(x), short = (c) => `${c.maker ? `${c.maker.split(' ')[0]} ` : ''}${c.model}`, full = (c) => `${short(c)}${c.spec ? ` ${c.spec}` : ''}`;
+  let wide = false, shown = 30;
   const paint = () => {
     const c = byCar.get(s.id), year = +s.ym.slice(0, 4) || 0, m = s.ym ? monthsOld(s.ym, now) : null, p = c && priceAt(c, year, d.base), q = quotes(s.seen), a = quotes(s.ask), ask = a.ok.length === 1 && !a.bad.length ? a.ok[0] : null, mid = midOf(q.ok);
     const url = c ? `#/car/${c.id}${s.ym ? `/${s.ym}` : ''}` : '#/car'; if (location.hash !== url) { history.replaceState({ seen: 1 }, '', url); here = location.hash; }
@@ -781,24 +782,33 @@ async function car(alive) {
       <p class="mute">${c.kind === 0 ? '推估範圍不是中古車成交價，沒有算進里程、車況和事故。熱門車款常常比較高，冷門車款可能更低。' : `${KINDS[c.kind]}沒有找到可以引用的折舊規則，所以不推估，請填查到的行情比較。`}政府沒有公開中古車成交價。</p>`}</div>
       <div><h2>收車前要查的事</h2><ul class="rows calcs carq">${CARCHECK.map(([t, say, u, need, site]) => `<li><div><b>${t}</b><p class="sub">${say}</p><p class="sub">要準備：${need}　${ext(u, site)}</p></div></li>`).join('')}</ul></div>
       <div><h2>請賣方提供</h2><ul>${CARASK.map((x) => `<li>${x}</li>`).join('')}</ul><p class="mute">賣方是車行或公司的話，<a href="#/">先查這家公司</a>有沒有裁罰、判決或停業。</p></div>
-      <div><h2>怎麼算的</h2><p>新車價是保險業共用的「重置價格」，由保發中心向車商蒐集，每月更新。推估範圍用車體險條款的折舊：每年減 25%（常見，較低的數字）和每年減 15%（較高的數字），未滿一年按月平均。</p>
+      <div><h2>怎麼算的</h2><p>新車價是保險業共用的「重置價格」，由保險事業發展中心向車商蒐集，每月更新。同一台車的每個等級、限量版各一筆，停產的也會留著，所以清單會很長。推估範圍用車體險條款的折舊：每年減 25%（常見，較低的數字）和每年減 15%（較高的數字），未滿一年按月平均。</p>
       <p class="mute">來源：${ext('https://data.gov.tw/dataset/156804', '汽車重置價格資料')}、${ext('https://www.cathay-ins.com.tw/cathayins/-/media/e6b1d22e426449fc8aed363c16559543.pdf', '25% 折舊條款')}、${ext('https://www.ctbcins.com/uploads/files/86dceea5ea9b49418ca464ce50202cfe.pdf', '15% 折舊條款')}</p></div>`;
     wirePrint();
   };
   const box = $('cb');
-  const pick = (c) => `<div class="chosen"><div><b>${esc(full(c))}</b><p class="sub">${esc(c.brand)}</p></div><button type="button" class="link" id="cx">換車款</button></div>`;
+  const pick = (c) => `<div class="chosen"><div><b>${esc(short(c))}</b><p class="sub">${esc([c.brand, c.spec].filter(Boolean).join('　'))}</p>${c.was.length ? `<p class="sub">官方也登記過：${esc([...new Set(c.was)].join('、'))}</p>` : ''}</div><button type="button" class="link" id="cx">換車款</button></div>`;
   const search = () => {
     const c = byCar.get(s.id);
     if (c) { $('cr').innerHTML = pick(c); $('cx').onclick = () => { s.id = ''; search(); paint(); $('cq').focus(); }; return; }
-    const w = s.q.trim(), l = findCar(carList, w, { kind: s.kind, year: +s.ym.slice(0, 4) || 0, base: d.base }), y = +s.ym.slice(0, 4) || 0;
-    $('cr').innerHTML = !w ? '' : !l.length ? '<p>找不到這個車款。少打幾個字，或換英文車名試試。</p>' : `<ul class="picks">${l.slice(0, 30).map((x) => { const p = priceAt(x, y, d.base); return `<li><button type="button" data-id="${esc(x.id)}"><span>${esc(full(x))}<small>${esc(x.brand)}　${x.filed.slice(0, 4)} 年起有資料</small></span><b>${p ? `${wan(p.price)}元` : ''}</b></button></li>`; }).join('')}</ul>${l.length > 30 ? `<p class="mute">共 ${int(l.length)} 款，先列 30 款。多打幾個字可以縮小範圍。</p>` : ''}`;
+    const w = s.q.trim(), y = +s.ym.slice(0, 4) || 0, r = findCar(carList, w, { kind: s.kind, year: y }), l = wide ? [...r.near, ...r.far] : r.near, many = new Set(l.map((x) => x.brand)).size > 1;
+    let head = '';
+    const row = (x) => { const p = priceAt(x, y, d.base), t = x.filed.slice(0, 4), h = t === head ? '' : `<li class="yr">${t} 年推出或登錄</li>`; head = t; return `${h}<li><button type="button" data-id="${esc(x.id)}"><span>${esc(short(x))}<small>${esc([many && x.brand, x.spec].filter(Boolean).join('　'))}</small></span><b>${p ? `${wan(p.price)}元` : ''}</b></button></li>`; };
+    if (wide) l.sort((a, b) => b.filed.localeCompare(a.filed));
+    $('cr').innerHTML = !w ? '' : !l.length ? '<p>找不到這個車款。少打幾個字，或換英文車名試試。</p>' : `<p class="mute">${int(l.length)} 款。每個等級、限量版各算一款，價格是${y ? ` ${y} 年` : ''}新車價。${y ? '' : '先選出廠年，清單會短很多。'}資料來自${ext('https://data.gov.tw/dataset/156804', '保險事業發展中心')}。</p>
+      <ul class="picks" tabindex="0" aria-label="車款清單">${l.slice(0, shown).map(row).join('')}</ul>
+      <p>${l.length > shown ? `<button type="button" class="link" id="cn">再看 ${Math.min(50, l.length - shown)} 款</button>` : ''}${r.far.length && !wide ? `<button type="button" class="link" id="cf2">也列出其他年份的 ${int(r.far.length)} 款</button>` : ''}</p>`;
+    const again = (f) => () => { const at = $('cr').querySelector('.picks').scrollTop; f(); search(); $('cr').querySelector('.picks').scrollTop = at; };
+    if ($('cn')) $('cn').onclick = again(() => { shown += 50; });
+    if ($('cf2')) $('cf2').onclick = again(() => { wide = true; });
     $('cr').querySelectorAll('[data-id]').forEach((b) => { b.onclick = () => { s.id = b.dataset.id; search(); paint(); if (innerWidth < 1000) box.scrollIntoView(); }; });
   };
   const wait = {}, later = (k, f) => { clearTimeout(wait[k]); wait[k] = setTimeout(f, 250); }; // 搜尋和重算各自計時，才不會互相取消
   $('cf').onsubmit = (e) => { e.preventDefault(); document.activeElement?.blur(); };
-  $('ck').onchange = (e) => { s.kind = +e.target.value; s.id = ''; search(); paint(); };
-  $('cy').onchange = $('cm').onchange = () => { s.ym = $('cy').value ? `${$('cy').value}-${$('cm').value}` : ''; search(); paint(); };
-  $('cq').oninput = (e) => { s.q = e.target.value; later('q', () => { const had = s.id; s.id = ''; search(); if (had) paint(); }); };
+  const fresh = () => { wide = false; shown = 30; };
+  $('ck').onchange = (e) => { fresh(); s.kind = +e.target.value; s.id = ''; search(); paint(); };
+  $('cy').onchange = $('cm').onchange = () => { fresh(); s.ym = $('cy').value ? `${$('cy').value}-${$('cm').value}` : ''; search(); paint(); };
+  $('cq').oninput = (e) => { s.q = e.target.value; later('q', () => { const had = s.id; s.id = ''; fresh(); search(); if (had) paint(); }); };
   $('ca').oninput = (e) => { s.ask = e.target.value; later('p', paint); };
   $('cs').oninput = (e) => { s.seen = e.target.value; later('p', paint); };
   search(); paint();
