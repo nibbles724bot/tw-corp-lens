@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CHECKS, km, plateKey, plateShow, plateText, readOwner, lostOf, lostUrls, readKm, readPlate, verdict } from '../site/lib/plate.js';
+import { CHECKS, km, plateKey, plateShow, plateText, readOwner, lostOf, lostUrls, ownerMsg, readKm, readPlate, verdict } from '../site/lib/plate.js';
 import { madeOf, slimPlateKid, slimPlateWaste, slimPlateToxic } from '../scripts/slim.mjs';
 
 test('車牌整理：全形、空白、橫線都可以', () => {
@@ -54,4 +54,9 @@ test('失竊：三種車型都查無資料才算沒有，缺一個就是沒查�
   assert.deepEqual(lostOf(p, [r(false), r(true), null]), { bad: true, say: '警政署 2026-12-29 15:18 回覆 JFC-961：車輛失竊' });
   assert.equal(lostOf(p, [r(false), r(false), r(false)]).bad, false);
   for (const l of [[r(false), r(false), null], [r(false), r(false), r(null)], [r(false), r(false), r(false, 'ABC-1235')], [null, null, null]]) assert.equal(lostOf(p, l), null);
+});
+test('給車主的訊息：查過或不用查的不再問，也不要求傳證號', () => {
+  const m = ownerMsg('CGT-1399', { ins: 'ok' }, ['km']);
+  assert.match(m, /CGT-1399/); assert.doesNotMatch(m, /強制險|驗車的里程/); assert.match(m, /罰單：https:/); assert.match(m, /燃料費：https:/); assert.match(m, /不用傳給我/); assert.match(m, /4\. 有召回/);
+  assert.equal(ownerMsg('', { base: 'ok', ins: 'ok', lien: 'ok', fine: 'bad', km: 'ok', recall: 'ok' }), '');
 });

@@ -357,3 +357,19 @@ ul.deals b a{color:var(--ink)}ul.deals b a::after{color:var(--link)}ul.deals b a
 @media print{.liens{gap:6px}.liens>li{padding:7px 10px;break-inside:avoid}.liens dl{display:flex;gap:4px 26px;margin-top:5px;padding-top:5px}.lh b,.lh .num b{font-size:11.5px}.lh .tag{margin-bottom:2px}.liens dt,.lh small{font-size:9px}.liens dd,.liens .own,.tips{font-size:10px}.liens .own{margin-top:5px;padding:4px 8px}}
 .clue{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 0}.clue .tag{margin:0}ul.rows .num>small{display:block;color:var(--mute);font-weight:400;font-size:13px}
 @media print{.noprint{display:none!important}}
+/* 收車檢查的表單：同一套格線與間距 */
+.calc .cform>.mute{margin:0}.calc .cform fieldset{box-sizing:border-box;width:100%;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px 12px;margin:18px 0 0;padding:16px 0 0;border-top:1px solid var(--line)}
+.calc .cform legend{float:left;grid-column:1/-1;width:100%;font-size:17px;font-weight:700;color:var(--ink)}
+.calc .cform label{display:grid;gap:5px;align-content:start;grid-column:span 2;margin:0;color:var(--mute);font-size:14px;min-width:0}.calc .cform label[hidden]{display:none}.calc .cform .mute+fieldset{margin:12px 0 0;padding:0;border:0}
+.calc .cform .full{grid-column:1/-1}.calc .cform .half2{grid-column:span 3}.calc .cform .half2:has(+[hidden]){grid-column:1/-1!important}.calc .cform small{font-size:13.5px;line-height:1.6}
+.calc .cform :is(input,select){box-sizing:border-box;width:100%;max-width:none;min-width:0;min-height:46px;margin:0;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--soft);color:var(--ink);font:inherit;font-size:16px}
+.calc .cform #cr:empty{display:none}.calc .cform #cr>:first-child{margin-top:0}.calc .cform #cr>:last-child{margin-bottom:0}
+@media(max-width:480px){.calc .cform .kind{grid-column:1/-1}.calc .cform label:not(.full,.kind){grid-column:span 3}}
+/* 車輛背景報告 */
+.vd{display:grid;gap:2px;margin:12px 0 0;padding:12px 14px;border-radius:12px;background:var(--soft);border-left:4px solid var(--line)}.vd b{font-size:18px}.vd span{color:var(--mute);font-size:14px}
+.vd.good{background:var(--good-bg);border-color:var(--good)}.vd.warn{background:color-mix(in srgb,#e0a100 14%,transparent);border-color:#e0a100}.vd.alert{background:color-mix(in srgb,var(--alert) 12%,transparent);border-color:var(--alert)}
+.crep .chk{list-style:none;margin:6px 0 0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:0 24px}.chk li{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:42px;margin:0;border-bottom:1px solid var(--line);font-size:15px}.chk .tag{flex:none;margin:0}
+.crep h3{margin-top:20px}.crep h3+p{margin-top:4px}.crep details,.crep details>summary{margin-top:0}
+.kv{margin:6px 0 0;display:grid}.kv>div{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:15px}.kv dt{color:var(--mute)}.kv dd{margin:0;overflow-wrap:anywhere}
+@media(max-width:560px){.crep .chk{grid-template-columns:1fr}}
+@media print{.vd{padding:6px 10px;break-inside:avoid}.vd b{font-size:12px}.vd span,.chk li,.kv>div{font-size:10.5px}.chk li{min-height:22px}.kv>div{padding:3px 0}.crep h3{margin-top:10px}}
