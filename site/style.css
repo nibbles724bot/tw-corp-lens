@@ -391,3 +391,8 @@ ul.carq{margin-top:6px}ul.carq>li{display:block;padding:14px 0}.carq .hd{display
 .vd.alert span,.vd.warn span{color:var(--ink)}.kv a,.body dd a.nw{text-underline-offset:3px}.kv a{text-decoration:underline}
 .nearby{margin-left:14px}.sub.from{margin-top:14px}.kacts{display:flex;flex-wrap:wrap;gap:0 22px;margin:10px 0 0}.kacts .link{min-height:44px;margin:0;padding:0}
 @media(max-width:760px){.fine td:nth-child(3):has(.good){display:none!important}.fine td:nth-child(1){flex-basis:100%!important}}
+.sec p .nw{display:inline-block;max-width:100%;white-space:normal}
+.maybe{list-style:none;margin:6px 0 0;padding:0;font-weight:400}.maybe li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}.maybe a{grid-column:1}.maybe .sub{grid-column:1;margin:0}.maybe .tag{grid-column:1;justify-self:start;margin:2px 0}.maybe button{grid-column:2;grid-row:1/span 3;min-height:44px;margin:0;padding:0 14px;font-size:14.5px}.redo{margin-left:8px;min-height:32px;padding:0 4px;font-size:14px}
+@media(min-width:761px){.maybe{max-width:640px}.maybe button{min-height:38px}}
+@media print{.maybe button,.redo{display:none}}
+@media(max-width:760px){.brief td:has(.maybe){flex:1 1 100%!important;width:100%}.brief td:has(.maybe)>div{width:100%}.redo{margin-left:0;padding:0}}

@@ -13,5 +13,6 @@ test('簡體字換成正體字，表格成對、正體字不會再被換掉', ()
 test('看盤軟體的代號寫法', () => {
   for (const s of ['2330', '2330.TW', '2330.tw', 'TPE:2330', ' TWSE: 2330 ']) assert.equal(plainCode(s), '2330');
   assert.equal(plainCode('6488.TWO'), '6488'); assert.equal(plainCode('00878B'), '00878B');
+  assert.equal(plainCode('82872427.0'), '82872427'); assert.equal(plainCode('4541302'), '04541302'); assert.equal(plainCode('1234567'), '1234567'); assert.equal(plainCode('乾杯股份有限公司（總公司）'), '乾杯股份有限公司');
   for (const s of ['台積電', '22099131', '2330 台積電', 'abc.tw']) assert.equal(plainCode(s), s);
 });
