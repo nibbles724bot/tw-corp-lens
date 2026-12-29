@@ -235,6 +235,14 @@ const zip = promisify(gzip), put = async (p, text) => (/\/|^others/.test(p) ? wr
 await mkdir(join(out, 'deal'), { recursive: true });
 const deals = await buildDeals(join(root, '.cache/raw'), put);
 if (deals) await put('deals.json', JSON.stringify(deals));
+// 有車牌的官方名單：整份給瀏覽器自己比對，車牌不會傳出去。
+{
+  const L = [['plate_waste', '事業廢棄物清運車'], ['plate_toxic', '毒性化學物質運送車'], ['plate_kidA', '台北市幼兒園幼童專用車'], ['plate_kidD', '台南市幼兒園幼童專用車']], p = {}, got = L.map(() => 0);
+  for (const [i, [id]] of L.entries()) for (const [key, who, what, made, date] of await readRaw(id)) { got[i]++; const l = (p[key] ??= []); if (!l.some((x) => x[0] === i && x[1] === who)) l.push([i, who, what, made, date]); }
+  await mkdir(join(out, 'car'), { recursive: true });
+  await put('car/plates.json', JSON.stringify({ l: L.map(([id, t], i) => [t, FILES.find((f) => f.id === id).page, got[i]]), p }));
+  console.log(`有車牌的名單 ${Object.keys(p).length} 台`);
+}
 // 車輛重置價格：五欄是「前四年度～本年度」，本年度是哪一年從只有本年度價格的新車款建檔年推得。
 {
   const [j1, j2, j4, series, brands] = await Promise.all(['J01', 'J02', 'J04', 'J03', 'J05'].map((x) => readRaw(`car_${x}`)));
@@ -311,8 +319,10 @@ const sources = GROUPS.map((g) => {
   if (g.id === 'gcis') { const v = Object.values(gcis); return { ...g, status: v.length ? 'ok' : 'missing', rows: v.length, fetchedAt: v.map((x) => x.at).sort().at(-1) }; }
   if (g.id === 'court') return { ...g, status: court.months.length ? 'ok' : 'missing', rows: court.corp, fetchedAt: courtIdx.at, note: `${court.months.length ? `收錄 ${court.months[0]} 到 ${court.months.at(-1)}，共 ${court.months.length} 個月。` : ''}${g.note}` };
   const fs = FILES.filter((f) => f.group === g.id), got = fs.filter((f) => status[f.id]?.rows), bad = fs.filter((f) => isStale(f, status[f.id]));
+  // 一個來源由好幾個檔案組成時，附上每個檔案自己的頁面；讀者才會打開正確的那一份。
+  const files = [...new Map(fs.filter((f) => !f.aux && f.page).map((f) => [f.page, [partName(f.id), f.label ?? '', f.page]])).values()];
   return {
-    ...g, status: !got.length ? 'missing' : bad.length ? 'partial' : 'ok', rows: g.id === 'mops' ? ann.length : got.filter((f) => !f.aux).reduce((s, f) => s + status[f.id].rows, 0),
+    ...g, ...(files.length > 1 && g.id !== 'mops' ? { files } : {}), status: !got.length ? 'missing' : bad.length ? 'partial' : 'ok', rows: g.id === 'mops' ? ann.length : got.filter((f) => !f.aux).reduce((s, f) => s + status[f.id].rows, 0),
     fetchedAt: got.map((f) => status[f.id].fetchedAt).sort()[0], failed: bad.map((f) => ({ id: f.id, part: partName(f.id), error: plainError(status[f.id]?.error), stale: status[f.id]?.fetchedAt ?? null })),
   };
 });

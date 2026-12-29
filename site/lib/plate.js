@@ -1,0 +1,56 @@
+// 車牌：只在瀏覽器裡解讀與比對，不送出、不寫進網址。
+import { nfkc } from './normalize.js';
+
+/** 「abc－1234」「ABC 1234」→ ABC1234 */
+export const plateKey = (s) => nfkc(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+/** 照號牌的樣子補上中間的橫線。 */
+export const plateShow = (k) => { for (const r of [/^([A-Z]{3})(\d{4})$/, /^([A-Z\d]{2})(\d{4})$/, /^(\d{4})([A-Z\d]{2})$/, /^([A-Z\d]{3})([A-Z\d]{3})$/, /^(\d{3})([A-Z\d]{2})$/, /^([A-Z\d]{2})(\d{3})$/]) { const m = r.exec(k); if (m) return `${m[1]}-${m[2]}`; } return k; };
+/** 七碼號牌 2012 年底才開始發。 */
+export const NEW_FROM = '2012-12';
+
+/** 車牌本身看得出來的事：[{level: 'bad'|'ask'|'', title, say}]。kind 0 汽車、1 機車、2 貨車；ym 出廠年月。 */
+export function readPlate(input, { kind = 0, ym = '' } = {}) {
+  const key = plateKey(input), out = [], add = (level, title, say) => out.push({ level, title, say });
+  if (!key) return { key: '', ok: false, notes: [] };
+  if (!/^(?=.*[A-Z])(?=.*\d)[A-Z0-9]{4,7}$/.test(key)) return { key, ok: false, notes: [] };
+  const seven = /^[A-Z]{3}\d{4}$/.test(key);
+  if (key.length === 7 && !seven) return { key, ok: false, notes: [] };
+  if (seven && /[IO]/.test(key)) add('ask', '車牌有英文字母 I 或 O', '七碼車牌的英文不會用 I 和 O，請確認是不是數字 1 和 0 看錯。');
+  if (seven && kind === 0 && key[0] === 'R') add('ask', '這是租賃車的車牌', 'R 開頭的七碼車牌發給租賃小客車。里程通常比較高，請問清楚用途和保養紀錄。');
+  if (seven && kind === 0 && key[0] === 'T') add('ask', '這是營業小客車的車牌', 'T 開頭的七碼車牌發給計程車這類營業小客車。里程通常很高，賣掉前也要先辦異動。');
+  if (seven && ym && ym < NEW_FROM) add('ask', '車牌比車子新，換過牌', `這種七碼車牌 2012 年底才開始發，這台車更早就出廠。換牌很常見，例如過戶重新選號或舊牌遺失，請問清楚原因。`);
+  if (!seven && ym && +ym.slice(0, 4) >= 2016) add('ask', '車子比較新，卻掛舊式車牌', '七碼車牌從 2012 年底開始發，之後的新車多半是七碼。請核對行照上的車牌和出廠年月。');
+  return { key, ok: true, seven, notes: out };
+}
+
+/** 里程數字；看不懂回傳 null。 */
+export const km = (s) => { const t = nfkc(s ?? '').replace(/[,\s]|公里|km/gi, ''); const m = /^(\d+(?:\.\d+)?)(萬)?$/.exec(t); return m ? Math.round(+m[1] * (m[2] ? 1e4 : 1)) : null; };
+/** 儀表板里程和驗車紀錄比、和車齡比。 */
+export function readKm(now, last, months) {
+  if (now == null) return null;
+  if (last != null && now < last) return { level: 'bad', title: '里程比驗車紀錄少', say: `上次驗車 ${last.toLocaleString('en-US')} 公里，現在只有 ${now.toLocaleString('en-US')} 公里，很可能調過表。先確認有沒有抄錯，沒抄錯就不要收。` };
+  const year = months >= 12 ? now / (months / 12) : null;
+  if (year > 30000) return { level: 'ask', title: '每年跑得比較多', say: `平均一年約 ${Math.round(year / 1000) * 1000 / 1e4} 萬公里，可能是營業或長途使用，請問清楚用途。` };
+  if (year != null && year < 3000 && months >= 36) return { level: 'ask', title: '里程偏少', say: `平均一年約 ${Math.round(year / 100) * 100} 公里。可能真的少開，也可能調過表，請對照驗車和保養紀錄。` };
+  return { level: '', title: last != null ? '里程比驗車紀錄多，合理' : '里程', say: `${now.toLocaleString('en-US')} 公里${year != null ? `，平均一年約 ${Math.round(year / 100) * 100} 公里` : ''}。${last == null ? '還沒和驗車紀錄比對。' : ''}` };
+}
+
+/** 要到官方網站查的項目：[代號, 名稱, 說明, 網址, 網站, 要準備, 沒問題的說法, 有問題的說法, 有問題時怎麼辦, 嚴重] */
+export const CHECKS = [
+  ['base', '車籍資料', '核對廠牌、出廠年月、牌照狀態和行照是不是一樣。公路局的「公路監理資料有償利用服務網」用車牌就能查，每筆 2 元。', 'https://www.mvdis.gov.tw/', '監理服務網', '車牌', '和行照一樣', '和行照不一樣', '行照和車籍對不起來，先弄清楚原因再談價錢。', 1],
+  ['lost', '失竊車與失竊車牌', '選牌照種類、輸入車牌。會下載一個小檔案，打開就看得到結果。', 'https://eze8.npa.gov.tw/E82OpendataWebE/veh', '警政署', '車牌', '沒有失竊', '列為失竊', '這台車或車牌列為失竊，不要收，並通知警察。', 1],
+  ['ins', '強制險', '看保險還有沒有效、到哪一天。要請車主在場一起查。', 'https://ecard.cali.org.tw/PPCP_QRY/', '強制險保險證查詢', '車牌、車主證號', '有效', '查不到或已過期', '強制險沒有效力時不能上路，過戶前要先投保。', 0],
+  ['lien', '動產擔保', '車子可能還在分期或已經抵押，沒還清前債權人可以把車取回。請車主附清償證明，或一起到監理所查。', 'https://ppstrq.nat.gov.tw/', '動產擔保公示查詢', '車主資料', '沒有設定', '有設定，還沒塗銷', '車子還有擔保，等債權人塗銷後再付款。', 1],
+  ['fine', '罰單、燃料費與牌照稅', '有欠繳就不能過戶，先講好誰付。', 'https://www.mvdis.gov.tw/', '監理服務網', '車牌、車主證號', '沒有欠繳', '有欠繳', '還有欠繳，繳清才能過戶，先講好誰付。', 0],
+  ['km', '驗車里程', '用「監理服務」App 查最近兩次驗車的里程，再填到左邊比對。出廠未滿五年還沒驗過車，查不到。', 'https://www.thb.gov.tw/News_Content_table.aspx?n=87&s=62360', '公路局說明', '車牌、出廠年月', '里程越來越多', '里程變少', '里程變少就是調過表，不要收。', 1],
+  ['recall', '召回', '看這款車有沒有被召回，請車主附原廠改正紀錄。', 'https://www.car-safety.org.tw/car_safety/SearchCarCycleRecall', '車輛安全資訊網', '廠牌、車型', '沒有，或已改正', '還沒改正', '還有召回沒做，請車主先回原廠免費改正。', 0],
+];
+
+/** 整份報告的結論。done：{代號: 'ok'|'bad'}；extra：車牌與里程看出來的事、名單比對。 */
+export function verdict(done, extra = []) {
+  const bad = CHECKS.filter((c) => done[c[0]] === 'bad'), stop = bad.filter((c) => c[9]).map((c) => c[1]), hard = extra.filter((x) => x.level === 'bad').map((x) => x.title);
+  const n = CHECKS.filter((c) => done[c[0]]).length, left = CHECKS.length - n;
+  const issues = [...bad.map((c) => c[8]), ...extra.filter((x) => x.level).map((x) => `${x.title}。${x.say}`)];
+  const level = stop.length || hard.length ? 'stop' : bad.length || extra.some((x) => x.level) ? 'ask' : left ? 'open' : 'ok';
+  return { level, n, left, issues, title: { stop: '有嚴重問題，先不要收', ask: '有事情要先問清楚', open: n ? '查過的都沒問題，還有項目沒查' : '還沒開始查', ok: '七項都查過，沒有發現問題' }[level] };
+}

@@ -73,6 +73,18 @@ async function loadDirs(s) {
 async function load(s) {
   const url = typeof s.url === 'function' ? await s.url() : s.url;
   if (Array.isArray(url)) { const out = []; for (const u of url) { out.push(...await load({ ...s, url: u })); await sleep(500); } return out; }
+  if (s.pages) { // 一次有筆數上限的來源：一頁一頁拿，直到不滿一頁，或整頁都是看過的車牌（官方檔會重複收錄歷次匯入）
+    const out = [], seen = new Set();
+    for (let at = 0; at < 60 * s.pages; at += s.pages) {
+      const u = new URL(url); u.searchParams.set('limit', s.pages); u.searchParams.set('offset', at);
+      const text = (await download(u.href, 120e3)).toString('utf8');
+      let j; try { j = JSON.parse(text); } catch { throw new Error(/每日呼叫API的次數/.test(text) ? '政府 API 今天的次數已用完，額度重置後會自動重抓' : `不是 JSON：${text.slice(0, 80)}`); }
+      const l = Array.isArray(j) ? j : j.records ?? []; const had = seen.size; for (const r of l) seen.add(r[s.key]); out.push(...l);
+      if (l.length < s.pages || seen.size === had) break; await sleep(400);
+    }
+    if (!out.length) throw new Error('沒有任何資料列');
+    return s.slim(out);
+  }
   let buf = await download(url.replace(/ /g, '%20'), 600e3);
   if (s.type === 'factoryzip') {
     const link = parseCsv(buf.toString('utf8'))[0]?.['下載連結'];

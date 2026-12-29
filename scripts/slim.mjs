@@ -87,3 +87,14 @@ export const slimMoto = (rows) => rows.map((r) => carRow(r, yuan(r['重置價格
 export const slimTruck = (rows) => rows.map((r) => { const m = +(/改裝([\d.]+)萬/.exec(r['修改原因'] ?? '')?.[1] ?? 0); return carRow(r, yuan(r['重置價格_金額元新台幣']), m ? `含改裝 ${m} 萬元` : /底盤/.test(r['廠牌型式']) ? '只有底盤，不含車斗或車廂' : ''); }).filter((r) => r[4]);
 export const slimCarBrand = (rows) => rows.map((r) => [r['廠牌代號'], nfkc(r['廠牌名稱'])]).filter((r) => r[0] && r[1]);
 export const slimCarSeries = (rows) => rows.map((r) => [r['廠牌代號'], r['車系代號'], nfkc(r['車系名稱說明'])]).filter((r) => r[0] && r[2]);
+
+/** 有車牌的名單：[車牌, 單位, 車種或廠牌型號, 出廠年月, 日期]。電話、引擎號碼與地址都不留。 */
+export const plateKey = (s) => nfkc(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const MON = { Jan: 1, Feb: 2, Mar: 3, Apr: 4, May: 5, Jun: 6, Jul: 7, Aug: 8, Sep: 9, Oct: 10, Nov: 11, Dec: 12 };
+/** 試算表把「2025-07」存成 25-Jul 或 Jul-25，兩種都還原；看不懂就留空。 */
+export const madeOf = (s) => { const t = String(s ?? '').trim(), m = /^(\d\d)-([A-Z][a-z]{2})$/.exec(t), n = /^([A-Z][a-z]{2})-(\d\d)$/.exec(t), [y, k] = m ? [m[1], m[2]] : n ? [n[2], n[1]] : []; return MON[k] ? `${+y > 80 ? 19 : 20}${y}-${String(MON[k]).padStart(2, '0')}` : ''; };
+/** 同一台車、同一個單位只留最新的一筆。 */
+const plates = (l) => { const m = new Map(); for (const r of l) { if (!/^(?=.*[A-Z])(?=.*\d)[A-Z0-9]{4,8}$/.test(r[0])) continue; const k = `${r[0]}|${r[1]}`, o = m.get(k); if (!o || r[4] > o[4]) m.set(k, r); } return [...m.values()]; };
+export const slimPlateWaste = (rows) => plates(rows.map((r) => [plateKey(r.plateno), nfkc(r.factoryname ?? ''), nfkc(r.vehiclestyle ?? ''), '', String(r.ckeyindate ?? '').slice(0, 10)]));
+export const slimPlateToxic = (rows) => plates(rows.map((r) => [plateKey(r.plateno), nfkc(r.facname ?? ''), nfkc(r.vehiclemodel || r.vehiclestyle || ''), '', /^\d{4}-\d\d-\d\d/.test(r.permitdate ?? '') ? r.permitdate.slice(0, 10) : '']));
+export const slimPlateKid = (rows) => plates(rows.map((r) => [plateKey(r['車牌號碼']), nfkc(r['園名'] ?? ''), nfkc(r['廠牌型號'] ?? ''), madeOf(r['出廠年月']), '']));

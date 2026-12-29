@@ -345,3 +345,7 @@ ul.deals b a{color:var(--ink)}ul.deals b a::after{color:var(--link)}ul.deals b a
 #cf>#cr{flex:1 1 100%;width:100%}
 @media(max-width:760px){html{--bar:50px}header{top:-60px}}
 @media print{header,.tools{position:static}}
+.calc label.first{margin-top:0}.calc label.first+.mute{margin:6px 0 14px}.crep h3{margin:14px 0 0;font-size:15px}.tot2{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}.tot2 .tag{font-size:15px;padding:3px 12px;margin:0}
+.carq select{flex:none;align-self:center;width:150px;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:var(--soft);color:var(--ink);font:inherit;font-size:15px}.carq select.ok{background:var(--good-bg);color:var(--good)}.carq select.bad{background:var(--alert);color:#fff}.carq select option{background:var(--panel);color:var(--ink)}
+@media(max-width:560px){ul.carq>li{flex-direction:column;gap:8px}.carq select{width:100%;font-size:16px}}
+@media print{.carq select{display:none}.carq .tag.paper{display:inline-block!important}}

@@ -5,6 +5,7 @@ import { brandBan } from './lib/brands.js';
 import { totals } from './lib/announce.js';
 import { KINDS, find as findCar, load as loadCars, middle as midOf, monthsOld, priceAt, quotes, range } from './lib/cars.js';
 import { FIELDS, LINES, amount, analyse, conflicts } from './lib/calc.js';
+import { CHECKS, km, plateShow, readKm, readPlate, verdict as carVerdict } from './lib/plate.js';
 import { CREDIT, LEVELS, NEED, STANDARD, rate } from './lib/rating.js';
 import { riskSignals, bigChanges, healthScore, POINTS, COVER, coverOf, isLaw, EV, regInfo, regOk, taxInfo, taxText, ratios, ASK_FOR, askText, MANUAL_CHECKS, courtUrl, LIMITS } from './lib/risk.js';
 import { reconcile } from './lib/reconcile.js';
@@ -373,7 +374,17 @@ const evParts = ([, k, a, b]) => {
 const evRows = (r) => `<ul class="tl">${r.map((e) => { const p = evParts(e); return `<li class="${p[0]?.[0] ?? ''}"><time>${esc(e[0])}</time><div>${p.map(([c, t, d]) => `<p><b class="ev ${c}">${t}</b>${d}</p>`).join('')}</div></li>`; }).join('')}</ul>`;
 const WIDE = ['營業項目', '進出口', '地址', '網站'];
 const facts = (list) => `<dl class="facts">${list.filter((x) => x && x[1]).map(([k, v, sub]) => `<div${WIDE.includes(k) ? ' class="wide"' : ''}><dt>${k}</dt><dd>${v}${sub ? `<span class="sub">${sub}</span>` : ''}</dd></div>`).join('')}</dl>`;
-const from = (...ids) => (!ids.some((x) => src(x)) ? '' : `<p class="sub">來源：${ids.filter((x) => src(x)).map((x) => ext(src(x).page, src(x).name.split('：')[0])).join('、')}</p>`);
+/** 來源連結。一個來源有好幾份檔案時，連到這家公司所在市場的那一份，讀者才對得回原文。 */
+const linksOf = (id, part) => { const x = src(id), t = x.name.split('：')[0], l = x.files ?? [], own = l.filter((f) => f[0] === part); return (own.length ? own : l.some((f) => f[1]) ? l : [['', '', x.page]]).map(([p, k, u]) => ext(u, `${k && !own.length ? k : t}${own.length ? `（${[p, k].filter(Boolean).join('')}）` : ''}`)); };
+const fromOf = (part, ...ids) => (!ids.some((x) => src(x)) ? '' : `<p class="sub">來源：${ids.filter((x) => src(x)).flatMap((x) => linksOf(x, part)).join('、')}</p>`);
+const from = (...ids) => fromOf('', ...ids);
+/** 動產擔保每個市各有一份檔，台南每年一份。 */
+const LIEN_TNN = { 2021: 139900, 2022: 150785, 2023: 163922, 2024: 168956, 2025: 172978, 2026: 176747 };
+const lienFrom = (rows, c) => {
+  const url = new Map(); for (const [d, , , , , , city] of rows) { const y = d.slice(0, 4), t = city === '台南市' ? `${city} ${+y - 1911} 年` : city, f = src('lien')?.files?.find((x) => x[0] === city)?.[2]; url.set(t, city === '台南市' && LIEN_TNN[y] ? `https://data.gov.tw/dataset/${LIEN_TNN[y]}` : f); }
+  const cities = new Set(rows.map((r) => r[6]));
+  return `<p class="sub">來源：${[...url].map(([t, u]) => ext(u, `${t}動產擔保登記清冊`)).join('、')}</p><p class="sub">每個市各有一份檔。下載後搜尋${cities.has('台北市') || cities.has('新北市') ? `統編 ${esc(c.ban)}` : ''}${cities.has('台南市') ? `${cities.size > 1 ? '，台南市搜尋' : ''}公司名稱` : ''}或登記編號${cities.has('台北市') ? '；台北市的日期是民國年，例如 2025-12-05 寫成 1141205' : ''}。</p>`;
+};
 
 /** 商號頁：名稱全國可以重複，不接以名稱比對的裁罰與判決。 */
 function shopPage(s) {
@@ -391,6 +402,7 @@ async function company(id, alive) {
   try { tax = await taxOf(id); } catch { /* 稅籍檔沒載到時，其他資料照常顯示 */ }
   const c = await byId(id);
   if (!alive()) return;
+  const from = (...ids) => fromOf(c.market, ...ids);
   if (!c) { const s = await shopOf(id); if (!alive()) return; return s ? shopPage(s) : home(id.replace(/^n:/, ''), alive); }
   title(c.name); seen.add(c);
   view.innerHTML = `<section class="hero mini wrap">${searchForm()}</section><section class="wrap"><div class="who"><h1>${coName(c.name)}</h1></div><p class="loading">載入中…</p></section>`;
@@ -411,7 +423,7 @@ async function company(id, alive) {
   const g = rec.registry, reg = regInfo(biz.reg), since = c.since || reg?.since || tax?.since, taxSince = !c.since && !reg?.since && !(biz.ev ?? []).some((e) => e[1] & EV.start), ev = biz.ev ?? [];
   const noted = new Set(hs.items.map((x) => x.key)), fines = hs.fines, finesText = `近 12 個月有 ${int(fines)} 筆勞動或環保裁罰`;
   const law = sig.filter((x) => isLaw(x.key)), money1 = sig.filter((x) => !isLaw(x.key)), lawN = law.length + (fines ? 1 : 0);
-  const sigRow = (s) => `<li><time>${esc(s.date)}</time><div>${isLaw(s.key) ? '' : `<span class="tag ${s.level === 'alert' ? 'alert' : 'warn'}">${s.level === 'alert' ? '警示' : '留意'}</span>`}<b>${esc(s.title)}</b><p class="sub">${esc(s.detail)}</p><p class="sub">來源：${ext(src(s.src)?.page, src(s.src)?.name.split('：')[0])}</p></div><span class="num">${noted.has(s.key) && pts(s.key) ? `−${pts(s.key)} 分` : ''}</span></li>`;
+  const sigRow = (s) => `<li><time>${esc(s.date)}</time><div>${isLaw(s.key) ? '' : `<span class="tag ${s.level === 'alert' ? 'alert' : 'warn'}">${s.level === 'alert' ? '警示' : '留意'}</span>`}<b>${esc(s.title)}</b><p class="sub">${esc(s.detail)}</p><p class="sub">來源：${src(s.src) ? linksOf(s.src, c.market).join('、') : ''}</p></div><span class="num">${noted.has(s.key) && pts(s.key) ? `−${pts(s.key)} 分` : ''}</span></li>`;
 
   const alertN = sig.filter((x) => x.level === 'alert').length;
   const found = money1.length, cut = 100 - hs.score, noFin = hs.missing.includes('財務報表'), lack = hs.missing.filter((x) => x !== '財務報表');
@@ -494,7 +506,7 @@ async function company(id, alive) {
     sec('h-osha', '職災', `重大職業災害${n(biz.osha?.length)}`, biz.osha && `<ul class="rows">${biz.osha.map(([d, t, m, w]) => `<li><time>${esc(d)}</time><div>${esc(t)}<p class="sub">${esc(w)}</p></div><span class="num">${m ? `罹災 ${int(m)} 人` : ''}</span></li>`).join('')}</ul>${from('osha')}`, '沒有列名', ['osha']),
     sec('h-bad', '停權', '政府採購停權紀錄', biz.bad && `<ul class="rows">${biz.bad.map(([a, b, why, org, cs]) => `<li><time>${esc(a)}</time><div>${esc(why)}<p class="sub">${esc(cs)}</p><p class="sub">${esc(org)}刊登，停權到 ${esc(b)}</p></div><span></span></li>`).join('')}</ul>${from('pccbad')}`, '目前沒有被停權', ['pccbad']),
     sec('h-fac', '工廠', `工廠登記${n(factories.length)}`, factories.length && more(factories, (r) => `<ul class="rows">${r.map((x) => `<li><time>${esc(x.date || '')}</time><div>${esc(bare(x.name, c.name))}<p class="sub">${esc(x.address)}</p><p class="sub">${[x.no && `登記編號 ${esc(x.no)}`, esc(x.products || x.industry), x.boss && `<span class="nw">負責人 ${esc(x.boss)}</span>`, x.address && map(x.address)].filter(Boolean).join('　')}</p></div><span></span></li>`).join('')}</ul>`, 6) + from('factory'), '沒有生產中的工廠', ['factory']),
-    sec('h-lien', '擔保', `動產擔保登記${n(biz.lien?.length)}`, biz.lien && `<p>${esc(c.name)}是<b>債務人</b>，下面列的是把錢借給它、或把設備分期賣給它的<b>債權人</b>。沒有還錢時，債權人可以取回或拍賣擔保品。</p><p class="mute">這種登記很常見，不計入健檢分數。${biz.lien.some((x) => x[1] >= 0) ? '右邊的金額是登記的擔保額度，不是目前欠款；契約期間通常設得很長，不是還款期限；同一筆債權可能登記好幾次，所以不加總。' : ''}${biz.lien.some((x) => x[1] < 0) ? '台南市的清冊沒有金額、到期與註銷資料，列出的可能已經結清。' : ''}</p>${more(biz.lien, (r) => `<ul class="rows">${r.map(([d, kd, who, amt, start, end, city, no, what, owner, worth]) => `<li><time>${esc(d)}</time><div>${['動產抵押', '附條件買賣', '信託占有'][kd] ?? '動產擔保'}　債權人 ${esc(who)}<p class="sub">${[what && `擔保品 ${esc(what)}`, worth && `登記價值 ${money(worth)}`, owner && `<b class="mid">擔保品是${owner === '個人' ? '個人' : `<a href="#/s/${encodeURIComponent(owner)}">${esc(owner)}</a>`}的，不是這家公司的</b>`].filter(Boolean).join('　')}</p><p class="sub">${[end && `契約期間 ${esc(start)} 到 ${esc(end)}`, `${esc(city)}登記編號 ${esc(no)}`].filter(Boolean).join('　')}</p></div><span class="num">${amt ? money(amt) : ''}</span></li>`).join('')}</ul>`, 6)}${from('lien')}`, lienCity ? `${lienCity}的清冊沒有列名` : '', ['lien']),
+    sec('h-lien', '擔保', `動產擔保登記${n(biz.lien?.length)}`, biz.lien && `<p>${esc(c.name)}是<b>債務人</b>，下面列的是把錢借給它、或把設備分期賣給它的<b>債權人</b>。沒有還錢時，債權人可以取回或拍賣擔保品。</p><p class="mute">這種登記很常見，不計入健檢分數。${biz.lien.some((x) => x[1] >= 0) ? '右邊的金額是登記的擔保額度，不是目前欠款；契約期間通常設得很長，不是還款期限；同一筆債權可能登記好幾次，所以不加總。' : ''}${biz.lien.some((x) => x[1] < 0) ? '台南市的清冊沒有金額、到期與註銷資料，列出的可能已經結清。' : ''}</p>${more(biz.lien, (r) => `<ul class="rows">${r.map(([d, kd, who, amt, start, end, city, no, what, owner, worth]) => `<li><time>${esc(d)}</time><div>${['動產抵押', '附條件買賣', '信託占有'][kd] ?? '動產擔保'}　債權人 ${esc(who)}<p class="sub">${[what && `擔保品 ${esc(what)}`, worth && `登記價值 ${money(worth)}`, owner && `<b class="mid">擔保品是${owner === '個人' ? '個人' : `<a href="#/s/${encodeURIComponent(owner)}">${esc(owner)}</a>`}的，不是這家公司的</b>`].filter(Boolean).join('　')}</p><p class="sub">${[end && `契約期間 ${esc(start)} 到 ${esc(end)}`, `${esc(city)}登記編號 ${esc(no)}`].filter(Boolean).join('　')}</p></div><span class="num">${amt ? money(amt) : ''}</span></li>`).join('')}</ul>`, 6)}${lienFrom(biz.lien, c)}`, lienCity ? `${lienCity}的清冊沒有列名` : '', ['lien']),
     rec.board && sec('h-board', '董監事', `董監事持股（${int(rec.board.rows.length)}）`, `<p class="mute">${esc(rec.board.ym)} 申報。設質是把股票拿去擔保借款。</p>${more(rec.board.rows, (r) => `<ul class="rows found">${r.map(([t, nm, sh, pl]) => `<li><div>${esc(nm)}<p class="sub">${esc(t)}</p></div><span class="num">${!sh && /法人代表人/.test(t) ? '<span class="mute">由法人持股</span>' : `${int(sh)} 股`}${pl ? `<p class="sub mid">設質 ${sh ? `${Math.round((pl / sh) * 100)}%` : `${int(pl)} 股`}</p>` : ''}</span></li>`).join('')}</ul>`, 8)}${from('board')}`),
     !rec.board && dirs?.length && sec('h-board', '董監事', `董監事與${tax.org === '有限公司' ? '出資' : '持股'}（${int(dirs.length)}）`, `<p class="mute">經濟部登記資料，每月更新。${tax.org === '有限公司' ? '金額是登記的出資額。' : '股數是登記時的數字，不一定是現在的持股。'}沒有當董監事的股東不在裡面。</p>${tax.org === '有限公司' && put && tax.capital >= put ? `<p>名單上的人合計出資 ${money(put)}，占資本額 ${+(put / tax.capital * 100).toFixed(1)}%${put < tax.capital ? '，其餘是其他股東出資' : ''}。</p>` : ''}${more(dirs, (r) => `<ul class="rows found">${r.map((x) => `<li><div>${esc(x.name)}${rep?.[0] === x.name ? ' <span class="tag">代表人</span>' : ''}<p class="sub">${esc(x.title)}${x.corp ? `　代表 <a href="#/s/${encodeURIComponent(x.corp)}">${esc(x.corp)}</a>` : ''}</p></div><span class="num">${tax.org === '有限公司' ? (x.sh ? money(x.sh) : '<span class="mute">沒有登記出資</span>') : `${int(x.sh)} 股`}</span></li>`).join('')}</ul>`, 8)}${from('dirs')}`),
     near && sec('h-near', '同址', `同一地址的其他公司${n(nearN)}`, nearN && `<p class="mute">門牌與樓層都相同的營業中公司。${nearN >= 20 ? '家數很多，常見於商務中心、會計事務所或共用辦公室。' : '可能是關係企業，也可能只是鄰居或前任租客。'}${kin.length ? `<b class="mid">其中 ${int(kin.length)} 家的代表人也同名</b>，很可能是關係企業。` : ''}${mates.length ? `<b class="mid">${int(mates.length)} 家和這家公司在 30 天內先後搬到別區</b>，可以問對方兩邊的關係。` : ''}</p>${more(nearList, (r) => `<ul class="rows found">${r.map(([b, nm, d, rn, mv]) => `<li><div><a href="#/c/${esc(b)}">${esc(nm)}</a><p class="sub">統編 ${esc(b)}${rn && rn === rep?.[0] ? `　<b class="mid">代表人同為 ${esc(rn)}</b>` : ''}</p>${gapOf([b, nm, d, rn, mv]) <= 30 ? `<p class="sub"><b class="mid">${esc(mv)} 也搬到別區</b>，${mv === myMove ? '同一天' : `相差 ${gapOf([b, nm, d, rn, mv])} 天`}</p>` : ''}</div><span class="mute">${d ? `${esc(String(d).slice(0, 7))} 設立` : ''}</span></li>`).join('')}</ul>`, 5)}${nearN > nearList.length ? `<p class="sub">其他公司只列最近設立的 30 家。</p>` : ''}${from('tax', ...(first.length ? ['history'] : []))}`, '沒有其他公司', ['tax']),
@@ -766,29 +778,26 @@ async function calc(ban, alive) {
   paint();
 }
 /** 收車前要查的事：[名稱, 要看什麼, 官方網址, 需要什麼]。 */
-const CARCHECK = [
-  ['失竊車', '結果是「車輛失竊」就不要收。會下載一個小檔案，打開就看得到結果。', 'https://eze8.npa.gov.tw/E82OpendataWebE/veh', '車牌號碼', '警政署失車查詢'],
-  ['動產擔保', '車子可能還在分期或已經抵押，沒還清前債權人可以把車取回。請車主附清償證明，或一起到監理所查。', 'https://ppstrq.nat.gov.tw/', '車主資料', '動產擔保公示查詢'],
-  ['罰單、燃料費與牌照稅', '有欠繳就不能過戶，先講好誰付。', 'https://www.mvdis.gov.tw/', '車主證號與車牌', '監理服務網'],
-  ['驗車里程', '用「監理服務」App 查最近兩次驗車的里程，再和儀表板比。里程變少就是調過表。出廠未滿五年還沒驗過車，查不到。', 'https://www.thb.gov.tw/News_Content_table.aspx?n=87&s=62360', '車牌與出廠年月', '公路局說明'],
-  ['召回', '看這款車有沒有被召回，請車主附原廠改正紀錄。', 'https://www.car-safety.org.tw/car_safety/SearchCarCycleRecall', '廠牌與車型', '車輛安全資訊網'],
-];
 const CARASK = ['行照、新領牌照登記書正本，車主和賣方是同一人', '引擎號碼、車身號碼和行照相同', '原廠或保養廠的維修紀錄', '有沒有出過重大事故或泡過水，寫進合約', '貸款清償證明（曾經分期或抵押的車）', '第三方驗車報告'];
-let carForm = { id: '', ym: '', kind: 0, q: '', ask: '', seen: '' }, carList = null;
+let carForm = { id: '', ym: '', kind: 0, q: '', ask: '', seen: '', plate: '', km: '', km0: '', done: {} }, carList = null;
 async function car(alive) {
-  const [, , id0 = '', ym0 = ''] = location.hash.split('/'), d = await lazy('car/all.json'); if (!alive()) return;
+  const [, , id0 = '', ym0 = ''] = location.hash.split('/'), [d, known] = await Promise.all([lazy('car/all.json'), lazy('car/plates.json').catch(() => null)]); if (!alive()) return;
   carList ??= loadCars(d);
   const byCar = new Map(carList.map((c) => [c.id, c])), s = carForm, now = today(), thisYear = +now.slice(0, 4);
   if (byCar.has(id0)) { if (s.id !== id0) { s.ask = ''; s.seen = ''; s.q = ''; } s.id = id0; s.kind = byCar.get(id0).kind; } else s.id = '';
   if (/^\d{4}-\d{2}$/.test(ym0)) s.ym = ym0;
   const opt = (l, v) => l.map(([k, t]) => `<option value="${k}"${String(k) === String(v) ? ' selected' : ''}>${t}</option>`).join('');
-  view.innerHTML = `<section class="head wrap"><h1>收車檢查</h1><p>選車款和出廠年月，推估大概的車價，再照清單查一遍。</p></section>
+  view.innerHTML = `<section class="head wrap"><h1>收車檢查</h1><p>輸入車牌和車款，自動比對公開名單、推估車價，再把官方查詢結果整理成一份車輛背景報告。</p></section>
     <section class="body calc"><form class="card" id="cf">
+      <label class="wide first">車牌（選填）<input type="text" id="cl" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="例如 ABC-1235" value="${esc(s.plate)}"></label>
+      <p class="mute">只在你的瀏覽器裡比對，不會上傳，也不會存起來。官方沒有免費開放「用車牌查車款」，所以車款和出廠年月請照行照選。</p>
       <div class="deal"><label class="all2">種類<select id="ck">${opt(KINDS.map((t, i) => [i, t]), s.kind)}</select></label>
       <label>出廠年<select id="cy">${opt([['', '選擇'], ...Array.from({ length: 30 }, (_, i) => [thisYear - i, `${thisYear - i} 年`])], s.ym.slice(0, 4))}</select></label>
       <label>出廠月<select id="cm">${opt(Array.from({ length: 12 }, (_, i) => [String(i + 1).padStart(2, '0'), `${i + 1} 月`]), s.ym.slice(5) || '01')}</select></label></div>
       <label class="wide">車款<input type="search" id="cq" autocomplete="off" enterkeyhint="search" placeholder="例如 豐田 altis 豪華" value="${esc(s.q)}"></label>
       <div id="cr" aria-live="polite"></div>
+      <div class="deal"><label>儀表板里程（選填）<input type="text" inputmode="decimal" id="ce" autocomplete="off" placeholder="例如 85000" value="${esc(s.km)}"></label>
+      <label>上次驗車里程（選填）<input type="text" inputmode="decimal" id="cg" autocomplete="off" placeholder="例如 78000" value="${esc(s.km0)}"></label></div>
       <label class="wide">賣方開價（萬元，選填）<input type="text" inputmode="decimal" id="ca" autocomplete="off" placeholder="例如 42" value="${esc(s.ask)}"></label>
       <label class="wide">你查到的行情（萬元，選填）<input type="text" id="cs" autocomplete="off" placeholder="例如 40、43.5、45" value="${esc(s.seen)}"></label>
       <p class="mute">到中古車網站找同年份、同車款、里程相近的車，把幾個價格填進來最準。數字只在你的瀏覽器裡計算，不會上傳。</p>
@@ -799,14 +808,24 @@ async function car(alive) {
     const c = byCar.get(s.id), year = +s.ym.slice(0, 4) || 0, m = s.ym ? monthsOld(s.ym, now) : null, p = c && priceAt(c, year, d.base), q = quotes(s.seen), a = quotes(s.ask), ask = a.ok.length === 1 && !a.bad.length ? a.ok[0] : null, mid = midOf(q.ok);
     const url = c ? `#/car/${c.id}${s.ym ? `/${s.ym}` : ''}` : '#/car'; if (location.hash !== url) { history.replaceState({ seen: 1 }, '', url); here = location.hash; }
     const est = p && m != null && m >= 0 && c.kind === 0 ? range(p.price, m).map((v) => Math.round(v / 1e3) * 1e3) : null;
-    const bad = [...(s.ask && ask == null ? [`開價「${s.ask}」`] : []), ...q.bad.map((x) => `行情「${x}」`)], far = c && year && year < c.from, gone = c && year && year > c.last + 1;
+    const bad = [...(s.ask && ask == null ? [`開價「${s.ask}」`] : []), ...q.bad.map((x) => `行情「${x}」`), ...[s.km, s.km0].filter((x) => x.trim() && km(x) == null).map((x) => `里程「${x}」`)], far = c && year && year < c.from, gone = c && year && year > c.last + 1;
+    const pl = readPlate(s.plate, { kind: s.kind, ym: s.ym }), hit = pl.ok ? known?.p[pl.key] ?? [] : [], run = readKm(km(s.km), km(s.km0), m);
+    const made = hit.map((x) => x[3]).find(Boolean), auto = [...pl.notes, ...hit.map(([i, who, what, mk, date]) => ({ level: 'ask', title: `登記過${known.l[i][0]}`, say: `${who}${what ? `，${what}` : ''}${mk ? `，${mk} 出廠` : ''}${date ? `，資料日期 ${date}` : ''}。特殊用途的車磨耗比較大，請問清楚使用情形。`, src: known.l[i][1] })), ...(made && s.ym && made !== s.ym ? [{ level: 'ask', title: '出廠年月和官方名單不同', say: `名單寫 ${made}，你選的是 ${s.ym}，請對照行照。` }] : []), ...(run ? [run] : [])];
+    const v = carVerdict(s.done, auto), any = pl.ok || v.n || run, tone = { stop: 'alert', ask: 'warn', open: '', ok: 'good' }[v.level];
+    const report = `<div class="crep"><div class="bar"><h2>車輛背景報告</h2><span class="btns">${any || c ? '<button class="plain" data-print>匯出 PDF</button>' : ''}</span></div>
+      ${s.plate.trim() && !pl.ok ? '<p class="note">看不懂這個車牌，請再確認。例如 ABC-1235 或 1235-AB。</p>' : ''}
+      ${!any ? '<p>輸入車牌就會開始比對。下面的項目查完選好結果，也會整理到這裡。</p>' : `<p class="tot2"><span class="tag ${tone}">${v.title}</span><span class="mute">官方項目查了 ${v.n} / ${CHECKS.length} 項</span></p>
+      ${v.issues.length ? `<ol class="asks">${v.issues.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}
+      ${pl.ok ? `<h3>自動比對</h3><ul class="rows calcs">${[...auto.filter((x) => !x.level || x.src).map((x) => [x.title, x.say, x.src]), ...(known ? known.l.map(([t, u, n], i) => (hit.some((h) => h[0] === i) ? null : [t, n ? `${int(n)} 台裡沒有這個車牌。` : '這份名單這次沒有取得，還沒比對。', u])).filter(Boolean) : [['公開名單', '名單暫時下載不到，沒有比對。']])].map(([t, say, u]) => `<li><div><b>${esc(t)}</b><p class="sub">${esc(say)}${u ? `　${ext(u, '來源')}` : ''}</p></div></li>`).join('')}</ul><p class="mute">名單只有特定用途的車，一般自用車不會在裡面。沒有列名，不代表沒有事故、抵押或其他紀錄。</p>` : run && !run.level ? `<p>${esc(run.say)}</p>` : ''}
+      ${v.left ? `<p class="mute">還有 ${v.left} 項沒查，不能當成沒問題。</p>` : ''}`}</div>`;
     const gap = ask && mid ? ask / mid - 1 : null, pc = (x) => `${Math.abs(x * 100).toFixed(0)}%`;
     const verdict = gap != null ? (Math.abs(gap) < 0.05 ? '開價和你查到的行情差不多。' : gap < -0.2 ? `開價比行情的中間值低 ${pc(gap)}。便宜太多，要問清楚原因，特別是事故、泡水和貸款。` : `開價比行情的中間值${gap > 0 ? '高' : '低'} ${pc(gap)}。`)
       : ask && est ? (ask > est[1] ? '開價比推估範圍高。熱門車款常常這樣，請再填幾筆中古車網站的價格比較。' : ask < est[0] ? '開價比推估範圍低，要問清楚原因。' : '開價在推估範圍內。') : '';
-    box.innerHTML = `<div class="paper">${paperHead('收車檢查')}<h1>${c ? esc(full(c)) : '收車檢查'}</h1>${s.ym ? `<p class="mute">${year} 年 ${+s.ym.slice(5)} 月出廠</p>` : ''}</div>
-      <div><div class="bar"><h2>${c ? '大概值多少' : '先選車款'}</h2><span class="btns">${c ? '<button class="plain" data-print>匯出 PDF</button>' : ''}</span></div>
-      ${bad.length ? `<p class="note">看不懂${esc(bad.join('、'))}，先略過。請填萬元，例如 42。</p>` : ''}
-      ${!c ? '<p>輸入廠牌和車名，再從清單點選。選好就會列出新車價和推估範圍。不選車款也可以直接看下面的檢查清單。</p>' : !p ? '<p>這款車沒有價格資料。</p>' : `<div class="figures rev">${[
+    box.innerHTML = `<div class="paper">${paperHead('車輛背景報告')}<h1>${pl.ok ? `${esc(plateShow(pl.key))}　` : ''}${c ? esc(full(c)) : '車輛背景報告'}</h1>${s.ym ? `<p class="mute">${year} 年 ${+s.ym.slice(5)} 月出廠。</p>` : ''}</div>
+      ${report}
+      <div><div class="bar"><h2>${c ? '大概值多少' : '先選車款'}</h2></div>
+      ${bad.length ? `<p class="note">看不懂${esc(bad.join('、'))}，先略過。價格填萬元，例如 42；里程填公里，例如 85000。</p>` : ''}
+      ${!c ? '<p>輸入廠牌和車名，再從清單點選。選好就會列出新車價和推估範圍。不選車款也可以先查背景。</p>' : !p ? '<p>這款車沒有價格資料。</p>' : `<div class="figures rev">${[
     mid && ['你查到的行情', q.ok.length > 1 ? `${wanRange(q.ok[0], q.ok.at(-1))}元` : `${wan(mid)}元`], mid && q.ok.length > 1 && ['行情中間值', `${wan(mid)}元`],
     est && ['用保險折舊推估', `${wanRange(...est)}元`], ask && ['賣方開價', `${wan(ask)}元`], [p.year ? `${p.year} 年新車價` : '新車價', `${wan(p.price)}元`], m >= 0 && m != null && ['車齡', m < 12 ? `${m} 個月` : `${Math.floor(m / 12)} 年${m % 12 ? ` ${m % 12} 個月` : ''}`],
   ].filter(Boolean).map(([t, v]) => `<div><small>${t}</small><b>${v}</b></div>`).join('')}</div>
@@ -814,11 +833,13 @@ async function car(alive) {
       ${c.note ? `<p class="note">${esc(c.note)}。</p>` : ''}${far ? `<p class="note">這款車 ${c.from} 年才有資料，和 ${year} 年出廠的可能不是同一款，請再確認。</p>` : gone ? `<p class="note">這款車最近一次登錄是 ${c.last} 年，${year} 年可能已經停售，請再確認車款。</p>` : year && p.year && !p.exact ? `<p class="mute">沒有 ${year} 年的價格，用最接近的 ${p.year} 年。</p>` : ''}
       ${m >= 120 ? '<p class="note">車齡超過 10 年，車況的影響比年份大，請以實際看車和查到的行情為準。</p>' : ''}
       <p class="mute">${c.kind === 0 ? '推估範圍不是中古車成交價，沒有算進里程、車況和事故。熱門車款常常比較高，冷門車款可能更低。' : `${KINDS[c.kind]}沒有找到可以引用的折舊規則，所以不推估，請填查到的行情比較。`}政府沒有公開中古車成交價。</p>`}</div>
-      <div><h2>收車前要查的事</h2><ul class="rows calcs carq">${CARCHECK.map(([t, say, u, need, site]) => `<li><div><b>${t}</b><p class="sub">${say}</p><p class="sub">要準備：${need}　${ext(u, site)}</p></div></li>`).join('')}</ul></div>
+      <div><h2>到官方網站查，再選結果</h2><p class="mute">這些網站要登入、輸入驗證碼或車主證號，本站不能代查。點連結時會先幫你複製車牌。</p><ul class="rows calcs carq">${CHECKS.map(([k, t, say, u, site, need, good, no]) => `<li><div><b>${t}</b> <span class="tag paper ${s.done[k] === 'bad' ? 'alert' : s.done[k] ? 'good' : ''}">${s.done[k] === 'bad' ? no : s.done[k] ? good : '還沒查'}</span><p class="sub">${say}</p><p class="sub">要準備：${need}　<a href="${esc(u)}" target="_blank" rel="noopener" data-go>${site}</a></p></div><select data-res="${k}" aria-label="${t}的結果"${s.done[k] ? ` class="${s.done[k]}"` : ''}>${opt([['', '還沒查'], ['ok', good], ['bad', no]], s.done[k] ?? '')}</select></li>`).join('')}</ul></div>
       <div><h2>請賣方提供</h2><ul>${CARASK.map((x) => `<li>${x}</li>`).join('')}</ul><p class="mute">賣方是車行或公司的話，<a href="#/">先查這家公司</a>有沒有裁罰、判決或停業。</p></div>
       <div><h2>怎麼算的</h2><p>新車價是保險業共用的「重置價格」，由保險事業發展中心向車商蒐集，每月更新。同一台車的每個等級、限量版各一筆，停產的也會留著。官方沒有標明停售時間，「有在賣」是從登錄、調價和換款的日期推出來的，可能有出入。推估範圍用車體險條款的折舊：每年減 25%（常見，較低的數字）和每年減 15%（較高的數字），未滿一年按月平均。</p>
       <p class="mute">來源：${ext('https://data.gov.tw/dataset/156804', '汽車重置價格資料')}、${ext('https://www.cathay-ins.com.tw/cathayins/-/media/e6b1d22e426449fc8aed363c16559543.pdf', '25% 折舊條款')}、${ext('https://www.ctbcins.com/uploads/files/86dceea5ea9b49418ca464ce50202cfe.pdf', '15% 折舊條款')}</p></div>`;
     wirePrint();
+    box.querySelectorAll('[data-res]').forEach((e) => { e.onchange = () => { s.done[e.dataset.res] = e.value; paint(); box.querySelector(`[data-res=${e.dataset.res}]`).focus({ preventScroll: true }); }; });
+    box.querySelectorAll('[data-go]').forEach((e) => { e.onclick = () => { if (pl.ok) navigator.clipboard?.writeText(plateShow(pl.key)).catch(() => {}); }; });
   };
   const box = $('cb');
   const pick = (c) => `<div class="chosen"><div><b>${esc(short(c))}</b><p class="sub">${esc([c.brand, c.spec].filter(Boolean).join('　'))}</p>${c.was.length ? `<p class="sub">官方也登記過：${esc([...new Set(c.was)].join('、'))}</p>` : ''}</div><button type="button" class="link" id="cx">換車款</button></div>`;
@@ -844,6 +865,10 @@ async function car(alive) {
   $('ck').onchange = (e) => { fresh(); s.kind = +e.target.value; s.id = ''; search(); paint(); };
   $('cy').onchange = $('cm').onchange = () => { fresh(); s.ym = $('cy').value ? `${$('cy').value}-${$('cm').value}` : ''; search(); paint(); };
   $('cq').oninput = (e) => { s.q = e.target.value; later('q', () => { const had = s.id; s.id = ''; fresh(); search(); if (had) paint(); }); };
+  // 換一台車就重新開始，前一台的查詢結果不能留著。
+  $('cl').oninput = (e) => { const old = readPlate(s.plate).key; s.plate = e.target.value; if (old && readPlate(s.plate).key !== old) s.done = {}; later('p', paint); };
+  $('ce').oninput = (e) => { s.km = e.target.value; later('p', paint); };
+  $('cg').oninput = (e) => { s.km0 = e.target.value; later('p', paint); };
   $('ca').oninput = (e) => { s.ask = e.target.value; later('p', paint); };
   $('cs').oninput = (e) => { s.seen = e.target.value; later('p', paint); };
   search(); paint();

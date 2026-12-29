@@ -1,4 +1,4 @@
-import { slimBad, slimGood, slimOsha, slimTrade, slimCitd, slimMkt, slimOversea, slimNhi, slimLienTpe, slimLienNtp, slimLienTnn, slimBoard, slimRev, slimPub, slimCar, slimMoto, slimTruck, slimCarBrand, slimCarSeries } from './slim.mjs';
+import { slimBad, slimGood, slimOsha, slimTrade, slimCitd, slimMkt, slimOversea, slimNhi, slimLienTpe, slimLienNtp, slimLienTnn, slimBoard, slimRev, slimPub, slimCar, slimMoto, slimTruck, slimCarBrand, slimCarSeries, slimPlateWaste, slimPlateToxic, slimPlateKid } from './slim.mjs';
 import { twDate } from '../site/lib/normalize.js';
 
 // 所有來源。url 為函式時，執行期向 data.gov.tw 查目前的官方下載網址。
@@ -43,14 +43,19 @@ export const FILES = [
   f('co_R', 'listed', 'https://mopsfin.twse.com.tw/opendata/t187ap03_R.csv', 'csv', ds(28568)),
   f('ann_L', 'mops', TWSE + 't187ap04_L', 'json', ds(18415)),
   f('ann_O', 'mops', TPEX + 'mopsfin_t187ap04_O', 'json', ds(18418)),
-  f('bs_L', 'finance', TWSE + 't187ap07_L_ci', 'json', ds(94831)),
-  f('is_L', 'finance', TWSE + 't187ap06_L_ci', 'json', ds(91998)),
-  f('bs_O', 'finance', TPEX + 'mopsfin_t187ap07_O_ci', 'json', ds(91967)),
-  f('is_O', 'finance', TPEX + 'mopsfin_t187ap06_O_ci', 'json', ds(94853)),
+  f('bs_L', 'finance', TWSE + 't187ap07_L_ci', 'json', ds(94831), { label: '資產負債表' }),
+  f('is_L', 'finance', TWSE + 't187ap06_L_ci', 'json', ds(91998), { label: '綜合損益表' }),
+  f('bs_O', 'finance', TPEX + 'mopsfin_t187ap07_O_ci', 'json', ds(91967), { label: '資產負債表' }),
+  f('is_O', 'finance', TPEX + 'mopsfin_t187ap06_O_ci', 'json', ds(94853), { label: '綜合損益表' }),
   f('rev_L', 'revenue', TWSE + 't187ap05_L', 'json', 'https://openapi.twse.com.tw/', { slim: slimRev }),
   f('rev_O', 'revenue', TPEX + 'mopsfin_t187ap05_O', 'json', 'https://www.tpex.org.tw/openapi/', { slim: slimRev }),
   f('rev_P', 'revenue', TWSE + 't187ap05_P', 'json', 'https://openapi.twse.com.tw/', { slim: slimRev }),
   f('pub', 'revenue', TWSE + 't187ap03_P', 'json', 'https://openapi.twse.com.tw/', { slim: slimPub, aux: true }),
+  // 有車牌的官方名單，收車檢查用來比對。環境部一次最多給 1,000 筆，要分頁。
+  f('plate_waste', 'plate', async () => withKey(await fromCatalog(16023, 'JSON'), process.env.MOENV_API_KEY), 'json', ds(16023), { slim: slimPlateWaste, pages: 1000, key: 'plateno', maxAgeH: 24 * 6 }),
+  f('plate_toxic', 'plate', async () => withKey(await fromCatalog(34858, 'JSON'), process.env.MOENV_API_KEY), 'json', ds(34858), { slim: slimPlateToxic, pages: 1000, key: 'plateno', maxAgeH: 24 * 6 }),
+  f('plate_kidA', 'plate', () => fromCatalog(135142, 'CSV'), 'csv', ds(135142), { slim: slimPlateKid, maxAgeH: 24 * 6 }),
+  f('plate_kidD', 'plate', () => fromCatalog(129831, 'CSV'), 'csv', ds(129831), { slim: slimPlateKid, maxAgeH: 24 * 6 }),
   f('car_J01', 'car', TII + 'J01', 'csv', ds(156804), { slim: slimCar }),
   f('car_J02', 'car', TII + 'J02', 'csv', ds(156805), { slim: slimTruck }),
   f('car_J04', 'car', TII + 'J04', 'csv', ds(156806), { slim: slimMoto }),
@@ -92,9 +97,9 @@ export const FILES = [
   f('pcc_good', 'award', 'https://web.pcc.gov.tw/vms/emlm/emlmPublicSearch/queryEMFile/xml', 'xml', ds(6411), { slim: slimGood }),
   f('osha', 'osha', () => allFiles(126835, 'CSV'), 'csv', ds(126835), { slim: slimOsha }),
   f('trade', 'trade', TRADE + '678DFEBC68102C72', 'csv', ds(79641), { slim: slimTrade, maxAgeH: 24 * 6 }),
-  f('sub_citd', 'subsidy', 'https://www.ida.gov.tw/opendata/03/CITD22377_1.csv', 'csv', ds(22377), { slim: slimCitd, maxAgeH: 24 * 6 }),
-  f('sub_mkt', 'subsidy', TRADE + 'F76DE2E5DF89B3E0', 'csv', ds(146650), { slim: slimMkt, maxAgeH: 24 * 6 }),
-  f('sub_oversea', 'subsidy', TRADE + 'DA883A820CCFC8E2', 'csv', ds(179522), { slim: slimOversea, maxAgeH: 24 * 6 }),
+  f('sub_citd', 'subsidy', 'https://www.ida.gov.tw/opendata/03/CITD22377_1.csv', 'csv', ds(22377), { label: '傳統產業技術開發', slim: slimCitd, maxAgeH: 24 * 6 }),
+  f('sub_mkt', 'subsidy', TRADE + 'F76DE2E5DF89B3E0', 'csv', ds(146650), { label: '海外市場開發', slim: slimMkt, maxAgeH: 24 * 6 }),
+  f('sub_oversea', 'subsidy', TRADE + 'DA883A820CCFC8E2', 'csv', ds(179522), { label: '海外市場開發（其他計畫）', slim: slimOversea, maxAgeH: 24 * 6 }),
   f('nhi_close', 'nhi', () => allFiles(26767, 'ODS', nhiYears()), 'ods', ds(26767), { slim: slimNhi, maxAgeH: 24 * 3 }),
   f('lien_A', 'lien', () => fromCatalog(121574, 'CSV'), 'csv', ds(121574), { slim: slimLienTpe }),
   f('lien_F', 'lien', 'https://data.ntpc.gov.tw/api/datasets/5a6fda8d-c383-42de-a309-67df68d85495/csv/file', 'csv', ds(124012), { slim: slimLienNtp }),
@@ -131,6 +136,7 @@ export const GROUPS = [
   { id: 'tax', name: '全國營業（稅籍）登記：營業中、停業、非營業中', agency: '財政部財政資訊中心', page: ds(9400), note: '公司組織的部分。「非營業中」清單每月更新一次。' },
   { id: 'shops', name: '獨資與合夥商號（營業中）', agency: '財政部財政資訊中心', page: ds(9400), note: '只有稅籍資料。商號名稱全國可以重複，所以裁罰、判決等以名稱比對的資料不接到商號。' },
   { id: 'deal', name: '不動產買賣實價登錄（近三年）', agency: '內政部', page: 'https://plvr.land.moi.gov.tw/DownloadOpenData', note: '成交後要過一段時間才會公布，最近一兩個月的筆數會偏少。單獨買賣的車位、租賃與尚未交屋的預售屋不收。官方文字備註可能有人名，只標示「另有文字備註」。' },
+  { id: 'plate', name: '有車牌的官方名單（清運車、毒化物運送車、幼童車）', agency: '環境部、台北市與台南市教育局', page: ds(16023), note: '收車檢查用車牌比對。只有這幾種特定用途的車，一般自用車不會在裡面；查不到不代表沒有紀錄。' },
   { id: 'car', name: '汽車、機車與貨車重置價格', agency: '金管會保險局、保險事業發展中心', page: ds(156804), note: '保險公司算保額用的新車價，由保發中心向車商蒐集，每月更新。不是中古車成交價，也可能和實際新車售價不同。' },
   { id: 'factory', name: '登記工廠名錄', agency: '經濟部產業發展署', page: ds(6569), note: '只收生產中的工廠，已歇業的不在裡面。' },
   { id: 'labor', name: '違反勞動法令事業單位', agency: '勞動部', page: 'https://announcement.mol.gov.tw/', note: '來源沒有統一編號，以公司全名比對。個人商號不列。' },
