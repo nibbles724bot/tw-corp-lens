@@ -96,5 +96,5 @@ export const madeOf = (s) => { const t = String(s ?? '').trim(), m = /^(\d\d)-([
 /** 同一台車、同一個單位只留最新的一筆。 */
 const plates = (l) => { const m = new Map(); for (const r of l) { if (!/^(?=.*[A-Z])(?=.*\d)[A-Z0-9]{4,8}$/.test(r[0])) continue; const k = `${r[0]}|${r[1]}`, o = m.get(k); if (!o || r[4] > o[4]) m.set(k, r); } return [...m.values()]; };
 export const slimPlateWaste = (rows) => plates(rows.map((r) => [plateKey(r.plateno), nfkc(r.factoryname ?? ''), nfkc(r.vehiclestyle ?? ''), '', String(r.ckeyindate ?? '').slice(0, 10)]));
-export const slimPlateToxic = (rows) => plates(rows.map((r) => [plateKey(r.plateno), nfkc(r.facname ?? ''), nfkc(r.vehiclemodel || r.vehiclestyle || ''), '', /^\d{4}-\d\d-\d\d/.test(r.permitdate ?? '') ? r.permitdate.slice(0, 10) : '']));
+export const slimPlateToxic = (rows) => plates(rows.map((r) => [plateKey(r.plateno), nfkc(r.facname ?? ''), nfkc(r.vehiclemodel || r.vehiclestyle || ''), '', /^\d{4}[-/]\d\d[-/]\d\d/.test(r.permitdate ?? '') ? r.permitdate.slice(0, 10).replaceAll('/', '-') : '']));
 export const slimPlateKid = (rows) => plates(rows.map((r) => [plateKey(r['車牌號碼']), nfkc(r['園名'] ?? ''), nfkc(r['廠牌型號'] ?? ''), madeOf(r['出廠年月']), '']));

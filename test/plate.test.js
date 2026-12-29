@@ -34,5 +34,5 @@ test('名單：還原出廠年月；不留電話、地址與引擎號碼；不�
   const r = slimPlateKid([{ 車牌號碼: 'byv-2163', 園名: '甲幼兒園', 廠牌型號: '中華', 出廠年月: 'Oct-24', 引擎號碼: 'ENGINE1', 幼兒園電話: '06' }, { 車牌號碼: '無' }]);
   assert.deepEqual(r, [['BYV2163', '甲幼兒園', '中華', '2024-10', '']]);
   assert.deepEqual(slimPlateWaste([{ plateno: '438-BH', factoryname: '甲', factoryaddress: '乙路', vehiclestyle: '罐式', ckeyindate: '2023-04-19T09:13:33' }]), [['438BH', '甲', '罐式', '', '2023-04-19']]);
-  assert.deepEqual(slimPlateToxic([{ plateno: 'KLA-1235', facname: '甲', vehiclemodel: '曳引車', permitdate: '2024-01-02' }])[0], ['KLA1235', '甲', '曳引車', '', '2024-01-02']);
+  assert.deepEqual(slimPlateToxic([{ plateno: 'KLA-1235', facname: '甲', vehiclemodel: '曳引車', permitdate: '2024/01/02' }])[0], ['KLA1235', '甲', '曳引車', '', '2024-01-02']);
 });

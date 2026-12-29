@@ -52,8 +52,8 @@ export const FILES = [
   f('rev_P', 'revenue', TWSE + 't187ap05_P', 'json', 'https://openapi.twse.com.tw/', { slim: slimRev }),
   f('pub', 'revenue', TWSE + 't187ap03_P', 'json', 'https://openapi.twse.com.tw/', { slim: slimPub, aux: true }),
   // 有車牌的官方名單，收車檢查用來比對。環境部一次最多給 1,000 筆，要分頁。
-  f('plate_waste', 'plate', async () => withKey(await fromCatalog(16023, 'JSON'), process.env.MOENV_API_KEY), 'json', ds(16023), { slim: slimPlateWaste, pages: 1000, key: 'plateno', maxAgeH: 24 * 6 }),
-  f('plate_toxic', 'plate', async () => withKey(await fromCatalog(34858, 'JSON'), process.env.MOENV_API_KEY), 'json', ds(34858), { slim: slimPlateToxic, pages: 1000, key: 'plateno', maxAgeH: 24 * 6 }),
+  f('plate_waste', 'plate', async () => withKey(await fromCatalog(16023, 'JSON'), process.env.MOENV_API_KEY), 'json', ds(16023), { slim: slimPlateWaste, pages: 1000, key: 'plateno', maxAgeH: 24 * 27 }),
+  f('plate_toxic', 'plate', async () => withKey(await fromCatalog(34858, 'JSON'), process.env.MOENV_API_KEY), 'json', ds(34858), { slim: slimPlateToxic, pages: 1000, key: 'plateno', maxAgeH: 24 * 27 }),
   f('plate_kidA', 'plate', () => fromCatalog(135142, 'CSV'), 'csv', ds(135142), { slim: slimPlateKid, maxAgeH: 24 * 6 }),
   f('plate_kidD', 'plate', () => fromCatalog(129831, 'CSV'), 'csv', ds(129831), { slim: slimPlateKid, maxAgeH: 24 * 6 }),
   f('car_J01', 'car', TII + 'J01', 'csv', ds(156804), { slim: slimCar }),
