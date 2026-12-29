@@ -27,6 +27,7 @@ test('結論：沒查的不當成沒問題', () => {
   assert.equal(verdict({}).level, 'open'); assert.equal(verdict({ lost: 'ok' }).level, 'open'); assert.equal(verdict(all('ok')).level, 'ok');
   assert.equal(verdict({ lost: 'bad' }).level, 'stop'); assert.equal(verdict({ fine: 'bad' }).level, 'ask');
   assert.equal(verdict(all('ok'), [{ level: 'bad', title: 'x', say: '' }]).level, 'stop'); assert.equal(verdict(all('ok'), [{ level: '', title: 'x', say: '' }]).level, 'ok');
+  const noKm = all('ok'); delete noKm.km; assert.equal(verdict(noKm).level, 'open'); assert.equal(verdict(noKm, [], ['km']).level, 'ok'); assert.equal(verdict({ ...all('ok'), km: 'bad' }, [], ['km']).level, 'ok', '不用查的項目不影響結論');
   assert.ok(CHECKS.every((c) => c.length === 10 && /^https:/.test(c[3])));
 });
 test('名單：還原出廠年月；不留電話、地址與引擎號碼；不是車牌的不收', () => {

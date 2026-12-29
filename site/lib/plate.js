@@ -47,10 +47,10 @@ export const CHECKS = [
 ];
 
 /** 整份報告的結論。done：{代號: 'ok'|'bad'}；extra：車牌與里程看出來的事、名單比對。 */
-export function verdict(done, extra = []) {
-  const bad = CHECKS.filter((c) => done[c[0]] === 'bad'), stop = bad.filter((c) => c[9]).map((c) => c[1]), hard = extra.filter((x) => x.level === 'bad').map((x) => x.title);
-  const n = CHECKS.filter((c) => done[c[0]]).length, left = CHECKS.length - n;
+export function verdict(done, extra = [], skip = []) {
+  const need = CHECKS.filter((c) => !skip.includes(c[0])), bad = need.filter((c) => done[c[0]] === 'bad'), stop = bad.filter((c) => c[9]).map((c) => c[1]), hard = extra.filter((x) => x.level === 'bad').map((x) => x.title);
+  const n = need.filter((c) => done[c[0]]).length, left = need.length - n;
   const issues = [...bad.map((c) => c[8]), ...extra.filter((x) => x.level).map((x) => `${x.title}。${x.say}`)];
   const level = stop.length || hard.length ? 'stop' : bad.length || extra.some((x) => x.level) ? 'ask' : left ? 'open' : 'ok';
-  return { level, n, left, issues, title: { stop: '有嚴重問題，先不要收', ask: '有事情要先問清楚', open: n ? '查過的都沒問題，還有項目沒查' : '還沒開始查', ok: '七項都查過，沒有發現問題' }[level] };
+  return { level, n, left, total: need.length, issues, title: { stop: '有嚴重問題，先不要收', ask: '有事情要先問清楚', open: n ? '查過的都沒問題，還有項目沒查' : '還沒開始查', ok: '該查的都查過，沒有發現問題' }[level] };
 }
