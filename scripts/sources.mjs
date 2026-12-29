@@ -74,6 +74,8 @@ export const FILES = [
   // 經濟部大批檔案由 bulk.mjs 處理。
   f('reg_all', 'reg', null, 'bulk', ds(91681)),
   f('hist_all', 'history', null, 'bulk', ds(6048)),
+  // 每月更新一次，檔案大、傳輸慢。
+  f('dirs', 'dirs', 'https://data.gcis.nat.gov.tw/od/file?oid=7E5201D9-CAD2-494E-8920-5319D66F66A1', 'dircsv', ds(96731), { maxAgeH: 24 * 12 }),
   // 內政部實價登錄由 deals.mjs 處理。
   f('deal', 'deal', null, 'bulk', 'https://plvr.land.moi.gov.tw/DownloadOpenData'),
   f('pcc_bad', 'pccbad', 'https://web.pcc.gov.tw/vms/rvlm/rvlmPublicSearch/queryRVFile/json', 'json', ds(5988), { slim: slimBad }),
@@ -105,6 +107,7 @@ export const GROUPS = [
   { id: 'gcis', name: '公司登記現況（上市櫃與興櫃）', agency: '經濟部商業發展署', page: 'https://findbiz.nat.gov.tw/', note: '每天分批更新。未上市櫃公司看公司登記資料與變更清冊。' },
   { id: 'lien', name: '動產擔保登記（設備抵押、附條件買賣）', agency: '台北市、新北市、台南市政府', page: ds(124012), note: '只有這三個市公開債務人名稱。台北、新北只列還沒到期也沒註銷的；台南沒有金額、到期日與註銷資料，以公司名稱比對。其他縣市與科學園區要到動產擔保公示查詢網站查。' },
   { id: 'board', name: '董監事持股與設質明細', agency: '證交所、櫃買中心', page: ds(22811), note: '只有上市、上櫃與興櫃公司，每月更新。' },
+  { id: 'dirs', name: '全國公司董監事與持股', agency: '經濟部商業發展署', page: ds(96731), note: '每月更新，只收營業中的公司，不含訴訟代理人。沒有當董監事的股東不在裡面。不提供用人名反查公司。' },
   { id: 'reg', name: '公司登記資料：登記狀態與實收資本額', agency: '經濟部商業發展署', page: ds(91681), note: '只含稅籍還在營業的公司，每週更新。不含負責人，也看不出過去曾停業或復業。' },
   { id: 'history', name: '公司設立、變更與解散清冊', agency: '經濟部商業發展署', page: ds(6048), note: '2013 年 2 月起逐月公布。每次變更只列變更後的內容，本站和前一筆比較才知道改了什麼；第一筆沒有前一筆可比。一個月內多次變更只看得到一次。' },
   { id: 'court', name: '法院裁判書（當事人是公司）', agency: '司法院', page: 'https://opendata.judicial.gov.tw/', note: '司法院約晚三個月才整批提供。以公司名稱比對當事人，不含不公開的裁判，也不含改名前的案件；當事人由程式從裁判書開頭抽出，試算時約有 1% 沒抽到；只存案由、字號與稱謂，不存自然人姓名與內文。' },

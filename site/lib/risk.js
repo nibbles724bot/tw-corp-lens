@@ -157,7 +157,7 @@ export const ASK_FOR = [
 export const askText = (name, ban) => `您好，為了評估往來，麻煩提供${name}${ban ? `（統編 ${ban}）` : ''}的以下資料：\n${ASK_FOR.map((a, i) => `${i + 1}. ${a.name}`).join('\n')}\n謝謝。`;
 /** 目前無法自動取得，必須自行查詢的項目。 */
 export const MANUAL_CHECKS = [
-  { byBan: true, name: '董監事、股東出資與停復業註記', why: '商工登記公示資料', url: 'https://findbiz.nat.gov.tw/' },
+  { byBan: true, name: '停復業註記與登記原文', why: '商工登記公示資料。沒有當董監事的股東這裡也查不到，請對方提供股東名冊', url: 'https://findbiz.nat.gov.tw/' },
   { byBan: true, name: '動產擔保（設備抵押、附條件買賣）', why: '本站只收台北、新北、台南，其他縣市到這裡查', url: 'https://ppstrq.nat.gov.tw/' },
   { asked: true, name: '退票與拒絕往來戶', why: '向票據交換所申請', url: 'https://www.twnch.org.tw/' },
   { asked: true, name: '聯徵中心信用紀錄', why: '須取得當事人同意', url: 'https://www.jcic.org.tw/' },

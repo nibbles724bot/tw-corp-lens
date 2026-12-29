@@ -8,7 +8,7 @@ import { reconcile } from './lib/reconcile.js';
 import { lifeData, lifeSvg } from './lib/life.js';
 import { xlsx } from './lib/xlsx.js';
 import { fetchTenders } from './lib/tenders.js';
-import { PING, MIN_DEALS, HOUSE, HOUSE_HINT, LAND, H, G, AGES, noteTexts, roadOf, roadKey, ageOf, summary, pickDeals, halves } from './lib/deals.js';
+import { PING, MIN_DEALS, HOUSE, HOUSE_HINT, LAND, H, G, AGES, noteTexts, roadOf, roadKey, ageOf, floors, summary, pickDeals, halves } from './lib/deals.js';
 
 const view = document.getElementById('view');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]).replace(/[\ue000-\uf8ff\u{f0000}-\u{10ffff}]/gu, '〓'); // 戶政造字沒有字型可顯示，用缺字符號代替，不留空白
@@ -386,6 +386,9 @@ async function company(id, alive) {
   title(c.name); seen.add(c);
   view.innerHTML = `<section class="hero mini wrap">${searchForm()}</section><section class="wrap"><div class="who"><h1>${coName(c.name)}</h1></div><p class="loading">載入中…</p></section>`;
   const room = tax ? roomKey(tax.address) : '';
+  // 董監事與職稱表；沒載到時不影響其他資料，但不能說成沒有。
+  const dirs = src('dirs')?.rows && tax && !tax.status ? await Promise.all([lazy(`dirs/${+id.slice(-3)}.json`), lazy('titles.json')]).then(([d, t]) => (d[id] ?? []).map(([k, name, sh, corp]) => ({ title: /請選擇/.test(t[k]) ? '' : t[k], name, sh, corp: corp ?? '' })), () => null) : null;
+  if (!alive()) return;
   let near = null;
   const peersOf = async () => { const t = await taxOf(c.ban); return t && !t.status && t.capital > 0 && t.since && !/分公司|辦事處/.test(t.org) ? (await lazy('peers.json'))[t.industry] ?? null : null; };
   const [rec, peer] = await Promise.all([recOf(c.id), peersOf().catch(() => null), room && lazy(`room/${roomBucket(room)}.json`).then((x) => { near = x[room] ?? [0, []]; }, () => {}), bizOf(c.ban).then((b) => { biz = b; }, () => { bizOk = false; })]);
@@ -483,6 +486,7 @@ async function company(id, alive) {
     sec('h-fac', '工廠', `工廠登記${n(factories.length)}`, factories.length && more(factories, (r) => `<ul class="rows">${r.map((x) => `<li><time>${esc(x.date || '')}</time><div>${esc(bare(x.name, c.name))}<p class="sub">${esc(x.address)}</p><p class="sub">${[x.no && `登記編號 ${esc(x.no)}`, esc(x.products || x.industry), x.boss && `<span class="nw">負責人 ${esc(x.boss)}</span>`, x.address && map(x.address)].filter(Boolean).join('　')}</p></div><span></span></li>`).join('')}</ul>`, 6) + from('factory'), '沒有生產中的工廠', ['factory']),
     sec('h-lien', '擔保', `動產擔保登記${n(biz.lien?.length)}`, biz.lien && `<p class="mute">用設備借款或分期購買時會辦的登記，很常見，不計入健檢分數。${biz.lien.some((x) => x[1] >= 0) ? '金額是登記的擔保額度，不是目前欠款；同一筆債權可能登記好幾次，所以不加總。' : ''}${biz.lien.some((x) => x[1] < 0) ? '台南市的清冊沒有金額、到期與註銷資料，列出的可能已經結清。' : ''}</p>${more(biz.lien, (r) => `<ul class="rows">${r.map(([d, kd, who, amt, , end, city, no, what]) => `<li><time>${esc(d)}</time><div>${['動產抵押', '附條件買賣', '信託占有'][kd] ?? '動產擔保'}　${esc(who)}<p class="sub">${[what && esc(what), end && `到期 ${esc(end)}`, `${esc(city)}登記編號 ${esc(no)}`].filter(Boolean).join('　')}</p></div><span class="num">${amt ? money(amt) : ''}</span></li>`).join('')}</ul>`, 6)}${from('lien')}`, lienCity ? `${lienCity}的清冊沒有列名` : '', ['lien']),
     rec.board && sec('h-board', '董監事', `董監事持股（${int(rec.board.rows.length)}）`, `<p class="mute">${esc(rec.board.ym)} 申報。設質是把股票拿去擔保借款。</p>${more(rec.board.rows, (r) => `<ul class="rows found">${r.map(([t, nm, sh, pl]) => `<li><div>${esc(nm)}<p class="sub">${esc(t)}</p></div><span class="num">${!sh && /法人代表人/.test(t) ? '<span class="mute">由法人持股</span>' : `${int(sh)} 股`}${pl ? `<p class="sub mid">設質 ${sh ? `${Math.round((pl / sh) * 100)}%` : `${int(pl)} 股`}</p>` : ''}</span></li>`).join('')}</ul>`, 8)}${from('board')}`),
+    !rec.board && dirs?.length && sec('h-board', '董監事', `董監事與${tax.org === '有限公司' ? '出資' : '持股'}（${int(dirs.length)}）`, `<p class="mute">經濟部登記資料，每月更新。${tax.org === '有限公司' ? '金額是登記的出資額。' : '股數是登記時的數字，不一定是現在的持股。'}沒有當董監事的股東不在裡面。</p>${more(dirs, (r) => `<ul class="rows found">${r.map((x) => `<li><div>${esc(x.name)}${rep?.[0] === x.name ? ' <span class="tag">代表人</span>' : ''}<p class="sub">${esc(x.title)}${x.corp ? `　代表 ${esc(x.corp)}` : ''}</p></div><span class="num">${tax.org === '有限公司' ? (x.sh ? money(x.sh) : '<span class="mute">沒有登記出資</span>') : `${int(x.sh)} 股`}</span></li>`).join('')}</ul>`, 8)}${from('dirs')}`),
     near && sec('h-near', '同址', `同一地址的其他公司${n(nearN)}`, nearN && `<p class="mute">門牌與樓層都相同的營業中公司。${nearN >= 20 ? '家數很多，常見於商務中心、會計事務所或共用辦公室。' : '可能是關係企業，也可能只是鄰居或前任租客。'}${kin.length ? `<b class="mid">其中 ${int(kin.length)} 家的代表人也同名</b>，很可能是關係企業。` : ''}${mates.length ? `<b class="mid">${int(mates.length)} 家和這家公司在 30 天內先後搬到別區</b>，可以問對方兩邊的關係。` : ''}</p>${more(nearList, (r) => `<ul class="rows found">${r.map(([b, nm, d, rn, mv]) => `<li><div><a href="#/c/${esc(b)}">${esc(nm)}</a><p class="sub">統編 ${esc(b)}${rn && rn === rep?.[0] ? `　<b class="mid">代表人同為 ${esc(rn)}</b>` : ''}</p>${gapOf([b, nm, d, rn, mv]) <= 30 ? `<p class="sub"><b class="mid">${esc(mv)} 也搬到別區</b>，${mv === myMove ? '同一天' : `相差 ${gapOf([b, nm, d, rn, mv])} 天`}</p>` : ''}</div><span class="mute">${d ? `${esc(String(d).slice(0, 7))} 設立` : ''}</span></li>`).join('')}</ul>`, 5)}${nearN > nearList.length ? `<p class="sub">其他公司只列最近設立的 30 家。</p>` : ''}${from('tax', ...(first.length ? ['history'] : []))}`, '沒有其他公司', ['tax']),
     { hid: 'h-ten', tab: '標案', dyn: 1, html: '<h2 id="h-ten">政府標案</h2><div id="tenders"></div>' },
     sec('h-good', '補助獎勵', `政府補助與獎勵${n(good.length)}`, good.length && more(good, (r) => `<ul class="rows">${r.map(([d, t, w, m]) => `<li><time>${esc(d)}</time><div>${esc(t)}<p class="sub">${esc(w)}</p></div><span class="num">${m ? money(m) : ''}</span></li>`).join('')}</ul>`, 6) + from(...(biz.sub ? ['subsidy'] : []), ...(biz.good ? ['award'] : [])), '沒有列名（SBIR 未納入）', ['subsidy', 'award']),
@@ -657,7 +661,6 @@ const wanRange = (a, b) => { const x = wan(a), y = wan(b), ux = x.split(' ')[1],
 const day = (n) => `${String(n).slice(0, 4)}-${String(n).slice(4, 6)}-${String(n).slice(6)}`;
 const ping = (m2) => +(m2 / PING).toFixed(m2 < 33 ? 2 : 1);
 const yearsAgo = (n) => +today().replace(/-/g, '') - n * 10000;
-const floorNum = (s) => s.replace(/^層$/, '');
 async function deal(alive) {
   const [, , a0 = '', k0 = '', r0 = ''] = location.hash.split('/'), dec = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
   const idx = await lazy('deals.json');
@@ -707,8 +710,8 @@ async function deal(alive) {
     const tile = (cls, t, v, sub) => `<div class="kpi ${cls}"><span>${t}</span><b>${v}</b><p>${sub}</p></div>`;
     const li = (r, reasons) => {
       const extra = noteTexts(r[X.m]).filter((t) => !reasons?.includes(t));
-      const facts = land ? [`${int(ping(r[G.l]))} 坪`, r[G.z], r[G.n] > 1 ? `${r[G.n]} 筆土地合併買賣` : ''] : [`${int(ping(r[H.b]))} 坪`, type === 3 && r[H.l] ? `土地 ${int(ping(r[H.l]))} 坪` : '', r[H.y] ? (ageOf(r) <= 0 ? '新成屋或預售' : `屋齡 ${ageOf(r)} 年`) : '', floorNum(r[H.f]) ? `共 ${floorNum(r[H.f])}` : '', r[H.r] ? r[H.r].replace(/^(\d+)-(\d+)-(\d+)$/, '$1 房 $2 廳 $3 衛') : '', r[H.w], r[H.n] > 1 ? `${r[H.n]} 戶合併買賣` : '', r[H.k] === 1 ? `車位 ${wan(r[H.c])}元另計` : ''];
-      return `<li><time>${day(r[X.d])}</time><div><b>${esc(r[X.a])}</b><p class="sub">${esc(facts.filter(Boolean).join('・'))}</p>${reasons ? `<p class="sub"><span class="tag">不計入</span>${esc(reasons.join('、'))}</p>` : ''}${extra.length ? `<p class="sub">備註：${esc(extra.join('、'))}</p>` : ''}</div><span class="num">${wan(r[X.p])}元${r[X.u] ? `<small>每坪 ${wan(r[X.u] * PING)}元</small>` : ''}</span></li>`;
+      const facts = land ? [`${int(ping(r[G.l]))} 坪`, r[G.z], r[G.n] > 1 ? `${r[G.n]} 筆土地合併買賣` : ''] : [`${int(ping(r[H.b]))} 坪`, type === 3 && r[H.l] ? `土地 ${int(ping(r[H.l]))} 坪` : '', r[H.y] ? (ageOf(r) <= 0 ? '新成屋或預售' : `屋齡 ${ageOf(r)} 年`) : '', floors(r[H.f]) ? `共 ${floors(r[H.f])} 層` : '', r[H.r] ? r[H.r].replace(/^(\d+)-(\d+)-(\d+)$/, '$1 房 $2 廳 $3 衛') : '', r[H.w], r[H.n] > 1 ? `${r[H.n]} 戶合併買賣` : '', r[H.k] === 1 ? `含車位 ${wan(r[H.c])}元` : ''];
+      return `<li><time>${day(r[X.d])}</time><div><b>${esc(r[X.a])}</b><p class="sub fl"><span class="dt">${day(r[X.d])}</span>${facts.filter(Boolean).map((t) => `<span>${esc(t)}</span>`).join('')}</p>${reasons || extra.length ? `<p class="sub nt">${(reasons ?? []).map((t) => `<span class="tag warn">${esc(t)}</span>`).join('')}${extra.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</p>` : ''}</div><span class="num">${wan(r[X.p])}元${r[X.u] ? `<small>每坪 ${wan(r[X.u] * PING)}元</small>` : ''}</span></li>`;
     };
     const list = (l, id, draw) => (l.length ? `<ul class="rows deals">${l.slice(0, 20).map(draw).join('')}</ul>${l.length > 20 ? `<button class="plain" data-more="${id}">再看 ${Math.min(50, l.length - 20)} 筆</button>` : ''}` : '');
     const hv = halves(got.use, land).filter(([, s]) => s.mid), few = !sum.mid;

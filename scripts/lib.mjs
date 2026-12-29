@@ -109,6 +109,20 @@ export async function parseTax(stream, file, shops) {
   if (small) { small.end(); await once(small, 'finish'); }
   return n;
 }
+/** 全國公司董監事 CSV 串流 → 每行一筆 [統編, 職稱, 姓名, 所代表法人, 股數或出資額]；回傳筆數。訴訟代理人不是經營者，不收。 */
+export async function parseDirs(stream, file) {
+  const out = createWriteStream(file); let head, n = 0;
+  for await (const line of createInterface({ input: stream, crlfDelay: Infinity })) {
+    const v = [...line.replace(/^\ufeff/, '').matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,]*))/g)].map((m) => (m[1] != null ? m[1].replace(/""/g, '"') : m[2]).trim());
+    if (!head) { head = v; if (v.join() !== '統一編號,公司名稱,職稱,姓名,所代表法人,持有股份數') throw new Error('董監事檔欄位與預期不同'); continue; }
+    if (v.length !== 6 || !validBan(v[0]) || !v[3] || /訴訟代理/.test(v[2])) continue;
+    n++;
+    if (!out.write(JSON.stringify([v[0], v[2], nfkc(unescapeNum(v[3])), nfkc(unescapeNum(v[4])), +v[5] || 0]) + '\n')) await once(out, 'drain');
+  }
+  out.end(); await once(out, 'finish');
+  return n;
+}
+
 export async function* readTax(id) {
   const f = join(raw, `${id}.ndjson`);
   if (existsSync(f)) for await (const l of createInterface({ input: createReadStream(f) })) yield JSON.parse(l);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dealRow, plan, issuesAfter, rocNum } from '../scripts/deals.mjs';
-import { H, G, PING, noteBits, noteTexts, OTHER_TEXT, landType, roadOf, roadKey, skipReasons, summary, pickDeals, halves, ageOf } from '../site/lib/deals.js';
+import { H, G, PING, noteBits, noteTexts, OTHER_TEXT, landType, roadOf, roadKey, skipReasons, summary, pickDeals, halves, ageOf, floors } from '../site/lib/deals.js';
 
 // 欄位與數值取自官方檔案（台北市，115 年第 3 季）
 const base = { 鄉鎮市區: '內湖區', 交易標的: '房地(土地+建物)+車位', 土地位置建物門牌: '臺北市內湖區民權東路六段１２３巷２１弄１號五樓', 土地移轉總面積平方公尺: '21.56', 交易年月日: '1150501', 交易筆棟數: '土地1建物1車位1', 總樓層數: '七層', 建物型態: '華廈(10層含以下有電梯)', 主要用途: '住家用', 建築完成年月: '1150323', 建物移轉總面積平方公尺: '55.95', '建物現況格局-房': '2', '建物現況格局-廳': '1', '建物現況格局-衛': '1', 總價元: '17760000', 單價元平方公尺: '376482', 車位移轉總面積平方公尺: '13.77', 車位總價元: '1880000', 備註: '', 編號: 'A1', 電梯: '有' };
@@ -54,6 +54,7 @@ test('筆數太少不給數字；中間值與範圍正確', () => {
   assert.deepEqual(halves(p.use).map((x) => [x[0], x[1].n]), [['2026 上半年', 1], ['2026 下半年', 1]]);
   assert.ok(Math.abs(PING - 3.305785) < 1e-9);
 });
+test('樓層國字轉數字', () => assert.deepEqual(['一層', '五層', '十層', '十四層', '二十層', '三十四層', '一百零一層', '一百一十層', '', '全'].map(floors), [1, 5, 10, 14, 20, 34, 101, 110, 0, 0]));
 test('季別與補充檔的期別', () => {
   assert.deepEqual(plan('2026-12-29').slice(0, 5), ['115S4', '115S3', '115S2', '115S1', '114S4']);
   assert.deepEqual(issuesAfter('115S3', '2026-11-11'), ['20261001', '20261011', '20261021', '20261101', '20261111']);

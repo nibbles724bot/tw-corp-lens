@@ -1,7 +1,7 @@
 // 下載官方資料到 .cache/raw，並把需要逐日累積的部分寫進 data/。
 // 用法：npm run fetch            全部
 //       npm run fetch -- ann_L   只抓指定來源
-import { mkdir, readFile, writeFile, rename, rm, mkdtemp, readdir } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, rename, rm, mkdtemp, readdir, stat } from 'node:fs/promises';
 import { existsSync, createWriteStream, createReadStream } from 'node:fs';
 import { execFile, spawn } from 'node:child_process';
 import { Readable } from 'node:stream';
@@ -13,7 +13,7 @@ import { FILES } from './sources.mjs';
 import { odsRows } from './slim.mjs';
 import { syncBulk } from './bulk.mjs';
 import { syncDeals } from './deals.mjs';
-import { parseCsv, normalizeAnn, listedBans, readRaw, parseTax } from './lib.mjs';
+import { parseCsv, normalizeAnn, listedBans, readRaw, parseTax, parseDirs } from './lib.mjs';
 import { parseAnnouncement } from '../site/lib/announce.js';
 import { twDate } from '../site/lib/normalize.js';
 import { groupBy } from '../site/lib/search.js';
@@ -49,6 +49,22 @@ async function loadTax(s) {
     if (n < 1000 || n < (status[s.id]?.rows ?? 0) / 2) throw new Error(`公司筆數異常：${n}`);
     await rename(out, join(raw, `${s.id}.ndjson`));
     if (s.shops) await rename(`${out}.shops`, join(raw, 'shops.ndjson'));
+    return n;
+  } finally { await rm(dir, { recursive: true, force: true }); }
+}
+
+/** 董監事整批檔約 120 MB，對方傳得很慢；長度不足就當成中斷，不拿半個檔來用。 */
+async function loadDirs(s) {
+  const dir = await mkdtemp(join(tmpdir(), 'dirs-')), src = join(dir, 'src'), out = join(raw, `${s.id}.tmp`);
+  try {
+    const r = await fetch(s.url, { signal: AbortSignal.timeout(1200e3) }), size = +r.headers.get('content-length');
+    if (!r.ok || /html/.test(r.headers.get('content-type') ?? '')) throw new Error(`HTTP ${r.status}`);
+    await pipeline(Readable.fromWeb(r.body), createWriteStream(src));
+    const got = (await stat(src)).size;
+    if (size && got !== size) throw new Error(`檔案不完整：${got}／${size}`);
+    const n = await parseDirs(createReadStream(src), out);
+    if (n < 500000 || n < (status[s.id]?.rows ?? 0) * 0.8) throw new Error(`董監事筆數異常：${n}`);
+    await rename(out, join(raw, `${s.id}.ndjson`));
     return n;
   } finally { await rm(dir, { recursive: true, force: true }); }
 }
@@ -91,10 +107,10 @@ async function run(s) {
   let err;
   for (let i = 0; i < 4; i++) {
     try {
-      if (s.group === 'tax') {
-        const n = await loadTax(s);
+      if (s.group === 'tax' || s.group === 'dirs') {
+        const n = await (s.group === 'dirs' ? loadDirs(s) : loadTax(s));
         status[s.id] = { ok: true, rows: n, fetchedAt: new Date().toISOString() };
-        return console.log(`ok   ${s.id} ${n} 家 ${((Date.now() - t) / 1000).toFixed(1)}s`);
+        return console.log(`ok   ${s.id} ${n} ${s.group === 'dirs' ? '筆' : '家'} ${((Date.now() - t) / 1000).toFixed(1)}s`);
       }
       const rows = await load(s);
       // 筆數突然少掉一半以上，多半是來源出錯；保留舊檔。每日公告與逐月清冊的筆數本來就會變動，不檢查。
@@ -105,7 +121,8 @@ async function run(s) {
       status[s.id] = { ok: true, rows: rows.length, fetchedAt: new Date().toISOString() };
       console.log(`ok   ${s.id} ${rows.length} 筆 ${((Date.now() - t) / 1000).toFixed(1)}s`);
       return;
-    } catch (e) { err = e; if (/防護|不是 JSON|次數已用完|HTTP 4/.test(e.message)) break; if (i < 3) await sleep(5000 * (i + 1)); }
+    } catch (e) { err = e; if (s.group === 'dirs' && Date.now() - t > 300e3) break; // 一次要好幾分鐘，重試會拖過整次更新的時限
+      if (/防護|不是 JSON|次數已用完|HTTP 4/.test(e.message)) break; if (i < 3) await sleep(5000 * (i + 1)); }
   }
   status[s.id] = { ...status[s.id], ok: false, error: String(err.message) };
   console.log(`FAIL ${s.id} ${err.message}`);

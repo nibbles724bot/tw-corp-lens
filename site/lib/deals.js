@@ -75,6 +75,14 @@ export function roadOf(addr, land) {
 /** 使用者輸入的路名：去掉縣市區與空白，統一全形半形與「臺」。 */
 export const roadKey = (s, area = '') => { let t = nfkc(s).replace(/\s/g, ''); const c = nfkc(area); if (c && t.startsWith(c)) t = t.slice(c.length); return t.replace(/^.{2}[縣市](?:.{1,3}?[區鄉鎮市])?(?=.)/, (x) => (/[路街道段]/.test(x) ? x : '')).replace(/(\d+)段/, (_, n) => ('一二三四五六七八九'[n - 1] ?? n) + '段'); };
 
+/** 「十四層」→ 14；看不懂的回傳 0。 */
+export function floors(s) {
+  const m = /^([一二三四五六七八九]?)(百?)([一二三四五六七八九零]?)(十?)([一二三四五六七八九]?)層$/.exec(s ?? ''); if (!m) return 0;
+  const v = (x) => ' 一二三四五六七八九'.indexOf(x || ' '), [, a, h, b, t, c] = m;
+  if (h) return (v(a) || 1) * 100 + (t ? (b && b !== '零' ? v(b) : 1) * 10 : 0) + (c ? v(c) : !t && b && b !== '零' ? v(b) : 0);
+  return t ? (v(a) || v(b) || 1) * 10 + v(c) : v(a) || v(c);
+}
+
 /** 成交時的屋齡（年）；沒有完工年月就是 null，完工前就賣掉的是負數或 0。 */
 export const ageOf = (r) => (r[H.y] ? Math.floor(r[H.d] / 1e4) - Math.floor(r[H.y] / 100) : null);
 export const AGES = [['不限', () => true], ['預售與 5 年內', (a) => a != null && a <= 5], ['6–20 年', (a) => a > 5 && a <= 20], ['21–40 年', (a) => a > 20 && a <= 40], ['超過 40 年', (a) => a > 40]];

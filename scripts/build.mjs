@@ -339,6 +339,22 @@ await each((i) => write(`room/${i}.json`, roomShard[i]));
 console.log(`和別家公司同一門牌樓層的公司 ${shared}，其中代表人也同名 ${kin}，30 天內先後搬到別區 ${together}`);
 const bizShard = Array.from({ length: 1000 }, () => []);
 for (const [ban, b] of biz) if (tax.has(ban) || cos.has(ban)) bizShard[+ban.slice(-3)].push(`${JSON.stringify(ban)}:${JSON.stringify(b)}`);
+// 董監事：只收營業中的公司；同一人同職稱重複列的只留一筆。職稱存編號。
+{
+  const shard = Array.from({ length: 1000 }, () => new Map()), T = [], tNo = new Map(); let n = 0, same = 0, cmp = 0;
+  for await (const [ban, t, name, corp, sh] of readTax('dirs')) {
+    if (!tax.has(ban) || tax.get(ban)[6]) continue;
+    if (!tNo.has(t)) { tNo.set(t, T.length); T.push(t); }
+    const m = shard[+ban.slice(-3)], l = m.get(ban) ?? m.set(ban, []).get(ban), row = [tNo.get(t), name, sh, ...(corp ? [corp] : [])];
+    if (!l.some((x) => x.join() === row.join())) { l.push(row); n++; }
+  }
+  let firms = 0;
+  await mkdir(join(out, 'dirs'), { recursive: true });
+  for (const m of shard) for (const [ban, l] of m) { firms++; const rep = hist.rep.get(ban)?.[0]; if (rep) { cmp++; if (l.some((x) => x[1] === rep)) same++; } }
+  await each((i) => put(`dirs/${i}.json`, JSON.stringify(Object.fromEntries(shard[i]))));
+  await write('titles.json', T);
+  console.log(`董監事 ${n} 筆、${firms} 家；代表人在名單裡的 ${same}／${cmp}`);
+}
 await mkdir(join(out, 'biz'), { recursive: true });
 await each((i) => put(`biz/${i}.json`, `{${bizShard[i].join(',')}}`));
 console.log(`稅籍公司 ${tax.size}；登記狀態 ${reg.size}；變更紀錄 ${hist.ev.size} 家，從 ${hist.from}；主檔外有訊號 ${flagged}`);
