@@ -4,6 +4,7 @@ import { createResolver, nameBucket, matchNames, shardOf, banIn, groupBy, parseL
 import { brandBan } from './lib/brands.js';
 import { plainCode, toTrad } from './lib/variant.js';
 import { totals } from './lib/announce.js';
+import { place } from './lib/address.js';
 import { KINDS, find as findCar, load as loadCars, middle as midOf, monthsOld, priceAt, quotes, range } from './lib/cars.js';
 import { FIELDS, LINES, amount, analyse, conflicts } from './lib/calc.js';
 import { CHECKS, km, ownerMsg, plateText, readOwner, lostOf, lostUrls, readKm, readPlate, verdict as carVerdict } from './lib/plate.js';
@@ -917,7 +918,7 @@ async function car(alive) {
     let head = '';
     const row = ([t, x]) => { const p = priceAt(x, y, d.base), g = t || `${x.last} 年登錄`, h = g === head ? '' : `<li class="yr">${g}${t ? `（${int(l.filter((e) => e[0] === t).length)}）` : ''}</li>`; head = g; return `${h}<li><button type="button" data-id="${esc(x.id)}"><span>${esc(short(x))}<small>${esc([many && x.brand, x.spec, x.from === x.last ? `${x.from} 年上市` : `${x.from} 年上市，${x.last} 年最後變動`].filter(Boolean).join('　'))}</small></span><b>${p ? `${wan(p.price)}元` : ''}</b></button></li>`; };
     $('cr').innerHTML = !w ? '' : !l.length ? '<p>找不到這個車款。少打幾個字，或換英文車名試試。</p>' : `<p class="mute">${y && !near ? `沒有 ${y} 年前後的車款，先列出其他年份。` : ''}每個等級、限量版各算一款，價格是${y ? ` ${y} 年` : ''}新車價。${y ? '前兩組都可能是你要找的車，請照行照選。' : '先選出廠年，會把那一年最可能在賣的排在前面。'}資料來自${ext('https://data.gov.tw/dataset/156804', '保險事業發展中心')}。</p>
-      <ul class="picks" tabindex="0" aria-label="車款清單">${l.slice(0, shown).map(row).join('')}</ul>
+      ${r.gen ? '<p class="mute">官方資料沒有寫第幾代，請用上市年份分辨。</p>' : ''}<ul class="picks" tabindex="0" aria-label="車款清單">${l.slice(0, shown).map(row).join('')}</ul>
       <p>${l.length > shown ? `<button type="button" class="link" id="cn">再看 ${Math.min(50, l.length - shown)} 款</button>` : ''}${rest && !open ? `<button type="button" class="link" id="cf2">沒有找到？再列其他年份的 ${int(rest)} 款</button>` : ''}</p>`;
     const again = (f) => () => { const at = $('cr').querySelector('.picks').scrollTop; f(); search(); $('cr').querySelector('.picks').scrollTop = at; };
     if ($('cn')) $('cn').onclick = again(() => { shown += 50; });
@@ -982,7 +983,7 @@ async function deal(alive) {
   const dists = () => { const l = all.get(st.city) ?? []; $('dd').innerHTML = `<option value="">${st.city ? '選擇行政區' : '先選縣市'}</option>${opt(l.map(([d]) => [d, d === st.city ? '全市（官方未分區）' : d]), st.dist)}`; $('dd').disabled = !st.city; };
   const paint = async () => {
     const my = ++turn, cell = (all.get(st.city) ?? []).find(([d]) => d === st.dist), land = st.land, X = land ? G : H, area = st.dist === st.city ? st.city : st.city + st.dist;
-    $('drl').textContent = land ? '地段（選填）' : '路名（選填）'; $('dr').placeholder = land ? '例如 光華段' : '例如 中正路'; $('dal').hidden = land;
+    $('drl').textContent = land ? '地段（選填）' : '路名（選填）'; $('dr').placeholder = land ? '例如 光華段' : '路名，或貼上整串地址'; $('dal').hidden = land;
     // 條件都放在網址，重新整理、上一頁或分享給別人時不會跑掉。
     const link = (road, p = 1) => { const q = new URLSearchParams(Object.entries({ y: st.years > 1 && st.years, a: !land && st.age, t: st.type >= 0 && String(st.type), s: +st.size > 0 && st.size, o: st.sort, p: p > 1 && p }).filter((x) => x[1])).toString(); return `#/deal/${encodeURIComponent(area)}/${land ? 'land' : 'house'}${road || q ? `/${encodeURIComponent(road)}` : ''}${q ? `/${q}` : ''}`; };
     // 換了任何條件就回到第一頁；第一次載入用網址帶的頁碼。
@@ -1000,8 +1001,10 @@ async function deal(alive) {
       $('drs').innerHTML = [...n].sort((a, b) => b[1] - a[1]).slice(0, 400).map(([k, v]) => `<option value="${esc(k)}">${v} 筆</option>`).join('');
       box.dataset.area = area + land;
     }
-    const road = roadKey(st.road, area), from = yearsAgo(st.years), base = { land, age: st.age, from }, NAMES = land ? LAND : HOUSE;
-    const near = pickDeals(rows, { ...base, road }), count = NAMES.map((_, t) => near.use.filter((r) => r[X.t] === t).length + near.skip.filter(([r]) => r[X.t] === t).length);
+    const from = yearsAgo(st.years), base = { land, age: st.age, from }, NAMES = land ? LAND : HOUSE;
+    // 門牌多半沒有成交，退一步列同一條路，並在畫面上寫清楚。
+    const said = roadKey(st.road, area), wider = said && roadOf(said, land), some = (r) => { const x = pickDeals(rows, { ...base, road: r }); return x.use.length + x.skip.length ? x : null; }, exact = some(said);
+    const near = exact || (wider && wider !== said && some(wider)) || { use: [], skip: [] }, road = !exact && near.use.length + near.skip.length ? wider : said, count = NAMES.map((_, t) => near.use.filter((r) => r[X.t] === t).length + near.skip.filter(([r]) => r[X.t] === t).length);
     const type = st.type >= 0 && count[st.type] ? st.type : Math.max(0, count.indexOf(Math.max(...(land && count.slice(0, 5).some(Boolean) ? count.slice(0, 5) : count)))); // 土地先看能用的分區，不從道路用地開始
     const only = (l) => ({ use: l.use.filter((r) => r[X.t] === type), skip: l.skip.filter(([r]) => r[X.t] === type) });
     const got = only(near), wide = road ? only(pickDeals(rows, base)).use : null, whole = !land && type === 3; // 透天厝含整塊土地，看總價比每坪準
@@ -1020,15 +1023,15 @@ async function deal(alive) {
     const near2 = size && !whole ? summary(alike(got.use, size, land).map(val)) : null, roads = road || whole ? [] : topRoads(got.use, land);
     const topSkip = [...got.skip.reduce((m, [, w]) => (w.forEach((x) => m.set(x, (m.get(x) ?? 0) + 1)), m), new Map())].sort((a, b) => b[1] - a[1]);
     const pv = (r) => r[X.l && land ? X.l : X.b] / PING, sorted = st.sort === 'like' && !size ? got.use : { hi: () => [...got.use].sort((a, b) => val(b) - val(a)), lo: () => [...got.use].sort((a, b) => val(a) - val(b)), like: () => [...got.use].sort((a, b) => Math.abs(pv(a) - size) - Math.abs(pv(b) - size)) }[st.sort]?.() ?? got.use;
-    box.innerHTML = `<div class="bare figures pick" data-n="${count.filter(Boolean).length}" role="group" aria-label="${land ? '土地分區' : '房屋型態'}">${NAMES.map((t, i) => (count[i] ? `<button data-t="${i}" aria-pressed="${i === type}"${land ? '' : ` title="${HOUSE_HINT[i]}"`}><span>${t === '道路與公共設施' ? '道路公設' : t}</span><b>${int(count[i])}</b></button>` : '')).join('')}</div>
-      ${!near.use.length && !near.skip.length ? `<div><h2>沒有符合的成交紀錄</h2><p>${road ? `「${esc(road)}」在${esc(area)}近 ${st.years} 年沒有符合條件的成交。可以改短路名、清空路名看全區，或把期間拉長。` : '把期間拉長，或把屋齡改成不限再看看。'}</p></div>` : `
+    box.innerHTML = `${road !== said ? `<p class="note">近 ${st.years} 年沒有「${esc(said)}」的成交，改列「${esc(road)}」整條路的。</p>` : ''}<div class="bare figures pick" data-n="${count.filter(Boolean).length}" role="group" aria-label="${land ? '土地分區' : '房屋型態'}">${NAMES.map((t, i) => (count[i] ? `<button data-t="${i}" aria-pressed="${i === type}"${land ? '' : ` title="${HOUSE_HINT[i]}"`}><span>${t === '道路與公共設施' ? '道路公設' : t}</span><b>${int(count[i])}</b></button>` : '')).join('')}</div>
+      ${!near.use.length && !near.skip.length ? `<div><h2>沒有符合的成交紀錄</h2><p>${road ? `「${esc(road)}」在${esc(area)}近 ${st.years} 年沒有符合條件的成交。${idx.cities.some(([, l]) => l.some(([d]) => road.startsWith(d))) ? '好幾個縣市都有同名的區，請先選縣市和行政區。' : '可以改短路名、清空路名看全區，或把期間拉長。'}` : '把期間拉長，或把屋齡改成不限再看看。'}</p></div>` : `
       <div class="paper">${paperHead('成交行情報告')}<h1>${esc(cond)}</h1><p class="mute">資料來源：內政部實價登錄，${esc(idx.to)} 前完成登記的案件。這是別人的成交價，不是估價結果。</p></div>
       <div class="bare kpis">${tile('main', whole ? '總價中間值' : '每坪中間值', few ? '筆數太少' : `${wan(sum.mid)}<small>${u}</small>`, few ? `只有 ${sum.n} 筆可比，少於 ${MIN_DEALS} 筆不給數字` : '一半比這個高，一半比這個低')}
       ${tile('in', whole ? '常見總價' : '每坪常見範圍', few ? '—' : `${wanRange(sum.low, sum.high)}<small>${u}</small>`, few ? '' : '中間一半的成交落在這裡')}
       ${whole && per.mid ? tile('in', '每坪中間值', `${wan(per.mid)}<small>元</small>`, '總價除以建物坪數，已含土地價') : ''}
       ${tile(few ? 'no' : sum.n < 10 ? 'hm' : 'ok', '計入筆數', `${int(sum.n)}<small>筆</small>`, `${got.skip.length ? `另有 ${int(got.skip.length)} 筆不計入，${topSkip.length > 1 ? '最多是' : '原因是'}「${esc(topSkip[0][0])}」` : '沒有排除任何一筆'}${!few && sum.n < 10 ? '，筆數偏少' : ''}`)}
       ${road ? tile('in', whole ? '全區同類總價' : '全區同類每坪', ws.mid ? `${wan(ws.mid)}<small>${u}</small>` : '筆數太少', `${esc(st.dist)}共 ${int(ws.n)} 筆`) : ''}
-      ${est ? tile('in', `${int(size)} 坪換算`, `${wanRange(Math.round(sum.low * size / 1e4) * 1e4, Math.round(sum.high * size / 1e4) * 1e4)}<small>元</small>`, `坪數乘上常見範圍${land ? '' : '，不含車位'}；不是估價`) : ''}
+      ${est ? tile('in', `${int(size)} 坪換算`, `${wanRange(Math.round(sum.low * size / 1e4) * 1e4, Math.round(sum.high * size / 1e4) * 1e4)}<small>元</small>`, `${near2?.n ? `坪數乘上常見範圍${land ? '' : '，不含車位'}；不是估價` : '沒有坪數相近的成交，這個數字參考價值低'}`) : ''}
       ${near2 ? tile('in', '坪數相近的每坪', near2.mid ? `${wan(near2.mid)}<small>元</small>` : '筆數太少', `${int(Math.round(size * 0.7))}～${int(Math.round(size * 1.3))} 坪共 ${int(near2.n)} 筆`) : ''}
       ${land && type === 3 && !few ? tile('in', '每分中間值', `${wan(sum.mid * FEN)}<small>元</small>`, '一分約 293.4 坪') : ''}</div>
       <div><div class="bar"><h2 class="cond">${cond.split('・').map((t) => `<span class="nw">${esc(t)}</span>`).join('・<wbr>')}</h2><span class="btns"><button class="plain" id="dx">下載 Excel</button><button class="plain" data-print>匯出 PDF</button></span></div>
@@ -1067,7 +1070,12 @@ async function deal(alive) {
   $('da').onchange = (e) => { st.age = +e.target.value; paint(); };
   $('dy').onchange = (e) => { st.years = +e.target.value; paint(); };
   let wait; const later = (fn) => { clearTimeout(wait); wait = setTimeout(fn, 300); };
-  $('dr').oninput = (e) => { st.road = e.target.value.trim(); later(paint); };
+  $('dr').oninput = (e) => {
+    // 貼整串地址時，連縣市和行政區一起選好。
+    const p = place(e.target.value, idx.cities, st.city === st.dist ? st.city : st.city + st.dist);
+    st.road = p.road;
+    later(() => { if (p.city && (p.city !== st.city || p.dist !== st.dist)) { Object.assign(st, { city: p.city, dist: p.dist, type: -1 }); $('dc').value = p.city; delete box.dataset.area; dists(); } return paint(); });
+  };
   $('ds').oninput = (e) => { st.size = e.target.value; later(paint); };
   dists(); await paint();
 }
@@ -1157,15 +1165,19 @@ document.querySelector('.skip').onclick = (e) => { e.preventDefault(); view.focu
 // 按「/」直接跳到搜尋框
 addEventListener('keydown', (e) => { if (e.key === '/' && !e.ctrlKey && !e.metaKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) { const q = view.querySelector('input[type=search],textarea'); if (q) { e.preventDefault(); q.focus(); } } });
 // 按上一頁回到搜尋結果或名單時，回到原本的位置；點連結進新頁才從頂端開始。
-const spots = new Map();
+const spots = new Map(), opened = new Map();
+// 記得展開過哪幾段：同樣的標題用第幾個來分。
+const folds = () => { const n = {}; return [...view.querySelectorAll('details')].map((d) => { const t = d.querySelector('summary')?.textContent ?? ''; n[t] = (n[t] ?? 0) + 1; return [`${t}#${n[t]}`, d]; }); };
+view.addEventListener('toggle', (e) => { if (location.hash === here && !e.target.dataset.auto) opened.set(here, new Set(folds().filter(([, d]) => d.open).map(([k]) => k))); }, true);
 let here = location.hash, back = false;
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 addEventListener('scroll', () => { if (location.hash === here) spots.set(here, scrollY); }, { passive: true });
 addEventListener('popstate', () => { back = !!history.state?.seen; });
 addEventListener('hashchange', async () => {
-  const y = back ? spots.get(location.hash) ?? 0 : 0;
+  const y = back ? spots.get(location.hash) ?? 0 : 0, was = back && opened.get(location.hash);
   here = location.hash; back = false; history.replaceState({ seen: 1 }, '');
   scrollTo(0, 0); await render();
+  if (was && location.hash === here) for (const [k, d] of folds()) if (was.has(k)) d.open = true;
   if (y && location.hash === here) scrollTo(0, y); else view.focus({ preventScroll: true });
 });
 document.documentElement.dataset.up = ''; // 告訴 boot.js 程式已經跑起來

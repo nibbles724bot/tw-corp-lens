@@ -14,7 +14,7 @@ export const words = (q) => norm(q).match(/[㐀-鿿]+|[a-z0-9.+-]+/g) ?? [];
 
 /** 一般人的說法 → 官方資料的寫法。官方只登記英文車名，或用另一個中文譯名。 */
 const SAID = [[/馬(?:自達)?\s?([2356])(?!\d)/g, ' mazda$1 '], [/特斯拉/g, 'tesla'], [/丰田/g, '豐田'], [/雷霆/g, 'racing'], [/春天/g, 'primavera'], [/凌志|雷克薩斯/g, 'lexus'], [/寶馬/g, 'bmw'], [/奔馳/g, '賓士'], [/捷豹/g, '積架'], [/路虎/g, '路華'], [/攬勝/g, 'range rover'], [/標緻|標致/g, '寶獅'], [/沃爾沃/g, '富豪'], [/斯巴魯/g, '速霸陸'], [/藍寶堅尼/g, '林寶堅尼'], [/賓利/g, 'bentley'], [/麥拉倫/g, 'mclaren'], [/極致|英菲尼迪/g, 'infiniti'], [/斯柯達/g, 'skoda'],
-  [/凱燕/g, 'cayenne'], [/卡羅拉/g, 'corolla'], [/阿[提鐵]斯|神a(?![a-z])/g, 'altis'], [/冠美麗/g, 'camry'], [/雅力士/g, 'yaris'], [/森林人/g, 'forester'], [/高爾夫/g, 'golf'], [/多瓦悠/g, 'tourneo'], [/喜美|思域/g, 'civic'], [/雅哥/g, 'accord']];
+  [/凱燕/g, 'cayenne'], [/卡羅拉/g, 'corolla'], [/阿[提鐵]斯|神a(?![a-z])/g, 'altis'], [/冠美麗/g, 'camry'], [/雅力士/g, 'yaris'], [/森林人/g, 'forester'], [/高爾夫/g, 'golf'], [/多瓦悠/g, 'tourneo'], [/喜美|思域/g, 'civic'], [/雅哥/g, 'accord'], [/([1-8])\s?系列?/g, '$1xx']];
 /** 這幾個詞在官方名稱裡有不同寫法，有一種對上就算。 */
 const EITHER = { 油電: ['油電', 'hybrid', 'hev', 'e-power'], 柴油: ['柴油', 'diesel', 'tdi', 'hdi', 'dci'], civic: ['civic', '喜美'], accord: ['accord', '雅哥'] };
 /** 不影響是哪一款的詞；整串找不到時才拿掉，因為「2008」也是車名。 */
@@ -22,6 +22,7 @@ const EXTRA = /^(?:(?:19[89]|20[0-3])\d|進口|國產|中古|二手|中古車|�
 const make = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** 一個詞 → [有沒有出現, 是不是完整的一個詞]。英數字之間的空格和橫線可有可無：crv 找得到 CR-V。 */
 function matcher(w) {
+  if (/^[1-8]xx$/.test(w)) { const f = (k) => new RegExp(`(?<![a-z0-9])m?${w[0]}\\d\\d(?!\\d|\\s?(?:hp|kw))`).test(k); return [f, f]; } // 「3 系列」→ 320i、M340i
   const l = (EITHER[w] ?? [w]).map((t) => {
     if (!/^[a-z0-9-]+$/.test(t)) return [(k) => k.includes(t), (k) => k.includes(t)];
     const body = [...t.replace(/-/g, '')].map(make).join('[\\s-]?'), end = /\d$/.test(t) ? '(?!\\.?\\d)' : '(?![a-z])', re = body && new RegExp(`(?<![a-z0-9])${body}${end}`);
@@ -75,6 +76,8 @@ export function priceAt(car, year, base) {
  */
 export function find(list, q, { kind = 0, year = 0 } = {}) {
   const said = SAID.reduce((t, [a, b]) => t.replace(a, (_, n) => ` ${b.replace('$1', n)} `), norm(toTrad(nfkc(q ?? ''))));
+  const GEN = /第?[一二三四五六七八九十\d]+代目?/g;
+  if (GEN.test(said)) { const x = find(list, said.replace(GEN, ' '), { kind, year }); return Object.assign(x, { gen: true }); }
   const w = words(said).flatMap((x) => x.split(/(油電|柴油)/).filter(Boolean)), r = { now: [], prev: [], old: [], later: [] }; if (!w.length) return r;
   const look = (ws) => { const m = ws.map(matcher); return list.filter((c) => c.kind === kind && m.every((x) => x[0](c.key))).map((c) => [c, m.every((x) => x[1](c.key)) ? 0 : 1]); };
   let hit = look(w); const less = w.filter((x) => !EXTRA.test(x)); if (!hit.length && less.length && less.length < w.length) hit = look(less);

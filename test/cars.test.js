@@ -86,3 +86,8 @@ test('照一般人的打法找車：沒打橫線、中文俗名、多打年份�
   assert.deepEqual(f('hyundai tucson'), ['Tucson']); assert.deepEqual(f('本田 civic'), ['新喜美 1.6']); assert.deepEqual(f('現代 喜美'), []);
   assert.deepEqual(f('寶獅 2008'), ['2008 GT']); assert.deepEqual(f('賓士 c300油電'), ['C300 Hybrid']); assert.deepEqual(f('2021'), []);
 });
+test('「3系列」找得到 320i；寫第幾代時照樣找，並註明官方沒有寫', () => {
+  const l = load({ b: ['BMW(德國)', 'YAMAHA山葉(國產)'], s: [''], c: [[0, 0, 0, '1', '320i M Sport', 1, '2020-01', 2020, 2020], [0, 0, 0, '2', '520i', 1, '2020-01', 2020, 2020], [0, 0, 0, '3', 'M340i', 1, '2020-01', 2020, 2020], [0, 0, 0, '5', 'iX3 315hp', 1, '2020-01', 2020, 2020], [1, 1, 0, '4', '勁戰 125', 1, '2016-01', 2016, 2016]] });
+  assert.deepEqual(find(l, 'bmw 3系列').map((c) => c.model).sort(), ['320i M Sport', 'M340i']);
+  const r = search(l, '四代勁戰', { kind: 1 }); assert.equal(r.now.length, 1); assert.equal(r.gen, true); assert.equal(search(l, '勁戰', { kind: 1 }).gen, undefined);
+});
