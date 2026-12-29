@@ -39,7 +39,7 @@ const sumText = (list) => {
 /** 發布時加上的版本號；資料檔跟著用，才不會新程式配到舊資料。 */
 const V = new URL(import.meta.url).search;
 const get = async (p) => {
-  const zipped = /\/|^others/.test(p), r = await fetch(`data/${p}${zipped ? '.gz' : ''}${V}`);
+  const zipped = /\/|^others/.test(p), r = await fetch(`data/${p}${zipped ? '.gz' : ''}${V}`, { signal: AbortSignal.timeout(60e3) });
   if (!r.ok) throw new Error(`${p}：HTTP ${r.status}`);
   if (!zipped) return r.json();
   const b = await r.arrayBuffer(), h = new Uint8Array(b, 0, Math.min(2, b.byteLength));
@@ -49,7 +49,7 @@ const get = async (p) => {
   return JSON.parse(t);
 };
 /** 瀏覽器的英文錯誤訊息改成看得懂的原因。 */
-const why = (e) => (/fetch|network|load failed/i.test(e.message) ? (navigator.onLine === false ? '目前沒有網路' : '網路連線中斷') : e instanceof SyntaxError ? '資料檔不完整' : e instanceof TypeError ? '程式錯誤，不是網路問題' : e.message);
+const why = (e) => (e.name === 'TimeoutError' ? '等了一分鐘還沒下載完，網路可能太慢' : /fetch|network|load failed/i.test(e.message) ? (navigator.onLine === false ? '目前沒有網路' : '網路連線中斷') : e instanceof SyntaxError ? '資料檔不完整' : e instanceof TypeError ? '程式錯誤，不是網路問題' : e.message);
 let db;
 async function load() {
   // 直接寫出每個欄位，比逐欄指定快很多；十多萬家時手機感受得到。
@@ -1122,5 +1122,6 @@ addEventListener('hashchange', async () => {
   scrollTo(0, 0); await render();
   if (y && location.hash === here) scrollTo(0, y); else view.focus({ preventScroll: true });
 });
-history.replaceState({ seen: 1 }, '');
+document.documentElement.dataset.up = ''; // 告訴 boot.js 程式已經跑起來
+history.replaceState({ seen: 1 }, '', location.search ? location.pathname + location.hash : undefined);
 render();
