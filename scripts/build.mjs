@@ -8,6 +8,7 @@ import { readReg, readHistory } from './bulk.mjs';
 import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roomKey, roomBucket, penaltyRemark, areaOf } from '../site/lib/normalize.js';
 import { nameBucket, shardOf, groupBy, monthsAgo } from '../site/lib/search.js';
 import { parseAnnouncement, markDuplicates } from '../site/lib/announce.js';
+import { peerTable } from '../site/lib/peers.js';
 import { riskSignals, healthScore, taxInfo, regOk, ORGS, EV } from '../site/lib/risk.js';
 
 const root = join(import.meta.dirname, '..'), out = join(root, 'site/data');
@@ -252,6 +253,7 @@ for (const [ban, t] of tax) {
 }
 await write('meta.json', { builtAt: new Date().toISOString(), histFrom: hist.from, annFrom: days[0] ?? null, annTo: days.at(-1) ?? null, annDays: days.length, areas: [...areas.keys()], sources });
 await each((i) => Promise.all([writeFile(join(out, `tax/${i}.json`), `{${taxShard[i].join(',')}}`), write(`names/${i}.json`, names[i])]));
+await write('peers.json', peerTable([...tax.values()].filter((t) => !t[6] && !/分公司|辦事處/.test(ORGS[t[4]] ?? t[4])).map((t) => [t[5], t[2], t[3]])));
 // 同一門牌與樓層的營業中公司（不含分公司）。只列兩家以上的，每處最多存 30 家。
 const rooms = new Map();
 for (const [ban, t] of tax) if (!t[6] && !/分公司|辦事處/.test(ORGS[t[4]] ?? t[4])) { const k = roomKey(t[1]); if (k) push(rooms, k, [ban, t[0], t[3] ?? '']); }
