@@ -13,7 +13,7 @@ import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roo
 import { nameBucket, shardOf, groupBy, monthsAgo } from '../site/lib/search.js';
 import { parseAnnouncement, markDuplicates } from '../site/lib/announce.js';
 import { peerTable } from '../site/lib/peers.js';
-import { debtKind, economy, troubledKin } from '../site/lib/economy.js';
+import { debtKind, economy, troubledKin, bandOf, BANDS } from '../site/lib/economy.js';
 import { sectorTable } from './sector.mjs';
 import { riskSignals, running, healthScore, isBranch, taxInfo, regOk, ORGS, EV } from '../site/lib/risk.js';
 
@@ -474,11 +474,12 @@ const cov = await json('data/coverage.json', {});
 const days = [...new Set(Object.values(cov).flat())].sort();
 // 獨資與合夥商號：和公司分開存，查公司時不會被淹沒。
 await mkdir(join(out, 'shops'), { recursive: true }); await mkdir(join(out, 'shopn'), { recursive: true });
-let shopCount = 0; const shopBiz = new Map(), shopIds = new Set(), KEEP = ['lien', 'bad', 'osha', 'good', 'sub', 'trade', 'food', 'foodN', 'fac', 'pen', 'late'], keepOf = (o, l) => Object.fromEntries(l.filter((k) => o[k]).map((k) => [k, o[k]]));
+let shopCount = 0; const shopTrades = new Set(), shopBiz = new Map(), shopIds = new Set(), KEEP = ['lien', 'bad', 'osha', 'good', 'sub', 'trade', 'food', 'foodN', 'fac', 'pen', 'late'], keepOf = (o, l) => Object.fromEntries(l.filter((k) => o[k]).map((k) => [k, o[k]]));
 {
   const a = Array.from({ length: 1000 }, () => []), b = Array.from({ length: 1000 }, () => []), at = (addr) => { const x = areaOf(addr); if (!x) return -1; if (!areas.has(x)) areas.set(x, areas.size); return areas.get(x); };
   for await (const [ban, name, addr, ...r] of readTax('shops')) {
     if (tax.has(ban)) continue;
+    shopTrades.add(r[3]);
     // 商號只收官方有寫統編的紀錄，不用名稱比對。
     shopIds.add(ban); const own = biz.get(ban), kept = own && keepOf(own, KEEP); if (kept && Object.keys(kept).length) shopBiz.set(ban, kept);
     shopCount++; a[+ban.slice(-3)].push(`${JSON.stringify(ban)}:${JSON.stringify([name, tidy(addr), ...r])}`); b[nameBucket(name)].push([ban, name, 0, at(addr)]);
@@ -539,15 +540,16 @@ for (const [ban, t] of tax) {
 await write('meta.json', { builtAt: new Date().toISOString(), histFrom: hist.from, court: court.months.length ? { from: court.months[0], to: court.months.at(-1), n: court.months.length } : null, annFrom: days[0] ?? null, annTo: days.at(-1) ?? null, annDays: days.length, areas: [...areas.keys()], sources });
 await each((i) => Promise.all([put(`tax/${i}.json`, `{${taxShard[i].join(',')}}`), write(`names/${i}.json`, names[i])]));
 {
-  const t = sectorTable(await readRaw('sector'), await readRaw('tsic'), new Set([...tax.values()].filter((x) => !x[6]).map((x) => x[5]).filter(Boolean)));
+  const t = sectorTable(await readRaw('sector'), await readRaw('tsic'), new Set([...[...tax.values()].filter((x) => !x[6]).map((x) => x[5]), ...shopTrades].filter(Boolean)));
   // 各營業項目兩年內解散或停業的比例；兩年前就設立的公司才算，不到 100 家的不列。
-  const from = monthsAgo(twDate(), 24), x = {}, all = [0, 0];
+  const from = monthsAgo(twDate(), 24), x = {}, all = [0, 0], cap = BANDS.map(() => [0, 0]);
   for (const [ban, r] of tax) {
     if (r[8] || /分公司|辦事處/.test(ORGS[r[4]] ?? r[4]) || (r[3] && r[3] >= from)) continue;
     const d = dissolvedAt(ban), stop = r[6] === 1 && r[7]; if ((d && d < from) || (stop && stop < from) || (r[6] === 2 && !d)) continue;
-    const out = d || stop ? 1 : 0, g = (x[r[5]] ??= [0, 0]); g[0]++; g[1] += out; all[0]++; all[1] += out;
+    const out = d || stop ? 1 : 0, g = (x[r[5]] ??= [0, 0, BANDS.map(() => [0, 0])]); for (const v of [g, g[2][bandOf(r[2])], all, cap[bandOf(r[2])]]) { v[0]++; v[1] += out; }
   }
-  if (t) { t.x = { from, all: +((all[1] / all[0]) * 100).toFixed(1), by: Object.fromEntries(Object.entries(x).filter(([k, v]) => k && v[0] >= 100).map(([k, v]) => [k, [v[0], +((v[1] / v[0]) * 100).toFixed(1)]])) }; console.log(`兩年內解散或停業 ${t.x.all}%（${all[0]} 家），${Object.keys(t.x.by).length} 種營業項目`); }
+  const rate = (v) => [v[0], v[0] ? +((v[1] / v[0]) * 100).toFixed(1) : 0];
+  if (t) { t.x = { from, all: rate(all)[1], cap: cap.map(rate), by: Object.fromEntries(Object.entries(x).filter(([k, v]) => k && v[0] >= 100).map(([k, v]) => [k, [...rate(v), v[2].map((y) => (y[0] >= 100 ? rate(y) : 0))]])) }; console.log(`兩年內解散或停業 ${t.x.all}%（${all[0]} 家），${Object.keys(t.x.by).length} 種營業項目`); }
   if (t) { await write('sector.json', t); console.log(`同業行情 ${Object.keys(t.g).length} 個行業，對到 ${Object.keys(t.i).length} 種營業項目，全年用 ${t.y} 年，今年到 ${t.now} 年 ${t.m} 月`); }
 }
 await write('peers.json', peerTable([...tax.values()].filter((t) => !t[6] && !/分公司|辦事處/.test(ORGS[t[4]] ?? t[4])).map((t) => [t[5], t[2], t[3]])));

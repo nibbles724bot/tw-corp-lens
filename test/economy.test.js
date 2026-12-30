@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { debtKind, economy, troubledKin } from '../site/lib/economy.js';
+import { debtKind, economy, troubledKin, bandOf, outlook } from '../site/lib/economy.js';
 import { riskSignals, healthScore, POINTS, CHECKED } from '../site/lib/risk.js';
 import { slimSector, slimTsic, sectorTable } from '../scripts/sector.mjs';
 
@@ -45,4 +45,11 @@ test('同代表人、同門牌的公司付款有問題才牽連，只同名或�
   assert.equal(debtKind('遷讓房屋等'), 3);
   const biz = { reg: ['核准設立', 1, 1, '2000-01-01'], kin: [['1', '甲公司', 2, 0]] };
   assert.equal(healthScore(riskSignals({ biz, today }), { ban: '1', today }).score, 90); assert.equal(economy({ biz, today }).level, 1);
+});
+test('條件相近的公司：先同業同規模，家數不夠才放寬', () => {
+  assert.deepEqual([0, 1e6, 1000001, 3e7, 4e7].map(bandOf), [0, 0, 1, 2, 3]);
+  const x = { all: 14, cap: [[9, 19], [9, 14], [9, 9], [9, 4]], by: { 餐廳: [500, 25, [[200, 29], [150, 23], 0, 0]] } };
+  assert.deepEqual([outlook(x, '餐廳', 1e6).pct, outlook(x, '餐廳', 1e7).pct, outlook(x, '沒有的', 1e7).pct], [29, 25, 9]);
+  assert.deepEqual([outlook(x, '餐廳', 1e6).how, outlook(x, '餐廳', 1e7).how, outlook(x, '沒有的', 1e7).how], ['both', 'trade', 'cap']);
+  assert.equal(outlook(undefined, '餐廳', 1), null);
 });

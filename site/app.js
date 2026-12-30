@@ -1,5 +1,5 @@
 import { rank, middle } from './lib/peers.js';
-import { economy, STRESS } from './lib/economy.js';
+import { economy, outlook, STRESS } from './lib/economy.js';
 import { motherName, isoDate, nameKey, validBan, twDate, twTime, looseKey, roomKey, roomBucket, areaOf, nfkc } from './lib/normalize.js';
 import { createResolver, nameBucket, matchNames, shardOf, banIn, formerOf, groupBy, parseList, monthsAgo, besides, agrees } from './lib/search.js';
 import { brandBan } from './lib/brands.js';
@@ -421,18 +421,27 @@ const peerHtml = (t, [n, caps, dates]) => {
   const c = rank(caps, t.capital), later = dates.filter((x) => x > t.since).length * 5;
   return `<h2 id="h-peer">和同業比</h2><p class="mute">稅籍營業項目同為「${esc(t.industry)}」的營業中公司，共 ${int(n)} 家。</p><ul class="peer">${bar('稅籍資本額', money(t.capital), c, c ? `約比 ${c}% 的同業高` : '在同業最低的 5% 左右', `同業中間值 ${money(middle(caps))}`)}${bar('稅籍登記', `滿 ${years(t.since)} 年`, later, later ? `約比 ${later}% 的同業早登記` : '在同業最晚登記的 5% 左右', `同業中間值滿 ${years(middle(dates))} 年`)}</ul><p class="sub">資本額是登記的數字，不代表營收或實際規模；這項不影響健檢分數。</p>${from('tax')}`;
 };
-/** 未上市櫃公司的經濟狀況：資金壓力、營運跡象、同業行情。 */
-const ecoHtml = (e, t, sec, court) => {
-  const say = `${e.level ? '' : '公開紀錄'}${STRESS[e.level]}`, row = (tag, cls, h, d) => `<li><div><span class="tag ${cls}">${tag}</span><b>${h}</b>${d ? `<p class="sub">${d}</p>` : ''}</div></li>`;
-  const bad = e.bad.map(([k, lv, h, d]) => row(lv === 2 ? '嚴重' : '留意', lv === 2 ? 'alert' : 'warn', h, `${k === 'kin' ? `${d.slice(0, 5).map(([b, t, a, l]) => `<a href="#/c/${esc(b)}">${esc(t)}</a>（${[a && `被追討借款或票據 ${int(a)} 件`, l && `退休金遲繳 ${int(l)} 批`].filter(Boolean).join('、')}）`).join('、')}${d.length > 5 ? '等' : ''}。代表人同名，登記在同一個門牌，很可能是同一位，請向對方確認。` : esc(d)}${/^owe/.test(k) ? '　<button class="link" data-to="h-court">看判決</button>' : k === 'late' ? '　<button class="link" data-to="h-late">看明細</button>' : ''}`)).join('');
-  const good = e.good.map(([k, h, d]) => row('有', 'good', h, k === 'up' ? `${money(d[0])} → ${money(d[1])}` : k === 'fac' ? `${int(d)} 座` : k === 'sub' ? `${int(d)} 次` : k === 'food' ? `${int(d)} 處` : '')).join('');
+/** 稅籍營業項目 → 同業行情；對不到行業時沒有 row，仍可看規模相近的公司。 */
+const sectorFor = async (t) => { if (!t?.industry || t.status) return null; const s = await lazy('sector.json'), k = s.i[t.industry]; return { ...s, row: k ? s.g[k] : null }; };
+/** 同業行情。收掉的比例只有公司的，商號不列。 */
+const mktHtml = (t, sec, shop) => {
   const yuan = (k) => money(k * 1000), city = areaOf(t?.address ?? '').slice(0, 3), up = (v) => (Math.abs(v) < 0.005 ? '差不多' : `${v > 0 ? '多' : '少'} ${Math.abs(v * 100).toFixed(1)}%`);
-  const [name, avg, n, grow1, firms, cities] = sec?.row ?? [];
-  const mkt = sec && `<h3>同業行情 <small>${esc(name)}</small></h3>${facts([['全國平均', `約 ${yuan(avg)}`, `${sec.y} 年每家的年營業額，${int(n)} 家平均，含商號`], [`${city}平均`, cities[city] && `約 ${yuan(cities[city])}`], ['今年景氣', grow1 != null && `<span class="${grow1 < -0.05 ? 'bad' : ''}">比去年同期${up(grow1)}</span>`, `${sec.now} 年 1 到 ${sec.m} 月的行業總營業額`], ['同業家數', firms != null && `比去年同期${up(firms)}`], ['同業兩年內收掉', sec.exit && `<span class="${sec.exit[1] >= sec.x.all * 1.4 ? 'bad' : ''}">${sec.exit[1]}%</span>`, sec.exit && `解散或停業。只算營業項目同為「${esc(t.industry)}」的 ${int(sec.exit[0])} 家公司；各行業合計 ${sec.x.all}%`]])}<p class="sub">這是整個行業的數字，不是這家公司的。平均會被少數大公司拉高。對方說的營業額和行情差很多時，請他用 401 申報書說明。</p>${from('sector')}`;
+  const [name = '', avg, n, grow1, firms, cities = {}] = sec.row ?? [], o = shop ? null : outlook(sec.x, t.industry, t.capital);
+  const like = o && { both: `營業項目同為「${esc(t.industry)}」、資本額也在「${o.band}」`, trade: `營業項目同為「${esc(t.industry)}」`, cap: `資本額同樣在「${o.band}」` }[o.how];
+  if (!sec.row && !o) return '';
+  return `${o ? `<h3>條件相近的公司</h3><p><b class="${o.pct >= o.all * 1.4 ? 'bad' : ''}">${o.pct}%</b> 在兩年內解散或停業，全體公司是 ${o.all}%。</p><p class="sub">${like}的 ${int(o.n)} 家公司。這是同一類公司的整體比例，不是這家公司的預測，不影響健檢分數。</p>` : ''}
+    ${sec.row ? `<h3>同業行情 <small>${esc(name)}</small></h3>${facts([['全國平均', `約 ${yuan(avg)}`, `${sec.y} 年每家的年營業額，${int(n)} 家平均，含商號`], [`${city}平均`, cities[city] && `約 ${yuan(cities[city])}`], ['今年景氣', grow1 != null && `<span class="${grow1 < -0.05 ? 'bad' : ''}">比去年同期${up(grow1)}</span>`, `${sec.now} 年 1 到 ${sec.m} 月的行業總營業額`], ['同業家數', firms != null && `比去年同期${up(firms)}`]])}<p class="sub">這是整個行業的數字，不是這家${shop ? '商號' : '公司'}的。平均會被少數大公司拉高。對方說的營業額和行情差很多時，請他用 401${shop ? '／403' : ''} 申報書說明。</p>${from('sector')}` : ''}`;
+};
+/** 未上市櫃公司與商號的經濟狀況：資金壓力、營運跡象、同業行情。 */
+const ecoHtml = (e, t, sec, court, shop) => {
+  const say = `${e.level ? '' : '公開紀錄'}${STRESS[e.level]}`, row = (tag, cls, h, d) => `<li><div><span class="tag ${cls}">${tag}</span><b>${h}</b>${d ? `<p class="sub">${d}</p>` : ''}</div></li>`;
+  const bad = e.bad.map(([k, lv, h, d]) => row(lv === 2 ? '嚴重' : '留意', lv === 2 ? 'alert' : 'warn', h, `${k === 'kin' ? `${d.slice(0, 5).map(([b, t, a, l]) => `<a href="#/c/${esc(b)}">${esc(t)}</a>（${[a && `被追討借款或票據 ${int(a)} 件`, l && `退休金遲繳 ${int(l)} 批`].filter(Boolean).join('、')}）`).join('、')}${d.length > 5 ? '等' : ''}。代表人同名，登記在同一個門牌，很可能是同一位，請向對方確認。` : esc(d)}${/^owe/.test(k) ? '　<button class="link" data-to="h-court">看判決</button>' : k === 'late' && !shop ? '　<button class="link" data-to="h-late">看明細</button>' : ''}`)).join('');
+  const good = e.good.map(([k, h, d]) => row('有', 'good', h, k === 'up' ? `${money(d[0])} → ${money(d[1])}` : k === 'fac' ? `${int(d)} 座` : k === 'sub' ? `${int(d)} 次` : k === 'food' ? `${int(d)} 處` : '')).join('');
+  const mkt = sec ? mktHtml(t, sec, shop) : '';
   return `<h2 id="h-eco">經濟狀況</h2><p class="mute">看不到財報，所以從公開紀錄找線索，判斷有沒有付不出錢，以及生意有沒有在做。</p>
-    <h3>資金壓力：<span class="${e.level === 2 ? 'bad' : e.level ? 'mid' : ''}">${say}</span></h3>${bad ? `<ul class="rows eco">${bad}</ul>` : `<p class="mute">沒有查到被追討欠款、員工退休金遲繳或停業，同一位代表人、同一個門牌的其他公司也沒有。沒有查到不代表沒有欠錢，銀行借款和退票都不公開。</p>`}
-    ${e.bad.some((x) => x[0] === 'owe0') ? `<p class="sub">回頭驗證過：2024 年被追討借款或票據的公司，到現在有 ${CHECKED.debtOnce[0]}% 到 ${CHECKED.debtMany[0]}% 已解散或停業，全體公司是 ${CHECKED.all[0]}%。被追討不代表一定欠錢，同一筆債也可能有好幾件。</p>` : ''}${court ? '' : '<p class="sub">這次沒有判決資料，看不出有沒有被追討欠款。</p>'}
-    <h3>營運跡象</h3>${good ? `<ul class="rows eco">${good}</ul>` : '<p class="mute">沒有查到增資、工廠、進出口、補助或食品場所。很多服務業本來就不會有這些紀錄。</p>'}${mkt || ''}`;
+    <h3>資金壓力：<span class="${e.level === 2 ? 'bad' : e.level ? 'mid' : ''}">${say}</span></h3>${bad ? `<ul class="rows eco">${bad}</ul>` : `<p class="mute">${shop ? '沒有查到員工退休金遲繳。' : '沒有查到被追討欠款、員工退休金遲繳或停業，同一位代表人、同一個門牌的其他公司也沒有。'}沒有查到不代表沒有欠錢，銀行借款和退票都不公開。</p>`}
+    ${e.bad.some((x) => x[0] === 'owe0') ? `<p class="sub">回頭驗證過：2024 年被追討借款或票據的公司，到現在有 ${CHECKED.debtOnce[0]}% 到 ${CHECKED.debtMany[0]}% 已解散或停業，全體公司是 ${CHECKED.all[0]}%。被追討不代表一定欠錢，同一筆債也可能有好幾件。</p>` : ''}${shop ? '<p class="sub">判決只寫商號名稱，分不出是哪一家，所以看不出有沒有被追討欠款。請到司法院查。</p>' : court ? '' : '<p class="sub">這次沒有判決資料，看不出有沒有被追討欠款。</p>'}
+    <h3>營運跡象</h3>${good ? `<ul class="rows eco">${good}</ul>` : `<p class="mute">沒有查到${shop ? '' : '增資、'}工廠、進出口、補助或食品場所。很多服務業本來就不會有這些紀錄。</p>`}${mkt || ''}`;
 };
 /** 增減幅度；十倍以上改寫成倍數，比百分比好懂。 */
 const grow = (b, a) => (b / a >= 10 ? `${int(Math.round(b / a))} 倍` : `${int(Math.abs(Math.round((b / a - 1) * 100)))}%`);
@@ -496,13 +505,15 @@ const lateHtml = (l, by) => `<p class="mute">以${by}名稱比對。這是遲繳
 /** 總公司頁的分公司清單。紀錄掛在分公司統編底下的，不會算進總公司的件數，所以在這裡標出來。 */
 const branchHtml = ([open, shut, l], name) => `<p>營業中 ${int(open)} 家${shut ? `，停業或已結束 ${int(shut)} 家` : ''}。</p>${l.some((r) => r[5]) ? '<p class="mute">有標記的，紀錄是登記在分公司的統編底下，沒有算進這一頁的件數與分數。</p>' : ''}${more(l, (r) => `<ul class="rows">${r.map(([ban, nm, area, since, st, f]) => `<li><time>${esc(since)}</time><div><b><a href="#/c/${esc(ban)}">${esc(bare(nm, name))}</a></b><p class="sub">統編 ${esc(ban)}${area ? `　${esc(area)}` : ''}${statusTag(st)}</p>${f ? `<p class="sub">${[f[0] && '<b class="bad">政府採購停權中</b>', f[1] && `<b class="bad">重大職災 ${int(f[1])} 件</b>`, f[2] && `動產擔保 ${int(f[2])} 筆`, f[3] && `工廠 ${int(f[3])} 座`].filter(Boolean).join('、')}</p>` : ''}</div><span></span></li>`).join('')}</ul>`, 6)}${open + shut > l.length ? `<p class="mute">只列 ${int(l.length)} 家：先列有紀錄的，再列營業中、最近設立的。</p>` : ''}${from('tax')}`;
 /** 商號頁：名稱全國可以重複，不接以名稱比對的裁罰與判決。 */
-function shopPage(s, biz, fail) {
+function shopPage(s, biz, fail, sec) {
   const co = s.none && s.org === '公司', reg = regInfo(biz.reg), good = goodOf(biz), n = (l) => `（${int(l.length)}）`, had = [biz.pen && [`勞動裁罰${n(biz.pen)}`, `<p class="mute">勞動部名單沒有統編，是用商號名稱加主管縣市比對；同一縣市的商號依法不得同名。</p>${lawPick(biz.pen)}<div id="pl"></div>${from('labor')}`], biz.late && [`勞退滯納${n(biz.late)}`, lateHtml(biz.late, '商號') + from('labor')], biz.lien && [`動產擔保登記${n(biz.lien)}`, lienHtml(biz, s)], biz.bad && ['政府採購停權紀錄', badHtml(biz)], biz.osha && [`重大職業災害${n(biz.osha)}`, oshaHtml(biz)], good.length && [`政府補助與獎勵${n(good)}`, goodHtml(biz, good)], biz.fac && [`工廠登記${n(biz.fac)}`, facHtml(biz.fac, s.name)], biz.food && [`餐飲與食品場所（${int(biz.foodN ?? biz.food.length)}）`, foodHtml(biz)]].filter(Boolean);
+  // 商號的負責人自己負擔債務，同業行情與退休金遲繳一樣能看。
+  const eco = s.none ? '' : ecoHtml(economy({ biz, late: biz.late, factories: biz.fac?.length ?? 0, today: today() }), s, sec, false, true);
   if (co && biz.ev) had.unshift([`登記變更紀錄${n(biz.ev)}`, `<p class="mute">和前一次登記比較得出，只收 ${esc(db.meta.histFrom)} 之後。</p>${more(biz.ev, (r) => evRows(r, biz.nm, s.name), 6)}${from('history')}`]);
   const sum = [biz.pen && `・勞動裁罰 ${int(biz.pen.length)} 筆`, biz.late && `・勞退滯納 ${int(biz.late.length)} 筆`, biz.bad && '・政府採購停權紀錄', biz.osha && `・重大職業災害 ${int(biz.osha.length)} 件`, biz.lien && `・動產擔保 ${int(biz.lien.length)} 筆`].filter(Boolean);
   title(s.name); seen.add(s);
   view.innerHTML = `<section class="hero mini wrap">${searchForm()}</section><section class="wrap">${paperHead(s.none ? '公開紀錄報告' : '商號公開紀錄報告')}<div class="who"><div><h1>${esc(s.name)}</h1><p class="mute">${s.none ? `${esc(s.org ? `${s.org}　` : '')}${s.noName ? '名稱不詳' : `統編 ${esc(s.ban)}`}` : `${esc(s.org)}商號　統編 ${esc(s.ban)}`}</p></div><div class="acts"><button id="copy">複製統編</button><button id="share">分享</button><button data-print>匯出 PDF</button></div></div></section>
-    <section class="body sheet">${lostNote(fail ? ['動產擔保、停權、職災、補助、進出口、工廠與食品登錄'] : [])}${s.none ? `<div><h2>${co ? '稅籍查無' : '只有部分紀錄'}</h2><p>${co ? `經濟部有這家公司的登記紀錄，但財政部的公司稅籍名單裡沒有它${biz.dis || reg && !regOk(reg.status) ? '，公司已經結束' : `。可能還沒辦稅籍、稅籍已經註銷，或是早就結束${reg ? '' : '；公開資料看不出目前是否還在，請用下面的連結查現況'}`}。沒有稅籍就不能正常開統一發票，交易前請先問清楚。` : `這個統編不在財政部的公司稅籍與營業中商號名單裡，但其他官方資料有它的紀錄，列在下面。常見原因是已經歇業的商號，或農會、學校、醫院這類不是公司的單位。`}</p>${facts([['公司登記', reg ? esc(reg.status) : co && !biz.dis ? '現況不明' : ''], ['設立', esc(reg?.since ?? '')], ['資本額', reg?.capital ? money(reg.capital) : ''], ['用過的名稱', biz.nm?.map((x) => `<span class="nw">${esc(x[0])}</span>`).join('<br>')], ['核准解散', esc(biz.dis ?? '')], ['進出口', esc(tradeOf(biz) || '')]])}</div>` : `<div><h2>稅籍資料</h2>${facts([['稅籍', '營業中'], ['設立', esc(s.since)], ['資本額', s.capital ? money(s.capital) : ''], ['統一發票', s.noInvoice ? '免用' : '使用'], ['營業項目', esc(s.industry)], ['進出口', esc(tradeOf(biz) || '')], ['地址', s.address && `${esc(s.address)} ${map(s.address)}${nearDeal(s.address)}`]])}${from('shops')}</div>`}${had.map(([h, x]) => `<div><h2>${h}</h2>${x}</div>`).join('')}
+    <section class="body sheet">${lostNote(fail ? ['動產擔保、停權、職災、補助、進出口、工廠與食品登錄'] : [])}${s.none ? `<div><h2>${co ? '稅籍查無' : '只有部分紀錄'}</h2><p>${co ? `經濟部有這家公司的登記紀錄，但財政部的公司稅籍名單裡沒有它${biz.dis || reg && !regOk(reg.status) ? '，公司已經結束' : `。可能還沒辦稅籍、稅籍已經註銷，或是早就結束${reg ? '' : '；公開資料看不出目前是否還在，請用下面的連結查現況'}`}。沒有稅籍就不能正常開統一發票，交易前請先問清楚。` : `這個統編不在財政部的公司稅籍與營業中商號名單裡，但其他官方資料有它的紀錄，列在下面。常見原因是已經歇業的商號，或農會、學校、醫院這類不是公司的單位。`}</p>${facts([['公司登記', reg ? esc(reg.status) : co && !biz.dis ? '現況不明' : ''], ['設立', esc(reg?.since ?? '')], ['資本額', reg?.capital ? money(reg.capital) : ''], ['用過的名稱', biz.nm?.map((x) => `<span class="nw">${esc(x[0])}</span>`).join('<br>')], ['核准解散', esc(biz.dis ?? '')], ['進出口', esc(tradeOf(biz) || '')]])}</div>` : `<div><h2>稅籍資料</h2>${facts([['稅籍', '營業中'], ['設立', esc(s.since)], ['資本額', s.capital ? money(s.capital) : ''], ['統一發票', s.noInvoice ? '免用' : '使用', s.noInvoice ? '通常是每月營業額不到 20 萬元的小店' : ''], ['營業項目', esc(s.industry)], ['進出口', esc(tradeOf(biz) || '')], ['地址', s.address && `${esc(s.address)} ${map(s.address)}${nearDeal(s.address)}`]])}${from('shops')}</div>${fail ? '' : `<div>${eco}</div>`}`}${had.map(([h, x]) => `<div><h2>${h}</h2>${x}</div>`).join('')}
     ${s.none ? '' : `<div><h2>和公司不一樣的地方</h2><ul><li>${s.org === '有限合夥' ? '有限合夥有法人資格，由普通合夥人負無限責任。' : s.org === '合夥' ? '商號不是法人，合夥財產不夠還債時，由全體合夥人連帶負責。' : '商號不是法人，債務由負責人自己負責。'}</li><li>商號名稱全國可以重複，所以勞動裁罰只列名稱和縣市都對得上、而且只有一家的；判決分不出是哪一家的，不列。也不給健檢分數。</li><li>有寫統編的紀錄（動產擔保、政府採購停權、重大職災、補助、工廠、食品登錄）才會列出。沒有列出不代表沒有紀錄；動產擔保只收台北、新北、台南，其中台南的清冊沒有寫統編，是用商號名稱比對。</li></ul></div>`}
     <div><h2>自己查</h2><ul class="outs">${s.noName ? '' : `<li><a href="${esc(courtUrl(s.name))}" target="_blank" rel="noopener"><b>到司法院查判決</b><span>同名的也會出現，請核對地址或負責人</span></a></li>`}<li><a href="${findbiz}" target="_blank" rel="noopener"><b>到商工登記公示資料查${s.noName ? '名稱與' : ''}負責人</b><span>用統編 ${esc(s.ban)} 查，${s.none ? '「公司」和「商業」都勾選，並包含已歇業的' : '勾選「商業」'}</span></a></li></ul></div></section>`;
   bindSearch(); bindActs(s, () => [`${s.name}（統編 ${s.ban}）`, co ? '稅籍名單查無這家公司' : s.none ? '只有部分官方紀錄' : `${s.org}商號，不評分`, ...sum].join('\n')); bindPen(biz.pen ?? [], s.name);
@@ -516,7 +527,7 @@ async function company(id, alive) {
   const c = await byId(id);
   if (!alive()) return;
   const from = (...ids) => fromOf(c.market, ...ids);
-  if (!c) { const [s, b] = await Promise.all([shopOf(id), bizOf(id).catch(() => null)]); if (!alive()) return; return s ? shopPage(s, b ?? {}, !b) : home(id.replace(/^n:/, ''), alive); }
+  if (!c) { const [s, b] = await Promise.all([shopOf(id), bizOf(id).catch(() => null)]); if (!alive()) return; const sec = s && !s.none ? await sectorFor(s).catch(() => null) : null; if (!alive()) return; return s ? shopPage(s, b ?? {}, !b, sec) : home(id.replace(/^n:/, ''), alive); }
   title(c.name); seen.add(c);
   view.innerHTML = `<section class="hero mini wrap">${searchForm()}</section><section class="wrap"><div class="who"><h1>${coName(c.name)}</h1></div><p class="loading">載入中…</p></section>`;
   const room = tax ? roomKey(tax.address) : '';
@@ -529,7 +540,7 @@ async function company(id, alive) {
   let near = null;
   const peersOf = async () => { const t = await taxOf(c.ban); return t && !t.status && t.capital > 0 && t.since && !/分公司|辦事處/.test(t.org) ? (await lazy('peers.json'))[t.industry] ?? null : null; };
   let mkt = null; // 同業行情，載不到不影響其他段落
-  const sectorOf = async () => { const t = !c.code && await taxOf(c.ban); if (!t || t.status) return; const s = await lazy('sector.json'), k = s.i[t.industry]; if (k) mkt = { ...s, row: s.g[k], exit: s.x?.by[t.industry] }; };
+  const sectorOf = async () => { if (!c.code) mkt = await sectorFor(await taxOf(c.ban)); };
   const [rec, peer] = await Promise.all([recOf(c.id), peersOf().catch(() => { if (!lost.includes('稅籍')) lost.push('同業比較'); return null; }), room && lazy(`room/${roomBucket(room)}.json`).then((x) => { near = x[room] ?? [0, []]; }, () => { lost.push('同一地址的公司'); }), bizOf(c.ban).then((b) => { biz = b; }, () => { bizOk = false; lost.push('公司登記與變更、判決、擔保、職災、停權、商標、食品場所、進出口與補助'); }), sectorOf().catch(() => { if (src('sector')) lost.push('同業行情'); })]);
   const branch = isBranch(tax), head = branch ? await byId(tax.parent).catch(() => null) : null;
   if (!alive()) return;
@@ -870,7 +881,7 @@ const standardHtml = (() => {
     <details><summary>看給分標準</summary><ul class="rows calcs">${STANDARD.flatMap(([, name, , l]) => l.map(([k, t, w, lo, hi, kind]) => `<li><div>${t}<p class="sub">${name}。${doc(k) ?? (kind === 'score' ? '照公司頁的健檢分數換算' : `${u(kind, lo)}${k === 'debt' ? '以上' : '以下'} 0 分，${u(kind, hi)}${kind === 'point' ? '就' : k === 'debt' ? '以下' : '以上'}滿分，中間照比例`)}</p></div><span class="num">${w} 分</span></li>`)).join('')}</ul></details></div>`;
 })();
 async function calc(ban, alive) {
-  const c = isBan(ban) ? await byId(ban) : null, found = c ? await bizOf(ban).catch(() => null) : null, biz = found ?? {}, tax = c ? await taxOf(ban).catch(() => null) : null, rec = c ? await recOf(c.id).catch(() => null) : null;
+  const c = isBan(ban) ? await byId(ban) : null, found = c ? await bizOf(ban).catch(() => null) : null, biz = found ?? {}, tax = c ? await taxOf(ban).catch(() => null) : null, rec = c ? await recOf(c.id).catch(() => null) : null, sec = c && !c.code ? await sectorFor(tax).catch(() => null) : null;
   if (!alive()) return;
   const pubs = rec && found ? healthOf(c, rec, biz, tax, true)[1] : null, open = pubs && rated({ code: c.code, score: pubs.score, cover: pubs.cover.length }) ? pubs.score : null;
   if (sheet.ban !== ban) sheet = blankSheet(ban);
@@ -888,12 +899,18 @@ async function calc(ban, alive) {
     </form><div class="sheet" id="kr" aria-live="polite"></div></section>`;
   const $ = (id) => document.getElementById(id), box = $('kr');
   const show = (kind, v) => ({ money: () => (v < 0 ? `-${money(Math.round(-v * s.unit))}` : money(Math.round(v * s.unit))), pct: () => `${(v * 100).toFixed(1)}%`, month: () => `${v < 0 ? '—' : `${+v.toFixed(1)} 個月`}`, times: () => `${+v.toFixed(1)} 倍`, day: () => `${int(Math.round(v))} 天`, change: () => `${v < 0 ? '▼' : '▲'} ${(Math.abs(v) * 100).toFixed(1)}%`, point: () => `${v < 0 ? '▼' : '▲'} ${(Math.abs(v) * 100).toFixed(1)} 個百分點` }[kind]());
+  /** 填入的營業額換算成一年，和同業平均比。 */
+  const versus = (rev) => {
+    if (!(rev > 0) || !sec?.row) return '';
+    const [name, avg, , , , cities] = sec.row, city = areaOf(tax?.address ?? '').slice(0, 3), base = (cities[city] ?? avg) * 1000, year = (rev * s.unit * 12) / s.months, x = year / base, times = x >= 1.1 ? `約是同業平均的 ${+x.toFixed(x < 10 ? 1 : 0)} 倍` : x > 0.9 ? '和同業平均差不多' : `約是同業平均的 ${Math.max(1, Math.round(x * 100))}%`;
+    return `<div><h2>營業額和同業比</h2>${facts([['對方的年營業額', money(Math.round(year)), s.months === 12 ? '' : `用 ${s.months} 個月的數字換算`], [`${cities[city] ? city : '全國'}同業平均`, money(base), `${esc(name)}，${sec.y} 年每家平均，含商號`], ['比較', times]])}<p class="sub">平均會被少數大公司拉高，低於平均很常見。${x > 5 ? '高出很多時，請用 401 申報書確認營業額是真的。' : ''}</p>${from('sector')}</div>`;
+  };
   const paint = () => {
     const wrong = [], read = (side) => Object.fromEntries(FIELDS.flatMap((x) => x[1]).map(([key, name]) => { const v = amount(s[side][key], s.unit); if (Number.isNaN(v)) wrong.push(`${side === 'now' ? '本期' : '前一期'}「${name}」`); return [key, Number.isNaN(v) ? null : v]; }));
     const now = read('now'), before = read('before'), bad = conflicts(now, { regCap, unit: s.unit }), old = conflicts(before, { unit: s.unit }).filter((x) => !x.soft), items = analyse(now, before, { months: s.months });
     view.querySelectorAll('#kf input').forEach((e) => { const x = Number.isNaN(amount(e.value, s.unit)); e.toggleAttribute('aria-invalid', x); });
     const mark = rate(now, before, { months: s.months, credit: s.credit, open, broken: bad.some((x) => !x.soft) });
-    if (!items.length && !bad.length && !wrong.length && !Object.values(s.credit).some(Boolean) && now.cfo == null) { box.innerHTML = `<div><h2>結果會出現在這裡</h2><p>至少填「資產總計」和「負債總計」，就能算負債比。要看賺不賺錢，再填營業收入、營業利益和稅後淨利。</p></div>`; return; }
+    if (!items.length && !bad.length && !wrong.length && !Object.values(s.credit).some(Boolean) && now.cfo == null && !versus(now.rev)) { box.innerHTML = `<div><h2>結果會出現在這裡</h2><p>至少填「資產總計」和「負債總計」，就能算負債比。要看賺不賺錢，再填營業收入、營業利益和稅後淨利。</p></div>`; return; }
     const asks = [...bad.map((x) => (x.soft ? `${x.title}，原因是什麼？` : `報表${x.title}，請確認數字。`)), ...items.filter((x) => x.ask).map((x) => x.ask)], n = asks.length;
     const row = (x) => `<li><div><b>${esc(x.name)}</b>${x.level === 'watch' ? ' <span class="tag warn">要問</span>' : ''}<p class="sub">${esc(x.say)}</p></div><span class="num">${show(x.kind, x.value)}${x.prev != null ? `<small>前一期 ${show(x.kind, x.prev)}</small>` : ''}</span></li>`;
     const filled = FIELDS.flatMap((x) => x[1]).filter(([key]) => now[key] != null || before[key] != null), val = (v) => (v == null ? '—' : v.toLocaleString('en-US'));
@@ -905,6 +922,7 @@ async function calc(ban, alive) {
       <p class="mute">這是對方自己給的數字，沒有經過查證，所以不算進健檢分數。有會計師簽證，或和 401／403 申報書對得起來的，比較可信。</p></div>
       ${bad.length || old.length ? `<div><h2>數字對不起來</h2><ul class="rows calcs">${[...bad, ...old.map((x) => ({ ...x, title: `前一期：${x.title}` }))].map((x) => `<li><div><b>${esc(x.title)}</b><p class="sub">${esc(x.say)}</p></div></li>`).join('')}</ul></div>` : ''}
       ${items.length ? `<div><h2>財務狀況</h2><ul class="rows calcs">${items.map(row).join('')}</ul></div>` : ''}
+      ${versus(now.rev)}
       ${c && regCap ? `<div><h2>官方登記的資料</h2>${facts([['登記資本額', money(regCap)], ['設立', esc(reg?.since || tax?.since || '')], ['營業項目', esc(tax?.industry ?? '')]])}</div>` : ''}
       <div class="paper"><h2>填入的數字（${UNITS.find((x) => x[0] === s.unit)[1]}）</h2><table><thead><tr><th>項目</th><th class="num">本期</th><th class="num">前一期</th></tr></thead><tbody>${filled.map(([key, name]) => `<tr><td>${name}</td><td class="num">${val(now[key])}</td><td class="num">${val(before[key])}</td></tr>`).join('')}</tbody></table></div>
       <div><h2>提醒線怎麼訂</h2><p>負債比超過 ${LIMITS.debtRatio * 100}%、流動比率低於 ${LIMITS.currentRatio * 100}%、扣掉存貨後低於 ${LINES.quick * 100}%、現金不到 ${LINES.cashMonths} 個月開銷、利息保障倍數低於 ${LINES.cover} 倍、收款超過 ${LINES.arDays} 天、存貨超過 ${LINES.invDays} 天、營收減少超過 ${LINES.drop * 100}%、毛利率下滑超過 ${LINES.gross * 100} 個百分點。</p><p class="mute">這是本站自己訂的參考，不是銀行或法規標準。不同行業差很多，超過只代表值得問，不代表有問題。</p></div>${standardHtml}`;

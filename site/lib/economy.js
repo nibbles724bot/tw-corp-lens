@@ -49,3 +49,17 @@ export function troubledKin(reps, trouble) {
 }
 /** 資金壓力的說法，依 level。 */
 export const STRESS = ['沒看到', '有跡象', '偏高'];
+
+/** 資本額分組，用來找規模相近的公司。 */
+export const BANDS = [[1e6, '100 萬元以下'], [5e6, '100 萬到 500 萬元'], [3e7, '500 萬到 3,000 萬元'], [Infinity, '超過 3,000 萬元']];
+export const bandOf = (cap) => BANDS.findIndex(([max]) => (cap || 0) <= max);
+/**
+ * 條件相近的公司，兩年內解散或停業的比例。先看同業又同規模；家數不夠就只看同業，再不夠就只看規模。
+ * x：{ by: { 營業項目: [家數, %, [各規模 [家數, %] 或 0]] }, cap: [各規模 [家數, %]], all }
+ */
+export function outlook(x, trade, cap) {
+  if (!x?.cap) return null;
+  const b = bandOf(cap), t = x.by[trade], both = t?.[2]?.[b];
+  const [how, [n, pct]] = both ? ['both', both] : t ? ['trade', t] : ['cap', x.cap[b]];
+  return { how, n, pct, band: BANDS[b][1], all: x.all };
+}
