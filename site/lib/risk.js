@@ -90,6 +90,9 @@ export function riskSignals({ factories = [], biz = {}, code, tax, finance: f, r
   for (const a of announcements.filter((x) => x.risk)) {
     add(`mops-${a.risk}`, ['bounced', 'insolvency', 'default', 'seizure', 'accounts'].includes(a.risk) ? 'alert' : 'watch', RISK_LABEL[a.risk], a.subject, 'mops', a.date);
   }
+  // 被追討借款或票據。用 2024 年的紀錄驗證過：之後解散或停業的比例是全體的 2～3 倍。上市櫃公司看財報與重大訊息。
+  const owe = code ? [] : (biz.owe ?? []).filter((x) => x[1] === 0 && x[0] >= y1);
+  if (owe.length) add(owe.length > 1 ? 'debtMany' : 'debtOnce', owe.length > 1 ? 'alert' : 'watch', `近 12 個月有 ${owe.length} 件被追討借款或票據的案件`, '包含支付命令、本票裁定、清償借款與假扣押。可能只是有爭議，也可能是付不出錢，請對方說明是否已經還清', 'court', owe[0][0]);
   // late: [日期, 滯納金額]，新到舊。
   const recent = late.filter(([d]) => d >= monthsAgo(today, 12));
   // 勞保局約每兩個月公布一批，一批可能有好幾筆，所以數批次而不是筆數。
@@ -128,6 +131,7 @@ export const POINTS = {
   trading: ['交易', 30, '變更交易、管理股票或停止買賣'], pledge: ['設質', 10, '董監設質達 50%'], control: ['經營權', 5, '經營權曾異動'],
   'mops-bounced': ['信用', 50, '公告退票或拒絕往來'], 'mops-insolvency': ['信用', 50, '公告重整、破產或解散'], 'mops-default': ['信用', 40, '公告違約或債務協商'], 'mops-seizure': ['信用', 30, '公告假扣押或強制執行'], 'mops-accounts': ['信用', 30, '公告財報或繼續經營疑慮'],
   'mops-halt': ['營運', 15, '公告停工、停產或停止買賣'], 'mops-loss': ['營運', 15, '公告減資彌補虧損或虧損達股本一半'], 'mops-support': ['營運', 0, '公告背書保證或資金貸與'], 'mops-auditor': ['營運', 5, '公告更換會計師'],
+  debtMany: ['欠款', 25, '近 12 個月 2 件以上被追討借款或票據（未上市櫃）'], debtOnce: ['欠款', 15, '近 12 個月 1 件被追討借款或票據（未上市櫃）'],
   lateMany: ['勞退', 20, '近 12 個月 4 批以上勞退滯納'], lateSome: ['勞退', 5, '近 12 個月曾有勞退滯納'],
   young: ['年資', 10, '設立未滿 1 年'], newish: ['年資', 5, '設立未滿 3 年'],
   repMove: ['經營者', 15, '近 12 個月換代表人又搬遷'], repMany: ['經營者', 10, '近 12 個月換代表人 2 次以上'], repOnce: ['經營者', 3, '近 12 個月換過代表人'],
@@ -137,9 +141,9 @@ export const POINTS = {
 };
 /** 守法類訊號，畫面上另外列。 */
 export const isLaw = (key) => POINTS[key]?.[0] === '守法';
-/** 分數會用到的資料類別。最後一類只有上市櫃公司才有，未上市櫃公司不算缺。 */
-export const COVER = ['稅籍', '勞工退休金滯納', '公司登記狀態', '登記變更紀錄', '財務報表', '重大訊息與交易狀態'];
-export const coverOf = (code) => (code ? COVER : COVER.slice(0, -1));
+/** 分數會用到的資料類別。上市櫃公司不看判決，重大訊息只有上市櫃公司才有，未上市櫃公司不算缺。 */
+export const COVER = ['稅籍', '勞工退休金滯納', '公司登記狀態', '登記變更紀錄', '法院判決', '財務報表', '重大訊息與交易狀態'];
+export const coverOf = (code) => (code ? COVER.filter((x) => x !== '法院判決') : COVER.slice(0, -1));
 
 /** 健檢分數。cover 是這個分數實際用到的資料類別；沒有財報的公司分數高，不代表財務健全。 */
 /** 有總公司的分公司：裁罰、判決、登記狀態都在總公司，單獨評分沒有意義。外國公司的在台分公司沒有總公司頁，照常評分。 */
@@ -150,7 +154,7 @@ export function healthScore(signals, { biz, history, ban, tax, registry, finance
   const worst = new Map();
   for (const { key: k } of signals) { const [g, pts] = POINTS[k]; if (pts && !(worst.get(g)?.points >= pts)) worst.set(g, { key: k, points: pts, title: POINTS[k][2] }); }
   const items = [...worst.values()].sort((a, b) => b.points - a.points);
-  const has = [!!tax, true, !!(registry?.status || biz?.reg?.[0]), !!(history && ban), !!finance, !!code], all = coverOf(code);
+  const has = [!!tax, true, !!(registry?.status || biz?.reg?.[0]), !!(history && ban), ...(code ? [] : [!!(history && ban)]), !!finance, !!code], all = coverOf(code);
   return { score: Math.max(0, 100 - items.reduce((s, x) => s + x.points, 0)), items, fines, total: all.length, cover: all.filter((_, i) => has[i]), missing: all.filter((_, i) => !has[i]) };
 }
 

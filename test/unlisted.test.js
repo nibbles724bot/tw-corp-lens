@@ -55,7 +55,7 @@ test('未上市櫃訊號：年資、經營者、資本、停權', () => {
 });
 test('未上市櫃公司的資料類別不把重大訊息算成缺漏', () => {
   const h = healthScore([], { tax: { status: 0 }, biz: { reg: ['核准設立'] }, history: '2013-02', ban: '1', today });
-  assert.equal(h.total, 5); assert.equal(h.cover.length, 4); assert.deepEqual(h.missing, ['財務報表']);
+  assert.equal(h.total, 6); assert.equal(h.cover.length, 5); assert.deepEqual(h.missing, ['財務報表']);
 });
 test('來源核對：股份有限公司用實收資本額和稅籍比', () => {
   const c = (paid, cap) => reconcile({ name: '甲股份有限公司', tax: { name: '甲股份有限公司', capital: 5e6, status: 0 }, reg: { capital: cap, paid } }).map((x) => x.type);

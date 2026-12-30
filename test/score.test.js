@@ -9,8 +9,8 @@ const fin = { year: 115, quarter: 3, assets: 100, liabilities: 50, currentAssets
 test('分數：沒有訊號是 100，並列出缺哪些資料', () => {
   const r = run({ tax: { status: 0 } });
   assert.equal(r.score, 100);
-  assert.deepEqual(r.missing, ['公司登記狀態', '登記變更紀錄', '財務報表']);
-  assert.equal(run({ tax: { status: 0 }, registry: { status: '核准設立' }, finance: fin, code: '1', ban: '1', history: '2013-02' }).cover.length, COVER.length);
+  assert.deepEqual(r.missing, ['公司登記狀態', '登記變更紀錄', '法院判決', '財務報表']);
+  assert.equal(run({ tax: { status: 0 }, registry: { status: '核准設立' }, finance: fin, code: '1', ban: '1', history: '2013-02' }).cover.length, COVER.length - 1, '上市櫃公司不看判決');
 });
 test('分數：同一類只扣最重的一項，不同類相加，最低 0', () => {
   assert.equal(run({ tax: { status: 2 } }).score, 40);

@@ -1,5 +1,6 @@
 import { slimBad, slimGood, slimOsha, slimTrade, slimCitd, slimMkt, slimOversea, slimNhi, slimLienTpe, slimLienNtp, slimBoard, slimRev, slimPub, slimCar, slimMoto, slimTruck, slimCarBrand, slimCarSeries, slimPlateWaste, slimPlateToxic, slimPlateKid, slimFood } from './slim.mjs';
 import { slimTnn } from './lien-tnn.mjs';
+import { slimSector, slimTsic } from './sector.mjs';
 import { twDate } from '../site/lib/normalize.js';
 
 // 所有來源。url 為函式時，執行期向 data.gov.tw 查目前的官方下載網址。
@@ -104,6 +105,9 @@ export const FILES = [
   f('sub_mkt', 'subsidy', TRADE + 'F76DE2E5DF89B3E0', 'csv', ds(146650), { label: '海外市場開發', slim: slimMkt, maxAgeH: 24 * 6 }),
   f('sub_oversea', 'subsidy', TRADE + 'DA883A820CCFC8E2', 'csv', ds(179522), { label: '海外市場開發（其他計畫）', slim: slimOversea, maxAgeH: 24 * 6 }),
   f('nhi_close', 'nhi', () => allFiles(26767, 'ODS', nhiYears()), 'ods', ds(26767), { slim: slimNhi, maxAgeH: 24 * 3 }),
+  // 今年累計與去年全年；資料集一年一檔。
+  f('sector', 'sector', async () => (await Promise.all([161861, 161864].map((i) => allFiles(i, 'CSV').then((l) => l.slice(-2))))).flat(), 'csv', ds(161861), { slim: slimSector, v: 1, maxAgeH: 24 * 6 }),
+  f('tsic', 'sector', 'https://service.mof.gov.tw/public/Data/statistic/class/tsic.csv', 'csv', ds(28483), { slim: slimTsic, v: 1, maxAgeH: 24 * 20 }),
   f('lien_A', 'lien', () => fromCatalog(121574, 'CSV'), 'csv', ds(121574), { slim: slimLienTpe }),
   f('lien_F', 'lien', 'https://data.ntpc.gov.tw/api/datasets/5a6fda8d-c383-42de-a309-67df68d85495/csv/file', 'csv', ds(124012), { slim: slimLienNtp }),
   f('lien_D', 'lien', async () => (await Promise.all([139900, 150785, 163922, 168956, 172978, 176747].map((i) => allFiles(i, 'CSV')))).flat(), 'csv', ds(176747), { slim: slimTnn, v: 2, maxAgeH: 24 * 6 }),
@@ -137,6 +141,7 @@ export const GROUPS = [
   { id: 'subsidy', name: '政府補助：傳統產業技術開發、海外市場開發', agency: '經濟部產業發展署、國際貿易署', page: ds(146650), note: '只含三項計畫，SBIR 等其他補助未納入。' },
   { id: 'award', name: '政府採購優良廠商', agency: '公共工程委員會', page: ds(6411), note: '只列獎勵期間內的廠商。' },
   { id: 'tax', name: '全國營業（稅籍）登記：營業中、停業、非營業中', agency: '財政部財政資訊中心', page: ds(9400), note: '公司組織的部分。「非營業中」清單每月更新一次。' },
+  { id: 'sector', name: '同業營業額：各行業銷售額與家數', agency: '財政部統計處', page: ds(161861), note: '只有整個行業的合計，沒有個別公司的營業額。平均含商號，會被少數大公司拉高；行業分到三碼，比稅籍的營業項目粗。' },
   { id: 'shops', name: '獨資與合夥商號（營業中）', agency: '財政部財政資訊中心', page: ds(9400), note: '只有稅籍資料。商號名稱全國可以重複，所以裁罰、判決等以名稱比對的資料不接到商號。' },
   { id: 'deal', name: '不動產買賣實價登錄（近三年）', agency: '內政部', page: 'https://plvr.land.moi.gov.tw/DownloadOpenData', note: '成交後要過一段時間才會公布，最近一兩個月的筆數會偏少。單獨買賣的車位、租賃與尚未交屋的預售屋不收。官方文字備註可能有人名，只標示「另有文字備註」。' },
   { id: 'tmark', name: '註冊商標（公司持有、有效期內）', agency: '經濟部智慧財產局', page: ds(30117), note: '由新到舊分批收錄，用公司全名比對；登記在個人名下的商標不收。' },

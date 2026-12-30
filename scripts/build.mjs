@@ -13,6 +13,8 @@ import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roo
 import { nameBucket, shardOf, groupBy, monthsAgo } from '../site/lib/search.js';
 import { parseAnnouncement, markDuplicates } from '../site/lib/announce.js';
 import { peerTable } from '../site/lib/peers.js';
+import { debtKind } from '../site/lib/economy.js';
+import { sectorTable } from './sector.mjs';
 import { riskSignals, running, healthScore, taxInfo, regOk, ORGS, EV } from '../site/lib/risk.js';
 
 const root = join(import.meta.dirname, '..'), out = join(root, 'site/data');
@@ -300,11 +302,16 @@ const courtIdx = await json('data/court/index.json', { months: {} }), court = { 
       for (const [ban, role] of seenHere) push(by, ban, [jid, where, title, role]);
     }
   }
+  const owedFrom = monthsAgo(twDate(), 36); let owed = 0;
   for (const [ban, docs] of by) {
     const r = byCase(docs), n = docs.length;
     const side = [0, 0, 0], t = {}; for (const x of r) { side[sideOf(x[3], x[0].split(',')[2])]++; t[x[2]] = (t[x[2]] ?? 0) + 1; }
+    // 近三年被人求償的欠款案件，公司頁與健檢分數用。
+    const owe = r.filter((x) => sideOf(x[3], x[0].split(',')[2]) === 1).map((x) => [x[0].split(',')[4].replace(/^(\d{4})(\d\d)/, '$1-$2-'), debtKind(x[2])]).filter((x) => x[1] >= 0 && x[0] >= owedFrom);
+    if (owe.length) { bz(ban).owe = owe.slice(0, 200); owed++; }
     bz(ban).jud = { side, t: Object.entries(t).sort((a, b) => b[1] - a[1]).slice(0, 6), r: r.slice(0, 40), ...(n > r.length && { docs: n }) };
   }
+  console.log(`近三年有被追討欠款案件的公司 ${owed} 家`);
   // 當事人是改名前的名稱：不併入件數，另外註明。
   for (const [name, [[ban, why], ids]] of past) (bz(ban).judOld ??= []).push([name, ids.size, why]);
   console.log(`裁判書當事人欄拆開後對到 ${glued} 次`);
@@ -504,7 +511,7 @@ await mkdir(join(out, 'tax'), { recursive: true }); await mkdir(join(out, 'names
 const taxShard = Array.from({ length: 1000 }, () => []), names = Array.from({ length: 1000 }, () => []);
 let flagged = 0;
 // 主檔公司的分數也寫進名稱索引；少了它，搜尋清單會把有裁罰的公司顯示成 100 分。
-const done = new Map([...L, ...O].map((r) => [r[0], [r[10], r[11], r[15], r[16]]])), clean = (s) => (s && s.join() !== '0,0,100,4' ? s : null);
+const done = new Map([...L, ...O].map((r) => [r[0], [r[10], r[11], r[15], r[16]]])), clean = (s) => (s && s.join() !== '0,0,100,5' ? s : null);
 for (const r of O) if (!tax.has(r[1])) names[nameBucket(r[2])].push([r[0], r[2], null, -1, ...(clean(done.get(r[0])) ?? [])]);
 for (const [ban, t] of tax) {
   // 主檔以外的公司：先算好分數，搜尋與名單健檢才不必逐家下載明細。沒有訊號的不寫，省空間。
@@ -513,7 +520,7 @@ for (const [ban, t] of tax) {
   if (!cos.has(ban)) {
     const sig = riskSignals({ biz: b, tax: tx, dissolved: d, today }), h = healthScore(sig, { biz: b, history: hist.from, ban, tax: tx, today }), al = sig.filter((x) => x.level === 'alert').length;
     s = [al, sig.length - al, h.score, h.cover.length];
-    if (s.join() === '0,0,100,4') s = null; else if (sig.length) flagged++;
+    if (s.join() === '0,0,100,5') s = null; else if (sig.length) flagged++;
   }
   if (d) bz(ban).dis = d;
   taxShard[+ban.slice(-3)].push(`${JSON.stringify(ban)}:${JSON.stringify(s ? [...Array.from({ length: 10 }, (_, i) => t[i] ?? ''), s] : t)}`);
@@ -521,6 +528,10 @@ for (const [ban, t] of tax) {
 }
 await write('meta.json', { builtAt: new Date().toISOString(), histFrom: hist.from, court: court.months.length ? { from: court.months[0], to: court.months.at(-1), n: court.months.length } : null, annFrom: days[0] ?? null, annTo: days.at(-1) ?? null, annDays: days.length, areas: [...areas.keys()], sources });
 await each((i) => Promise.all([put(`tax/${i}.json`, `{${taxShard[i].join(',')}}`), write(`names/${i}.json`, names[i])]));
+{
+  const t = sectorTable(await readRaw('sector'), await readRaw('tsic'), new Set([...tax.values()].filter((x) => !x[6]).map((x) => x[5]).filter(Boolean)));
+  if (t) { await write('sector.json', t); console.log(`同業行情 ${Object.keys(t.g).length} 個行業，對到 ${Object.keys(t.i).length} 種營業項目，全年用 ${t.y} 年，今年到 ${t.now} 年 ${t.m} 月`); }
+}
 await write('peers.json', peerTable([...tax.values()].filter((t) => !t[6] && !/分公司|辦事處/.test(ORGS[t[4]] ?? t[4])).map((t) => [t[5], t[2], t[3]])));
 // 同一門牌與樓層的營業中公司（不含分公司）。只列兩家以上的，每處最多存 30 家。
 const rooms = new Map();
