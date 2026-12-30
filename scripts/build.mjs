@@ -335,8 +335,8 @@ const deals = await buildDeals(join(root, '.cache/raw'), put);
   for (const [ban, l] of hist.names) {
     const cur = tax.get(ban)?.[0] ?? l.at(-1)[0], k = nameKey(cur), r = l.map(([n, from, born], i) => [n, i || born ? from : '', l[i + 1]?.[1] ?? '']).filter((x) => nameKey(x[0]) !== k && nameKey(x[0]) !== nameKey(motherName(cur)));
     // 原公司已解散、名稱由另一家接用。
-    const gone = !tax.has(ban) && hist.dissolved.get(ban), heir = gone && taxName.get(k);
-    if (heir && !heir.dup && hist.names.get(heir.ban)?.some((x, i) => nameKey(x[0]) === k && (i || x[2]) && x[1] >= gone)) (bz(heir.ban).ex ??= []).push([ban, cur, gone, cos.has(ban) ? 1 : 0]);
+    const gone = hist.dissolved.get(ban), heir = gone && taxName.get(k);
+    if (heir && !heir.dup && heir.ban !== ban && hist.names.get(heir.ban)?.some((x, i) => nameKey(x[0]) === k && (i || x[2]) && x[1] >= gone)) (bz(heir.ban).ex ??= []).push([ban, cur, gone, tax.has(ban) || cos.has(ban) ? 1 : 0]);
     if (!r.length) continue;
     if (tax.has(ban) || cos.has(ban)) bz(ban).nm = r.reverse();
     if (tax.has(ban) || cos.has(ban)) for (const x of r) put1(x[0], ban);
