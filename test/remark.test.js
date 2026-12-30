@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { penaltyRemark as r, ownUnit, nameKey, bossIn, seatOf } from '../site/lib/normalize.js';
+import { penaltyRemark as r, ownUnit, nameKey, bossIn, seatOf, unitName } from '../site/lib/normalize.js';
 import { unglue, byCase, sideOf } from '../scripts/court.mjs';
 import { decode } from '../scripts/lib.mjs';
 import { formerOf } from '../site/lib/search.js';
@@ -136,4 +136,10 @@ test('董監事欄的缺額不是人名；停止職權的註記和姓名分開',
 test('Big5 的官方檔案能讀；UTF-8 檔案內文偶有壞字時不誤判', () => {
   assert.equal(decode(Buffer.from([0xa5, 0x44, 0xba, 0xde, 0x2c, 0x41, 0x0a, 0xa5, 0x44])), '主管,A\n主');
   assert.equal(decode(Buffer.concat([Buffer.from('\ufeff機關,名稱\n甲'), Buffer.from([0xff])])), '機關,名稱\n甲\ufffd');
+});
+
+test('農會與合作社去掉分處，其他名稱不動', () => {
+  assert.equal(unitName('五結鄉農會二結辦事處'), '五結鄉農會');
+  assert.equal(unitName('有限責任台灣省青果運銷合作社台中分社'), '有限責任台灣省青果運銷合作社');
+  assert.equal(unitName('新和春醬油漬物工廠'), '新和春醬油漬物工廠');
 });

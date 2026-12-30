@@ -9,7 +9,7 @@ import { FILES, GROUPS } from './sources.mjs';
 import { sideOf, unglue, caseOf, byCase } from './court.mjs';
 import { readRaw, listed, pick, codeOf, penaltyKey, readTax, isStale, partName, plainError } from './lib.mjs';
 import { readReg, readHistory } from './bulk.mjs';
-import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roomKey, roomBucket, penaltyRemark, areaOf, penalized, sameText, ownUnit, bossIn, seatOf } from '../site/lib/normalize.js';
+import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roomKey, roomBucket, penaltyRemark, areaOf, penalized, sameText, ownUnit, unitName, bossIn, seatOf } from '../site/lib/normalize.js';
 import { nameBucket, shardOf, groupBy, monthsAgo } from '../site/lib/search.js';
 import { parseAnnouncement, markDuplicates } from '../site/lib/announce.js';
 import { peerTable } from '../site/lib/peers.js';
@@ -31,10 +31,11 @@ for (const c of await listed()) byCode.set(c.code, add({ ...c, id: c.ban || `c${
 // 上市櫃名單是全站的骨架；抓不到就停在這裡，不要用殘缺的網站蓋掉線上版本。
 if (byCode.size < 1500) throw new Error(`上市櫃公司只有 ${byCode.size} 家，資料不完整，停止建置`);
 
+const facOrg = new Map();
 for (const f of await readRaw('factory')) {
   const ban = f['統一編號'];
   if (!validBan(ban)) continue;
-  const name = nfkc(f['工廠名稱']);
+  const name = nfkc(f['工廠名稱']); facOrg.set(ban, nfkc(f['工廠組織型態']));
   const c = cos.get(ban) ?? add({ id: ban, ban, name: legalEntity(name) || name, short: '', code: '', market: '', industry: '', factories: [], penalties: [] });
   c.factories.push({ name, no: f['工廠登記編號'], address: nfkc(f['工廠地址']), date: isoDate(f['工廠登記核准日期']), industry: digits(f['產業類別']), products: digits(f['主要產品']), boss: nfkc(f['工廠負責人姓名']).replace(/\s/g, ''), ...(f['工廠登記狀態'] && f['工廠登記狀態'] !== '生產中' && { st: nfkc(f['工廠登記狀態']) }) });
 }
@@ -54,10 +55,13 @@ for (const [id, st] of [['tax_A', 0], ['tax_X', 1], ['tax_Y', 2]]) for await (co
 const fromTax = (name) => { const t = taxName.get(nameKey(name)); return t && !t.dup ? t.ban : ''; };
 
 // 有工廠登記的商號不是公司：工廠改列在商號頁，不建公司頁，否則會變成「稅籍查無、判決 0 件」的假公司。
-const shopFac = new Map();
+// 農會、合作社、學校與稅籍名單裡沒有的商號也一樣，不是公司；記下名稱與組織型態，改用「只有部分紀錄」的頁面。
+const shopFac = new Map(), others = new Map();
 {
   const want = new Set([...cos.values()].filter((c) => !c.code && !tax.has(c.ban)).map((c) => c.ban));
-  for await (const [ban] of readTax('shops')) if (want.has(ban)) { const c = cos.get(ban), k = nameKey(c.name), l = byName.get(k).filter((x) => x !== c); shopFac.set(ban, c.factories); cos.delete(ban); if (l.length) byName.set(k, l); else byName.delete(k); }
+  const move = (ban) => { const c = cos.get(ban), k = nameKey(c.name), l = byName.get(k).filter((x) => x !== c); shopFac.set(ban, c.factories); cos.delete(ban); want.delete(ban); if (l.length) byName.set(k, l); else byName.delete(k); return c.name; };
+  for await (const [ban] of readTax('shops')) if (want.has(ban)) move(ban);
+  for (const ban of [...want]) if (!/公司/.test(facOrg.get(ban) + cos.get(ban).name)) others.set(ban, [unitName(move(ban)), facOrg.get(ban).replace(/^其他$/, '')]);
   console.log(`有工廠登記的商號 ${shopFac.size} 家`);
 }
 
@@ -366,15 +370,26 @@ const cov = await json('data/coverage.json', {});
 const days = [...new Set(Object.values(cov).flat())].sort();
 // 獨資與合夥商號：和公司分開存，查公司時不會被淹沒。
 await mkdir(join(out, 'shops'), { recursive: true }); await mkdir(join(out, 'shopn'), { recursive: true });
-let shopCount = 0; const shopBiz = new Map();
+let shopCount = 0; const shopBiz = new Map(), shopIds = new Set(), KEEP = ['lien', 'bad', 'osha', 'good', 'sub', 'trade', 'food', 'foodN', 'fac'], keepOf = (o, l) => Object.fromEntries(l.filter((k) => o[k]).map((k) => [k, o[k]]));
 {
   const a = Array.from({ length: 1000 }, () => []), b = Array.from({ length: 1000 }, () => []), at = (addr) => { const x = areaOf(addr); if (!x) return -1; if (!areas.has(x)) areas.set(x, areas.size); return areas.get(x); };
   for await (const [ban, name, addr, ...r] of readTax('shops')) {
     if (tax.has(ban)) continue;
     // 商號只收官方有寫統編的紀錄，不用名稱比對。
-    const own = biz.get(ban), kept = own && Object.fromEntries(['lien', 'bad', 'osha', 'good', 'sub', 'trade', 'food', 'foodN', 'fac'].filter((k) => own[k]).map((k) => [k, own[k]])); if (kept && Object.keys(kept).length) shopBiz.set(ban, kept);
+    shopIds.add(ban); const own = biz.get(ban), kept = own && keepOf(own, KEEP); if (kept && Object.keys(kept).length) shopBiz.set(ban, kept);
     shopCount++; a[+ban.slice(-3)].push(`${JSON.stringify(ban)}:${JSON.stringify([name, tidy(addr), ...r])}`); b[nameBucket(name)].push([ban, name, 0, at(addr)]);
   }
+  // 官方紀錄裡有、但公司與商號名單都沒有的統編（歇業的商號、農會、學校、醫院等）：紀錄照樣列出，不能說找不到。
+  for (const id of ['nhi_close', 'nhi_open']) for (const [ban, , name] of await readRaw(id)) if (!others.has(ban) && name && !name.includes('?')) others.set(ban, [name, '']);
+  let extraN = 0;
+  for (const [ban, own] of biz) {
+    if (tax.has(ban) || cos.has(ban) || shopIds.has(ban) || !validBan(ban)) continue;
+    const kept = keepOf(own, KEEP); if (!Object.keys(kept).length) continue;
+    const [name = '', org = ''] = others.get(ban) ?? [], d = hist.dissolved.get(ban);
+    shopBiz.set(ban, { un: [name, org], ...kept, ...keepOf(own, ['reg']), ...(d && { dis: d }) }); extraN++;
+    if (name) b[nameBucket(name)].push([ban, name, 0, -1, org || '其他']);
+  }
+  console.log(`不在公司與商號名單、但有官方紀錄的統編 ${extraN} 個`);
   await Promise.all(a.map((x, i) => put(`shops/${i}.json`, `{${x.join(',')}}`)));
   await Promise.all(b.map((x, i) => put(`shopn/${i}.json`, JSON.stringify(x))));
   console.log(`獨資與合夥商號 ${shopCount} 家`);
