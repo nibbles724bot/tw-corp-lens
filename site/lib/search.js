@@ -127,5 +127,7 @@ export function monthsAgo(iso, n) {
 export function formerOf(old, q, r) {
   if (r.clash) { const ban = r.hits[0]?.ban, rest = ban && besides(q, ban); return rest && old.some((x) => x[1] === ban && looseKey(x[0]) === rest) ? [ban] : []; }
   const key = /公司/.test(q) ? nameKey : r.how === 'none' && looseKey(q).length > 1 ? looseKey : null, k = key?.(q);
-  return k ? [...new Set(old.filter((x) => key(x[0]) === k).map((x) => x[1]))].slice(0, 20) : [];
+  // 沒有別的結果時，打了舊名前面四個字以上也找；更短的太容易對錯。
+  const hit = (x) => (key === looseKey && k.length > 3 ? looseKey(x).startsWith(k) : key(x) === k);
+  return k ? [...new Set(old.filter((x) => hit(x[0])).map((x) => x[1]))].slice(0, 20) : [];
 }

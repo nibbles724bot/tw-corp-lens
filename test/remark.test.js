@@ -169,3 +169,10 @@ test('分公司可以只打前半段，或省略「股份有限公司」', () =>
   assert.deepEqual(matchNames(rows, '甲乙羅東分公司').rows.map((x) => x[0]), ['2']);
   assert.equal(matchNames(rows, '甲乙花蓮分公司').how, 'none');
 });
+
+test('舊名只打前半段：沒有別的結果時才找', () => {
+  const old = [['甲乙國際人壽保險股份有限公司', '1'], ['甲丙有限公司', '2']];
+  assert.deepEqual(formerOf(old, '甲乙國際人壽', { how: 'none', hits: [] }), ['1']);
+  assert.deepEqual(formerOf(old, '甲乙國際人壽', { how: 'partial', hits: [] }), []);
+  assert.deepEqual(formerOf(old, '甲乙', { how: 'none', hits: [] }), [], '兩個字太短，要完全相同');
+});

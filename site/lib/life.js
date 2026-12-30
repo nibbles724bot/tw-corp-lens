@@ -19,7 +19,7 @@ export function lifeData({ ev = [], since, from, capital, today, penalties = [] 
   const start = since && since > oldest ? since : oldest;
   if (!from || t(today) - t(start) < 90 * 864e5) return null;
   const at = (k) => ev.filter((e) => e[1] & k && e[0] >= start).map((e) => e[0]);
-  const lanes = [['換代表人', at(EV.rep), 1], ['搬到別區', at(EV.zone), 1], ['裁罰', [...new Set(penalties.map((p) => p.date))].filter((d) => d >= start), 0]].filter((l) => l[1].length);
+  const lanes = [['換代表人', at(EV.rep), 1], ['搬到別區', at(EV.zone), 1], ['改名', at(EV.name), 1], ['裁罰', [...new Set(penalties.map((p) => p.date))].filter((d) => d >= start), 0]].filter((l) => l[1].length);
   const steps = capitalSteps(ev.filter((e) => e[0] >= start), { start, now: capital });
   if (!steps.length || (steps.length < 2 && !lanes.length)) return null;
   return { start, end: today, steps, lanes, full: start === since };

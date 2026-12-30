@@ -6,7 +6,7 @@ import { isoDate, twDate } from './normalize.js';
 /** 檢視門檻。這是本站設定的提醒線，不是法規或銀行標準；畫面會一併列出。 */
 export const LIMITS = { debtRatio: 0.7, currentRatio: 1, pledge: 50, lateBatches: 4, youngYears: 1, newYears: 3, capSurge: 3, revDrop: 0.3 };
 /** 登記變更的種類，可以同時發生好幾種。 */
-export const EV = { rep: 1, zone: 2, addr: 4, up: 8, down: 16, start: 32 };
+export const EV = { rep: 1, zone: 2, addr: 4, up: 8, down: 16, start: 32, name: 64, org: 128 };
 /** 經濟部登記狀態是否正常。「核准設立，但已命令解散」不算。 */
 export const regOk = (s) => /^核准(設立|登記|認許|報備)$/.test(s);
 /** 公司登記全檔的紀錄陣列 → 物件。 */
@@ -109,7 +109,7 @@ export function bigChanges(ev = [], today = twDate()) {
   const out = [], kinds = new Set();
   for (const [d, k, a, b] of ev) {
     if (d < monthsAgo(today, 24) || k & EV.start) continue;
-    const t = [k & EV.rep && '換代表人', k & EV.zone && '搬到別區', k & EV.up && b >= a * LIMITS.capSurge && `資本額增為 ${+(b / a).toFixed(1)} 倍`, k & EV.down && '減資'].filter(Boolean);
+    const t = [k & EV.rep && '換代表人', k & EV.zone && '搬到別區', k & EV.up && b >= a * LIMITS.capSurge && `資本額增為 ${+(b / a).toFixed(1)} 倍`, k & EV.down && '減資', k & EV.name && '改名'].filter(Boolean);
     if (t.length) out.unshift([d, t.join('，')]);
     for (const x of t) kinds.add(x.slice(0, 4));
   }

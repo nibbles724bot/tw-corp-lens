@@ -135,8 +135,8 @@ async function find(q, limit = 12, quick = false) {
   if (t !== q && !db.resolve(q, 1).hits.length && matchNames(await lazy(`names/${nameBucket(q)}.json`), q).how === 'none') { const r = await findBy(t, limit, quick); if (r.hits.length) return { ...r, as: t }; }
   const r = await findBy(q, limit, quick);
   if (!r.clash && ['name', 'ban', 'code'].includes(r.how)) return r;
-  // 改過名的公司：依健保名單上的舊名找現在的公司。
-  const old = formerOf(await lazy('old.json').catch((e) => { if (r.how === 'none') throw e; return []; }), q, r);
+  // 改過名的公司：依登記清冊（2013 年以前靠健保名單）上的舊名找現在的公司。
+  const old = formerOf(await lazy(`old/${nameBucket(q)}.json`).catch((e) => { if (r.how === 'none') throw e; return []; }), q, r);
   if (!old.length) return r;
   if (r.clash) return { how: 'ban', hits: r.hits };
   const hits = (await Promise.all(old.map(byId))).filter(Boolean);
@@ -265,7 +265,7 @@ const big = (n) => (n >= 1e4 ? `${int(+(n / 1e4).toFixed(n >= 1e6 ? 0 : 1))} 萬
 /** 搜尋結果清單。完全相符的都已停業、但有名稱相近的營業中公司時，營業中的排前面。 */
 function result(box, r, q, li) {
   const t = esc(q), more = r.more ?? [], shut = r.hits.every((c) => c.tax) && more.some((c) => !c.tax);
-  const groups = r.how === 'old' ? [[`健保名單上用過「${t}」這個名稱的公司`, r.hits]] : r.how === 'partial' ? [[r.shop ? `名稱開頭是「${t}」的商號或單位` : r.clash ? '名稱和號碼對不上，這個號碼是' : r.wide ? `名稱含有「${t}」的公司` : r.light ? `名稱開頭是「${t}」的公司` : `名稱與「${t}」相近的公司`, r.hits]]
+  const groups = r.how === 'old' ? [[`以前用過「${t}」這個名稱的公司`, r.hits]] : r.how === 'partial' ? [[r.shop ? `名稱開頭是「${t}」的商號或單位` : r.clash ? '名稱和號碼對不上，這個號碼是' : r.wide ? `名稱含有「${t}」的公司` : r.light ? `名稱開頭是「${t}」的公司` : `名稱與「${t}」相近的公司`, r.hits]]
     : shut ? [[`名稱開頭是「${t}」的公司`, more], [`名稱就叫「${t}」，但已經沒有營業`, r.hits]] : [[/^[\x20-\x7e]+$/.test(q) ? `「${t}」對到的公司` : `名稱就叫「${t}」的公司`, r.hits], ['名稱開頭相同的其他公司', more]];
   const all = groups.flatMap((g) => g[1]), city = [...groupBy(all.filter((c) => c.area), (c) => c.area.slice(0, 3))].sort((a, b) => b[1].length - a[1].length);
   let at = '', n = 50;
@@ -336,7 +336,7 @@ const more = (rows, render, n = 5) => (rows.length <= n + 2 ? render(rows) : `${
 
 /** 裁判書：本站先算好件數，再附司法院連結。沒查到只代表收錄的月份裡沒有。 */
 const jidUrl = (id) => `https://judgment.judicial.gov.tw/FJUD/data.aspx?ty=JD&id=${encodeURIComponent(id)}`;
-function courtSec(c, jud, ok, old, tax) {
+function courtSec(c, jud, ok, old, tax, nm) {
   // 外國公司的在台分公司沒有總公司頁；裁判書寫的是外國本公司的名稱，用那個名稱查。
   const solo = /^外國公司在台之分公司$/.test(tax?.org) && !tax.parent, branch = !solo && /分公司|辦事處|營業所$/.test(c.name), who = (solo && motherName(c.name)) || c.name;
   const k = db.meta.court, has = ok && k && c.ban, all = jud?.side ? jud.side.reduce((a, b) => a + b, 0) : 0;
@@ -350,12 +350,13 @@ function courtSec(c, jud, ok, old, tax) {
       ${jud.t.length > 1 ? `<p class="sub">常見案由：${jud.t.map(([t, n]) => `<span class="nw">${esc(t || '沒有案由')} ${int(n)}</span>`).join('、')}</p>` : ''}
       ${more(jud.r, rows, 5)}${all > jud.r.length ? `<p class="mute">只列最近 ${jud.r.length} 件，其餘到司法院看。</p>` : ''}`
       : branch ? `<p><b>分公司的案件算在總公司。</b>請查總公司的頁面，或用下面的連結查。</p>`
-      : `<p><b>${old ? '用現在的名稱沒有查到。' : '沒有查到。'}</b>${range} 公開的裁判書中，沒有以這家公司為當事人的案件。更早、最近三個月、改名前或不公開的不在內。</p>`;
+      : `<p><b>${old ? '用現在的名稱沒有查到。' : '沒有查到。'}</b>${range} 公開的裁判書中，沒有以這家公司為當事人的案件。更早、最近三個月、${esc(db.meta.histFrom ?? '')} 以前的舊名或不公開的不在內。</p>`;
   // 只有真的查過、確定沒有才寫 0；同名無法判斷、分公司、沒算到的都不能寫成 0。
   const zero = has && !all && !jud?.same && !old && !branch;
   const tw = who.replace(/台/g, '臺');
   const links = `<ul class="outs"><li><a href="${esc(courtUrl(who))}" target="_blank" rel="noopener"><b>到司法院查全部年份</b><span>內文提到公司名就會列出，不一定是當事人；顯示「查無資料」就是沒有</span></a></li>${tw !== who ? `<li><a href="${esc(courtUrl(tw))}" target="_blank" rel="noopener"><b>改用「臺」字再查</b><span>判決書可能寫成${esc(tw)}</span></a></li>` : ''}</ul>`;
-  return { hid: 'h-court', tab: '判決', html: `<h2 id="h-court">法院判決${all || zero ? `（${int(all)}）` : ''}</h2>${top}${old ? `<p class="note">另外有當事人用的是別的名稱：${old.map(([t, n, why]) => `<a href="${esc(courtUrl(t))}" target="_blank" rel="noopener">${esc(t)}</a>（${int(n)} 件，${why === 2 ? '只差組織型態' : '健保名單上同一個統編'}）`).join('、')}。裁判書沒有寫統編，所以沒有算進件數。</p>` : ''}${links}` };
+  const nmLinks = nm?.length ? `<p class="sub">用登記過的其他名稱查：${nm.slice(0, 4).map(([t]) => `<a href="${esc(courtUrl(t))}" target="_blank" rel="noopener">${esc(t)}</a>`).join('、')}${has ? '。上面的件數已經包含這些名稱' : ''}</p>` : '';
+  return { hid: 'h-court', tab: '判決', html: `<h2 id="h-court">法院判決${all || zero ? `（${int(all)}）` : ''}</h2>${top}${old ? `<p class="note">另外有當事人用的是別的名稱：${old.map(([t, n, why]) => `<a href="${esc(courtUrl(t))}" target="_blank" rel="noopener">${esc(t)}</a>（${int(n)} 件，${why === 2 ? '只差組織型態' : '健保名單上同一個統編'}）`).join('、')}。裁判書沒有寫統編，所以沒有算進件數。</p>` : ''}${nmLinks}${links}` };
 }
 
 const lawOf = (p) => (p.src === 'sfb' ? '證券法令與資訊申報' : p.law.replace(/^\d+[.、]\s*/, '').match(/^[^第\d\s;；、,，]*?(?:法|條例|規則|標準|辦法)/)?.[0].replace(/^勞基法$/, '勞動基準法') ?? '其他');
@@ -402,15 +403,17 @@ const peerHtml = (t, [n, caps, dates]) => {
 const grow = (b, a) => (b / a >= 10 ? `${int(Math.round(b / a))} 倍` : `${int(Math.abs(Math.round((b / a - 1) * 100)))}%`);
 const amt = (a, b, by) => `<span class="nw">${money(a)} →</span> <span class="nw">${money(b)} ${by}</span>`;
 /** 一筆變更 → [顏色, 標籤, 說明]；同一天改了幾件事就分開列。 */
-const evParts = ([, k, a, b]) => {
+const evParts = ([day, k, a, b], names, cur) => {
+  const x = k & (EV.name | EV.org) && (names?.find((n) => n[2] === day) ?? (names?.some((n) => n[1] === day) && [cur])), from = x ? `原名 ${esc(x[0])}` : '';
   const pct = a && b ? Math.abs(Math.round((b / a - 1) * 100)) : 0, by = pct ? `<small>${b > a ? '▲' : '▼'} ${grow(b, a)}</small>` : '';
   return [
     k & EV.start && ['', '設立', b ? `資本額 ${money(b)}` : ''],
+    k & EV.name && ['hm', '改名', from], k & EV.org && ['', '改組織', from],
     k & EV.up && ['up', '增資', amt(a, b, by)], k & EV.down && ['down', '減資', amt(a, b, by)],
     k & EV.rep && ['hm', '換代表人', ''], k & EV.zone ? ['hm', '搬到別區', ''] : k & EV.addr && ['', '搬遷', ''],
   ].filter(Boolean);
 };
-const evRows = (r) => `<ul class="tl">${r.map((e) => { const p = evParts(e); return `<li class="${p[0]?.[0] ?? ''}"><time>${esc(e[0])}</time><div>${p.map(([c, t, d]) => `<p><b class="ev ${c}">${t}</b>${d}</p>`).join('')}</div></li>`; }).join('')}</ul>`;
+const evRows = (r, names, cur) => `<ul class="tl">${r.map((e) => { const p = evParts(e, names, cur); return `<li class="${p[0]?.[0] ?? ''}"><time>${esc(e[0])}</time><div>${p.map(([c, t, d]) => `<p><b class="ev ${c}">${t}</b>${d}</p>`).join('')}</div></li>`; }).join('')}</ul>`;
 const WIDE = ['營業項目', '進出口', '地址', '網站'];
 const facts = (list) => `<dl class="facts">${list.filter((x) => x && x[1]).map(([k, v, sub]) => `<div${WIDE.includes(k) ? ' class="wide"' : ''}><dt>${k}</dt><dd>${v}${sub ? `<span class="sub">${sub}</span>` : ''}</dd></div>`).join('')}</dl>`;
 /** 來源連結。一個來源有好幾份檔案時，連到這家公司所在市場的那一份，讀者才對得回原文。 */
@@ -506,6 +509,7 @@ async function company(id, alive) {
     ${money1.length ? `<ul class="rows sig">${money1.map(sigRow).join('')}</ul>` : ''}
     ${lawN ? `<h3 class="law">守法紀錄 <small>和財務沒有直接關係，不扣分</small></h3><ul class="rows sig">${law.map(sigRow).join('')}${fines ? `<li><time></time><div><b>${esc(finesText)}</b><p class="sub">明細見下方裁罰紀錄</p></div><span class="num"></span></li>` : ''}</ul>` : ''}
     ${rec.now ? `<p class="note">${rec.now[2] === 2 ? '名稱只差「有限」與「股份有限」的公司是' : '健保名單上，這個名稱現在的公司是'}<a href="#/c/${esc(rec.now[0])}">${esc(rec.now[1])}</a>（統編 ${esc(rec.now[0])}）。${rec.now[3] ? '裁罰名單上的負責人和現在的代表人同名，應該是同一家。' : rec.now[2] === 2 ? '可能是同一家改過組織，請核對負責人。' : ''}</p>` : ''}
+    ${biz.ex ? `<p class="note">「${esc(c.name)}」這個名稱以前是別家公司在用：${biz.ex.map(([k, t, to, page]) => `${page ? `<a href="#/c/${esc(k)}">${esc(t)}</a>` : esc(t)}（統編 ${esc(k)}，用到 ${esc(to)}）`).join('、')}。那段時間的裁罰與判決算在那一家，沒有算進這一頁。</p>` : ''}
     ${[1, 2].map((why) => { const l = (biz.was ?? []).filter((x) => (x[4] ?? 1) === why); return l.length ? `<p class="note">${why === 2 ? '名稱只差「有限」與「股份有限」的另有' : '健保名單上，這個統編用過別的名稱'}：${l.map(([k, t, p, d, , sure]) => `<a href="#/c/${encodeURIComponent(k)}">${esc(t)}</a>（${[p && `裁罰 ${int(p)} 筆`, d && `勞退滯納 ${int(d)} 筆`, sure && '負責人同名'].filter(Boolean).join('、')}）`).join('、')}。${why === 2 ? (l.every((x) => x[5]) ? '應該是改組織前的紀錄。' : '可能是改組織前的紀錄，請核對負責人。') : ''}那些紀錄沒有寫統編，所以沒有算進這一頁的件數與分數。</p>` : ''; }).join('')}
     ${lostNote(lost)}`;
   // 稅籍檔的資本額常沒跟著更新；沒有登記現況時，以最近一次增減資後的金額為準。
@@ -523,6 +527,7 @@ async function company(id, alive) {
   const trade = tradeOf(biz);
   const taxS = tax && (tax.status ? `<span class="bad">${esc(taxText(tax))}</span>` : esc(taxText(tax))), regS = g?.status || reg?.status;
   const rep = g?.chair ? [g.chair, isoDate(g.changed ?? '')] : Array.isArray(biz.rep) ? biz.rep : biz.rep ? [biz.rep, ev[0]?.[0]] : null;
+  const olds = (biz.nm ?? []).filter((x) => x[2]), lately = (biz.nm ?? []).find((x) => !x[2]);
   const about = `${facts([
     ['稅籍', taxS ?? '查無'],
     ['公司登記', regS && `<span class="${regOk(regS) ? '' : 'bad'}">${esc(regS)}</span>`, g?.changed ? `最近核准變更 ${esc(isoDate(g.changed))}` : ''],
@@ -530,6 +535,8 @@ async function company(id, alive) {
     [g?.paid || reg?.paid ? '資本總額' : reg?.capital ? '登記資本額' : '稅籍資本額', (reg?.capital || tax?.capital) && money(reg?.capital || tax.capital)],
     ['實收資本額', (g?.paid || reg?.paid) && money(g?.paid || reg.paid)],
     ['代表人', rep && esc(rep[0]), rep?.[1] ? `依 ${esc(rep[1])} 的登記` : ''],
+    ['最新登記名稱', lately && esc(lately[0]), lately && `${esc(lately[1])} 起。財政部的稅籍名單還沒更新`],
+    ['用過的名稱', olds.length && olds.map((x) => `<span class="nw">${esc(x[0])}</span>`).join('<br>'), `依經濟部登記清冊，只收 ${esc(db.meta.histFrom)} 之後`],
     ['停復業註記', g?.case && esc(g.case)],
     ['組織', tax?.org && esc(tax.org)],
     ['營業項目', tax?.industry && esc(tax.industry)],
@@ -572,12 +579,12 @@ async function company(id, alive) {
     sec('h-fin', '財報', f ? `民國 ${f.year} 年第 ${f.quarter} 季財務摘要（累計）` : '', fin && fin + from('finance'), c.code ? '金融、保險、證券業與興櫃公司的財報未納入' : '', ['finance']),
     sec('h-rev', '營收', rv ? `每月營收（${+rv.ym.slice(0, 4)} 年 ${+rv.ym.slice(5)} 月）` : '', rv && revHtml(rv) + from('revenue'), c.code ? '沒有這家公司的每月營收（興櫃沒有開放資料）' : '', ['revenue']),
     c.code && peerSec,
-    sec('h-ev', '變更', `登記變更紀錄${n(ev.length)}`, ev.length && `<p class="mute">和前一次登記比較得出，只收 ${esc(db.meta.histFrom)} 之後。${biz.evx ? `另有 ${int(biz.evx)} 次變更看不出改了什麼（例如章程、董監事或沒有前一筆可比）。` : ''}</p>${more(ev, evRows, 6)}${from('history')}`, bizOk && c.ban && db.meta.histFrom ? (biz.evx ? `${db.meta.histFrom} 之後辦過 ${int(biz.evx)} 次，資本額、代表人與地址看不出變動` : `${db.meta.histFrom} 之後沒有變更登記`) : ''),
+    sec('h-ev', '變更', `登記變更紀錄${n(ev.length)}`, ev.length && `<p class="mute">和前一次登記比較得出，只收 ${esc(db.meta.histFrom)} 之後。${biz.evx ? `另有 ${int(biz.evx)} 次變更看不出改了什麼（例如章程、董監事或沒有前一筆可比）。` : ''}</p>${more(ev, (r) => evRows(r, biz.nm, c.name), 6)}${from('history')}`, bizOk && c.ban && db.meta.histFrom ? (biz.evx ? `${db.meta.histFrom} 之後辦過 ${int(biz.evx)} 次，資本額、代表人與地址看不出變動` : `${db.meta.histFrom} 之後沒有變更登記`) : ''),
     { hid: 'h-check', tab: '對不上', dyn: 1, html: '<h2 id="h-check">來源核對</h2><div id="issues"></div>' },
     c.code && sec('h-eq', '設備採購', '設備採購公告', eq.length && more(eq, (r) => annRows(r)) + shortSpan(), `${span()}沒有。未達公告門檻的採購不會公告`, ['mops']),
     sec('h-exp', '擴產', '擴產與建廠公告', exp.length && more(exp, (r) => annRows(r))),
-    sec('h-pen', '裁罰', `裁罰紀錄${n(penalties.length)}`, penalties.length && `<p class="mute">${fine ? `${unsaid ? `有寫金額的 ${int(fined.length)} 筆` : '罰鍰'}合計 ${money(fine)}。` : ''}${unsaid ? `<b class="mid">${fine ? '另外' : ''} ${int(unsaid)} 筆來源沒寫金額</b>，實際罰鍰${fine ? '可能更高' : '不明'}。` : ''}${valid.length < penalties.length ? `已撤銷的 ${int(penalties.length - valid.length)} 筆照列，但不計入金額與分數。` : ''}${penalties.some((p) => p.match === 'name') ? '勞動與環保裁罰沒有附統編，是以公司全名比對。' : ''}</p>${lawPick(penalties)}<div id="pl"></div>${from(...new Set(penalties.map((p) => p.src)))}`, branch ? '記在總公司' : '已取得的來源裡沒有', ['labor', 'moenv', ...(c.code ? ['sfb'] : [])]),
-    courtSec(c, biz.jud, bizOk, biz.judOld, tax),
+    sec('h-pen', '裁罰', `裁罰紀錄${n(penalties.length)}`, penalties.length && `<p class="mute">${fine ? `${unsaid ? `有寫金額的 ${int(fined.length)} 筆` : '罰鍰'}合計 ${money(fine)}。` : ''}${unsaid ? `<b class="mid">${fine ? '另外' : ''} ${int(unsaid)} 筆來源沒寫金額</b>，實際罰鍰${fine ? '可能更高' : '不明'}。` : ''}${valid.length < penalties.length ? `已撤銷的 ${int(penalties.length - valid.length)} 筆照列，但不計入金額與分數。` : ''}${penalties.some((p) => p.match === 'name') ? '勞動與環保裁罰沒有附統編，是以處分當時的公司全名比對，改名前的也算在內。' : ''}</p>${lawPick(penalties)}<div id="pl"></div>${from(...new Set(penalties.map((p) => p.src)))}`, branch ? '記在總公司' : '已取得的來源裡沒有', ['labor', 'moenv', ...(c.code ? ['sfb'] : [])]),
+    courtSec(c, biz.jud, bizOk, biz.judOld, tax, biz.nm),
     sec('h-late', '勞退滯納', `勞工退休金滯納紀錄${n(rec.late?.length)}`, rec.late && `<p class="mute">以公司名稱比對。這是遲繳加徵的滯納金，不計入裁罰。</p>${more(rec.late, (r) => `<ul class="rows">${r.map(([d, m]) => `<li><time>${esc(d)}</time><div>未按時繳納勞工退休金</div><span class="num">${m ? `${int(m)}元` : ''}</span></li>`).join('')}</ul>`)}`, branch ? '記在總公司' : '沒有列名'),
     sec('h-osha', '職災', `重大職業災害${n(biz.osha?.length)}`, biz.osha && oshaHtml(biz), '沒有列名', ['osha']),
     sec('h-bad', '停權', '政府採購停權紀錄', biz.bad && badHtml(biz), biz.br?.[2].some((r) => r[5]?.[0]) ? '總公司沒有，但有分公司停權中，見「分公司」' : '目前沒有被停權', ['pccbad']),

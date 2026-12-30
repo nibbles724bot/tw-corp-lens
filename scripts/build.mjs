@@ -8,7 +8,7 @@ import { buildDeals } from './deals.mjs';
 import { FILES, GROUPS } from './sources.mjs';
 import { sideOf, unglue, caseOf, byCase } from './court.mjs';
 import { readRaw, listed, pick, codeOf, penaltyKey, readTax, isStale, partName, plainError } from './lib.mjs';
-import { readReg, readHistory } from './bulk.mjs';
+import { readReg, readHistory, nameHolder } from './bulk.mjs';
 import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roomKey, roomBucket, penaltyRemark, areaOf, penalized, sameText, ownUnit, unitName, motherName, bossIn, seatOf } from '../site/lib/normalize.js';
 import { nameBucket, shardOf, groupBy, monthsAgo } from '../site/lib/search.js';
 import { parseAnnouncement, markDuplicates } from '../site/lib/announce.js';
@@ -50,7 +50,7 @@ for (const [id, st] of [['tax_A', 0], ['tax_X', 1], ['tax_Y', 2]]) for await (co
   if (/分公司|辦事處/.test(org)) continue;
   const k = nameKey(name), old = taxName.get(k);
   // 同名時只認唯一一家營業中的；兩家以上營業中就不猜。
-  if (!old) taxName.set(k, { ban, st, dup: false }); else if (old.st === st) old.dup = true;
+  if (!old) taxName.set(k, { ban, st, dup: false, all: [ban] }); else if (old.st === st) { old.dup = true; old.all.push(ban); }
 }
 // 外國公司在台灣只有分公司有統編；裁罰、判決寫的是外國本公司的名稱，兩者是同一個法人，所以接到那一家分公司。有寫總機構的不算。
 {
@@ -59,7 +59,24 @@ for (const [id, st] of [['tax_A', 0], ['tax_X', 1], ['tax_Y', 2]]) for await (co
   for (const [k, v] of alias) taxName.set(k, v);
   console.log(`外國公司名稱接到在台分公司 ${alias.size} 家`);
 }
-const fromTax = (name) => { const t = taxName.get(nameKey(name)); return t && !t.dup ? t.ban : ''; };
+const reg = await readReg(join(root, '.cache/raw')), hist = await readHistory(join(root, '.cache/raw')), holder = nameHolder(hist.names, hist.dissolved);
+/**
+ * 公司名稱 → 統編。有日期時先看經濟部清冊：那一天用這個名稱的是哪一家。
+ * 現在用這個名稱的公司，如果當時還沒改成這個名稱（或還沒設立），就不是它。
+ */
+let renamed = 0, moved = 0;
+const fromTax = (name, date) => {
+  const t = taxName.get(nameKey(name)), h = holder(name, date);
+  if (!t) { if (h.ban) renamed++; return h.ban; }
+  // 現在有兩家以上同名：扣掉當時還沒設立或還沒改成這個名稱的，剩一家才算。
+  if (t.dup) { const left = date && t.all ? t.all.filter((b) => !lateName(b, name, date)) : []; return left.length === 1 ? left[0] : ''; }
+  if (!date || !h.known || h.ban === t.ban || !lateName(t.ban, name, date)) return t.ban;
+  moved++; return h.ban;
+};
+/** 同名的幾個統編裡，稅籍上的本公司（不是分公司或廠）；分不出來就回傳 undefined。 */
+const mainOf = (cs, name, date) => { const b = fromTax(name, date), c = b && cs.find((x) => x.ban === b); return c ? [c] : undefined; };
+/** 這家公司是在這個日期之後才設立，或之後才改用這個別家用過的名稱。沒有別家用過時，早一點的紀錄仍算它的。 */
+const lateName = (ban, name, date) => { const l = hist.names.get(ban), i = l?.findIndex((x) => nameKey(x[0]) === nameKey(name)) ?? -1; return i >= 0 && l[i][1] > date && (i > 0 ? holder(name).n > 1 : l[i][2]); };
 
 // 有工廠登記的商號不是公司：工廠改列在商號頁，不建公司頁，否則會變成「稅籍查無、判決 0 件」的假公司。
 // 農會、合作社、學校與稅籍名單裡沒有的商號也一樣，不是公司；記下名稱與組織型態，改用「只有部分紀錄」的頁面。
@@ -93,10 +110,14 @@ function penalize(rawName, p, remark) {
   const dup = penaltyKey(rawName, p);
   if (seen.has(dup)) { dropped++; return; }
   seen.add(dup);
-  const same = byName.get(nameKey(name)), co = same?.filter((c) => c.code);
+  // 名單上的公司若是處分之後才改用這個名稱，就不是它。
+  let same = (byName.get(nameKey(name)) ?? []).filter((c) => (c.ban || c.code) && !(c.ban && lateName(c.ban, name, p.date)));
+  const co = same.filter((c) => c.code);
+  // 中油、台糖這類公司，廠區另有統編但名稱相同；紀錄算在稅籍上的本公司，不要每個廠都掛一次。
+  if (same.length > 1 && !co.length) same = mainOf(same, name, p.date) ?? same;
   // 公司名稱依法不得相同；同名不同統編多半是分公司，因此有上市櫃公司時歸給本公司。
-  const ban = same ? '' : fromTax(name);
-  const hits = co?.length === 1 ? co : same ?? [cos.get(ban) ?? add({ id: ban || `n:${nameKey(name)}`, ban, name: tax.get(ban)?.[0] ?? name, short: '', code: '', market: '', industry: '', factories: [], penalties: [] })];
+  const ban = same.length ? '' : fromTax(name, p.date), id = ban || `n:${nameKey(name)}`;
+  const hits = co.length === 1 ? co : same.length ? same : [cos.get(id) ?? add({ id, ban, name: ban ? tax.get(ban)?.[0] ?? hist.names.get(ban)?.at(-1)[0] ?? name : name, short: '', code: '', market: '', industry: '', factories: [], penalties: [] })];
   const { st, fixed, void: gone } = penaltyRemark(remark), fix = { ...(st && { st }), ...(gone && { void: 1 }), ...(fixed && p.fine && fixed !== p.fine && { fine: fixed, was: p.fine }) };
   if (gone) revoked++; if (fix.was) amended++;
   // 勞退金滯納是遲繳，不是裁罰；分開放，才不會灌大裁罰數。
@@ -176,9 +197,8 @@ for (const r of await readRaw('alter_O')) {
   if (yes('ManagedStock')) trade(codeOf(r), { title: '列為管理股票', date });
 }
 /** 公司名稱 → 統編；同名的有兩家以上就不猜。 */
-const banOf = (name) => { const cs = byName.get(nameKey(name))?.filter((c) => c.ban), one = cs?.filter((c) => c.code); return one?.length === 1 ? one[0].ban : cs?.length === 1 ? cs[0].ban : cs?.length ? '' : fromTax(name); };
+const banOf = (name) => { const cs = byName.get(nameKey(name))?.filter((c) => c.ban), one = cs?.filter((c) => c.code); return one?.length === 1 ? one[0].ban : cs?.length === 1 ? cs[0].ban : cs?.length ? mainOf(cs, name)?.[0].ban ?? '' : fromTax(name); };
 // ── 每個統編的公開事實：登記狀態、變更、健保、採購、職災、進出口、補助
-const reg = await readReg(join(root, '.cache/raw')), hist = await readHistory(join(root, '.cache/raw'));
 for (const [ban, r] of reg) bz(ban).reg = r;
 for (const [ban, e] of hist.ev) {
   const known = e.filter((x) => x[1]), blank = e.length - known.length;
@@ -234,9 +254,9 @@ const courtIdx = await json('data/court/index.json', { months: {} }), court = { 
   const by = new Map(), same = new Map(), hit = new Map(), past = new Map(); let glued = 0;
   // 裁判書的名稱在解析時去掉了括號，「星展(台灣)商業銀行」要用去掉括號的寫法對；只對得到一家才算。
   const open = new Map(); for (const [k, t] of taxName) if (k.includes('(') && !t.dup) { const x = k.replace(/\(.*?\)/g, ''); if (!taxName.has(x)) open.set(x, open.has(x) ? '' : t.ban); }
-  const firmOf = (name) => {
-    const k = nameKey(name), cs = byName.get(k)?.filter((c) => c.ban), one = cs?.filter((c) => c.code);
-    const ban = one?.length === 1 ? one[0].ban : cs?.length === 1 ? cs[0].ban : cs?.length ? '' : fromTax(name) || open.get(k) || '';
+  const firmOf = (name, day) => {
+    const k = nameKey(name), cs = byName.get(k)?.filter((c) => c.ban && !lateName(c.ban, name, day)), one = cs?.filter((c) => c.code);
+    const ban = one?.length === 1 ? one[0].ban : cs?.length === 1 ? cs[0].ban : cs?.length ? mainOf(cs, name, day)?.[0].ban ?? '' : fromTax(name, day) || open.get(k) || '';
     return { ban, known: !!(ban || cs?.length || taxName.has(k)) };
   };
   for (const ym of court.months) {
@@ -246,8 +266,8 @@ const courtIdx = await json('data/court/index.json', { months: {} }), court = { 
       const [jid, where, title, who] = JSON.parse(l), seenHere = new Map(); court.corp++;
       const day = jid.split(',')[4].replace(/^(\d{4})(\d\d)/, '$1-$2-');
       for (const [raw, said] of who) {
-        let name = raw, role = said, { ban, known } = firmOf(name);
-        if (!ban && !known && !formerly(name, day)) { const x = unglue(raw, said, (t) => firmOf(t).known); if (x) { [name, role] = x; ({ ban, known } = firmOf(name)); glued++; } }
+        let name = raw, role = said, { ban, known } = firmOf(name, day);
+        if (!ban && !known && !formerly(name, day)) { const x = unglue(raw, said, (t) => firmOf(t, day).known); if (x) { [name, role] = x; ({ ban, known } = firmOf(name, day)); glued++; } }
         const count = (m) => { const k = nameKey(name); (m.get(k) ?? m.set(k, new Set()).get(k)).add(caseOf(jid)); };
         if (!ban) { court.unsure++; if (known) count(same); else { const f = formerly(name, day); if (f) (past.get(name) ?? past.set(name, [f, new Set()]).get(name))[1].add(caseOf(jid)); } continue; }
         if (!seenHere.has(ban)) { seenHere.set(ban, role); count(hit); }
@@ -306,9 +326,28 @@ await rm(out, { recursive: true, force: true });
 await mkdir(join(out, 'shard'), { recursive: true });
 // 分檔與大檔先壓縮再存，網站才放得下（GitHub Pages 上限 1 GB）；瀏覽器用 app.js 的 get() 解開。
 const zip = promisify(gzip), put = async (p, text) => (/\/|^others/.test(p) ? writeFile(join(out, `${p}.gz`), await zip(text, { level: 7 })) : writeFile(join(out, p), text));
+const each = async (fn) => { for (let i = 0; i < 1000; i += 50) await Promise.all(Array.from({ length: 50 }, (_, k) => fn(i + k))); };
 await mkdir(join(out, 'deal'), { recursive: true });
 const deals = await buildDeals(join(root, '.cache/raw'), put);
-await put('old.json', JSON.stringify([...prior.values()].filter(([n, b]) => b.size === 1 && !/分公司$/.test(n)).map(([n, b]) => [n, ...b])));
+// 用過的名稱：給公司頁顯示，也讓人用舊名搜尋。以經濟部清冊為準，健保名單補 2013 年以前的。
+{
+  const olds = Array.from({ length: 1000 }, () => []), had = new Set(), put1 = (n, ban) => { const k = nameKey(n) + ban; if (/分公司$/.test(n) || had.has(k)) return; had.add(k); olds[nameBucket(n)].push([n, ban]); };
+  for (const [ban, l] of hist.names) {
+    const cur = tax.get(ban)?.[0] ?? l.at(-1)[0], k = nameKey(cur), r = l.map(([n, from, born], i) => [n, i || born ? from : '', l[i + 1]?.[1] ?? '']).filter((x) => nameKey(x[0]) !== k && nameKey(x[0]) !== nameKey(motherName(cur)));
+    // 原公司已解散、名稱由另一家接用。
+    const gone = !tax.has(ban) && hist.dissolved.get(ban), heir = gone && taxName.get(k);
+    if (heir && !heir.dup && hist.names.get(heir.ban)?.some((x, i) => nameKey(x[0]) === k && (i || x[2]) && x[1] >= gone)) (bz(heir.ban).ex ??= []).push([ban, cur, gone, cos.has(ban) ? 1 : 0]);
+    if (!r.length) continue;
+    if (tax.has(ban) || cos.has(ban)) bz(ban).nm = r.reverse();
+    if (tax.has(ban) || cos.has(ban)) for (const x of r) put1(x[0], ban);
+    // 現在用這個名稱的是另一家：在那一家的頁面註明，才不會把兩家當成同一家。
+    for (const [n, , to] of r) { const t = taxName.get(nameKey(n)); if (to && t && !t.dup && t.ban !== ban) (bz(t.ban).ex ??= []).push([ban, cur, to, tax.has(ban) || cos.has(ban) ? 1 : 0]); }
+  }
+  for (const [n, b] of prior.values()) if (b.size === 1) put1(n, ...b);
+  await mkdir(join(out, 'old'), { recursive: true });
+  await each((i) => put(`old/${i}.json`, JSON.stringify(olds[i])));
+  console.log(`用過的名稱 ${had.size} 個；依當時名稱對到的 ${renamed} 筆，改歸原公司或不歸現在公司的 ${moved} 筆`);
+}
 if (deals) await put('deals.json', JSON.stringify(deals));
 // 有車牌的官方名單：整份給瀏覽器自己比對，車牌不會傳出去。
 {
@@ -364,7 +403,6 @@ for (const v of biz.values()) {
   for (const r of v.osha ?? []) r[3] = tidy(r[3]);
 }
 const write = (p, d) => put(p, JSON.stringify(d));
-const each = async (fn) => { for (let i = 0; i < 1000; i += 50) await Promise.all(Array.from({ length: 50 }, (_, k) => fn(i + k))); };
 await each((i) => write(`shard/${i}.json`, shards[i]));
 console.log(`工廠負責人和公司代表人不同 ${bossDiff} 座`);
 await write('listed.json', { cols, rows: L });
@@ -392,7 +430,7 @@ let shopCount = 0; const shopBiz = new Map(), shopIds = new Set(), KEEP = ['lien
   for (const [ban, own] of biz) {
     if (tax.has(ban) || cos.has(ban) || shopIds.has(ban) || !validBan(ban)) continue;
     const kept = keepOf(own, KEEP); if (!Object.keys(kept).length) continue;
-    const [name = '', org = ''] = others.get(ban) ?? [], d = hist.dissolved.get(ban);
+    const [name = '', org = ''] = others.get(ban) ?? [hist.names.get(ban)?.at(-1)[0]], d = hist.dissolved.get(ban);
     shopBiz.set(ban, { un: [name, org], ...kept, ...keepOf(own, ['reg']), ...(d && { dis: d }) }); extraN++;
     if (name) b[nameBucket(name)].push([ban, name, 0, -1, org || '其他']);
   }

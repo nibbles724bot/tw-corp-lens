@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { addrKey } from '../scripts/lib.mjs';
-import { diff, slimReg, slimMonth } from '../scripts/bulk.mjs';
+import { diff, nameHolder, slimReg, slimMonth } from '../scripts/bulk.mjs';
 import { odsRows, slimNhi, slimBad } from '../scripts/slim.mjs';
 import { riskSignals, healthScore, regOk, EV, POINTS } from '../site/lib/risk.js';
 import { tidy } from '../site/lib/normalize.js';
@@ -75,4 +75,26 @@ test('統編中間有連字號時，不會把後四碼當成股票代號', async
   assert.equal(banIn('8287-2427'), '82872427'); assert.equal(banIn('8287 2427'), '82872427');
   const find = createResolver([{ id: '1', ban: '22178368', code: '2427', name: '三商電腦股份有限公司', short: '三商電' }]);
   assert.equal(find('8287-2427').how, 'none'); assert.equal(find('三商電 2427').how, 'code'); assert.equal(find('2427').how, 'code');
+});
+
+test('改名與改組織；舊格式清冊沒有名稱就不判斷', () => {
+  const r = (name) => ['1', '2025-01-01', 1000000, '王小明', '台北市中山區|甲路1號', name];
+  assert.equal(diff(r('甲乙有限公司'), r('丙丁有限公司')), EV.name);
+  assert.equal(diff(r('甲乙有限公司'), r('甲乙股份有限公司')), EV.org);
+  assert.equal(diff(r('甲乙有限公司'), r('甲□有限公司')), 0);
+  assert.equal(diff(r(undefined), r('甲乙有限公司')), 0);
+});
+
+test('依當時的名稱找統編', () => {
+  // A 從 2013 年前就叫甲乙，2020 年改叫丙丁；B 在 2022 年設立，沿用甲乙這個名稱。
+  const h = nameHolder(new Map([['A', [['甲乙有限公司', '2014-01-01', false], ['丙丁有限公司', '2020-05-01', false]]], ['B', [['甲乙有限公司', '2022-03-01', true]]], ['C', [['戊己有限公司', '2014-01-01', false]]], ['D', [['戊己有限公司', '2015-01-01', false]]]]));
+  assert.equal(h('甲乙有限公司', '2013-06-01').ban, 'A');
+  assert.equal(h('甲乙有限公司', '2021-01-01').ban, 'A', '改名後才公布的，仍是原來那家');
+  assert.equal(h('甲乙有限公司', '2023-01-01').ban, 'B');
+  assert.equal(h('甲乙有限公司').ban, '', '沒有日期、又有兩家用過，就不猜');
+  assert.equal(h('丙丁有限公司', '2019-01-01').ban, '', '當時還沒改成這個名稱');
+  assert.equal(h('戊己有限公司', '2018-01-01').ban, '');
+  assert.equal(h('庚辛有限公司', '2018-01-01').known, false);
+  const d = nameHolder(new Map([['E', [['壬癸有限公司', '2014-01-01', false]]], ['F', [['壬癸有限公司', '2014-06-01', false]]]]), new Map([['E', '2015-03-31']]));
+  assert.equal(d('壬癸有限公司', '2018-01-01').ban, 'F', '另一家已經解散');
 });
