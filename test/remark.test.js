@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { penaltyRemark as r, ownUnit, nameKey, bossIn, seatOf, unitName, motherName } from '../site/lib/normalize.js';
+import { penaltyRemark as r, ownUnit, nameKey, bossIn, seatOf, unitName, motherName, shopParts, shopHolder } from '../site/lib/normalize.js';
 import { unglue, byCase, sideOf } from '../scripts/court.mjs';
 import { decode } from '../scripts/lib.mjs';
 import { matchNames, formerOf } from '../site/lib/search.js';
@@ -175,4 +175,19 @@ test('舊名只打前半段：沒有別的結果時才找', () => {
   assert.deepEqual(formerOf(old, '甲乙國際人壽', { how: 'none', hits: [] }), ['1']);
   assert.deepEqual(formerOf(old, '甲乙國際人壽', { how: 'partial', hits: [] }), []);
   assert.deepEqual(formerOf(old, '甲乙', { how: 'none', hits: [] }), [], '兩個字太短，要完全相同');
+});
+
+test('商號裁罰：名稱加縣市要剛好一家，中央機關要負責人相符', () => {
+  assert.deepEqual(shopParts('王小明即甲乙商行'), ['甲乙商行', '王小明']);
+  assert.deepEqual(shopParts('甲乙商行 (王小明)'), ['甲乙商行', '王小明']);
+  assert.deepEqual(shopParts('甲乙商行'), ['甲乙商行', '']);
+  const l = [['1', '台北市', '2010-01-01'], ['2', '台中市', '2015-01-01'], ['3', '高雄市', ''], ['4', '高雄市', '2012-01-01']];
+  assert.equal(shopHolder(l, '臺中市政府', '2020-01-01', ''), '2');
+  assert.equal(shopHolder(l, '台中市', '2014-01-01', ''), '', '處分時還沒設立');
+  assert.equal(shopHolder(l, '高雄市', '2020-01-01', ''), '', '同縣市有兩家');
+  assert.equal(shopHolder(l, '花蓮縣', '2020-01-01', ''), '');
+  const boss = new Map([['1', new Set(['王小明'])]]);
+  assert.equal(shopHolder(l, '勞動部勞工保險局', '2020-01-01', '王小明', boss), '1');
+  assert.equal(shopHolder(l, '勞動部勞工保險局', '2020-01-01', '李大華', boss), '');
+  assert.equal(shopHolder(l, '勞動部勞工保險局', '2020-01-01', '', boss), '');
 });

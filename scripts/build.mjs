@@ -9,7 +9,7 @@ import { FILES, GROUPS } from './sources.mjs';
 import { sideOf, unglue, caseOf, byCase } from './court.mjs';
 import { readRaw, listed, pick, codeOf, penaltyKey, readTax, isStale, partName, plainError } from './lib.mjs';
 import { readReg, readHistory, nameHolder, endedKin } from './bulk.mjs';
-import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roomKey, roomBucket, penaltyRemark, areaOf, penalized, sameText, ownUnit, unitName, motherName, bossIn, seatOf } from '../site/lib/normalize.js';
+import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roomKey, roomBucket, penaltyRemark, areaOf, penalized, sameText, ownUnit, unitName, motherName, shopParts, shopHolder, bossIn, seatOf } from '../site/lib/normalize.js';
 import { nameBucket, shardOf, groupBy, monthsAgo } from '../site/lib/search.js';
 import { parseAnnouncement, markDuplicates } from '../site/lib/announce.js';
 import { peerTable } from '../site/lib/peers.js';
@@ -101,10 +101,10 @@ const LAWS = { lab_lsa: '勞動基準法', lab_osh: '職業安全衛生法', lab
 const seen = new Set();
 let dropped = 0;
 let revoked = 0, amended = 0, twice = 0;
-const papers = new Map(), bosses = new Map();
+const papers = new Map(), bosses = new Map(), small = [];
 function penalize(rawName, p, remark) {
   const name = legalEntity(rawName);
-  if (!/公司$/.test(name)) return; // 個人與商號不收
+  if (!/公司$/.test(name)) { if (p.src === 'labor' && !/公司/.test(rawName)) small.push([...shopParts(rawName), p, remark]); return; } // 商號另外用「名稱＋縣市」比對
   const boss = bossIn(rawName); if (boss) push(bosses, nameKey(name), boss);
   const site = penalized(rawName);
   const dup = penaltyKey(rawName, p);
@@ -148,6 +148,24 @@ for (const id of ['sfb_L', 'sfb_O', 'disc_L', 'disc_O']) for (const r of await r
     law: cut(pick(r, '違反法規') || [pick(r, '違反資訊申報作業辦法條款'), pick(r, '違反重大訊息之查證暨公開處理程序條款')].filter(Boolean).join('；'), 160),
     fact: cut(`${pick(r, '違規事由')}${pick(r, '裁處情形') ? ` 裁處：${pick(r, '裁處情形')}` : ''}`.replace(/\s+/g, ' '), 400), fine: id.startsWith('disc') && +wan ? Math.round(+wan * 1e4) : null,
   });
+}
+
+// 商號的勞動裁罰：只留對得到唯一一家的。
+const shopPen = new Map();
+{
+  const want = new Map(); for (const [n] of small) want.set(nameKey(n), []);
+  for await (const [ban, n, addr, , since] of readTax('shops')) want.get(nameKey(n))?.push([ban, areaOf(addr).slice(0, 3), since]);
+  const bossOf = new Map(), had = new Set(), left = []; let n = 0;
+  const give = (ban, [name, , p, remark]) => {
+    const k = [ban, p.date, tidy(p.no), sameText(p.law), sameText(p.fact), p.fine].join('|'); if (had.has(k)) return; had.add(k);
+    const { st, fixed, void: gone } = penaltyRemark(remark), fine = fixed && p.fine ? fixed : p.fine, o = shopPen.get(ban) ?? shopPen.set(ban, { pen: [], late: [] }).get(ban);
+    if (p.late) { if (!gone) o.late.push([p.date, fine]); } else o.pen.push({ ...p, name, fine, ...(st && { st }), ...(gone && { void: 1 }), match: 'name' });
+    n++;
+  };
+  for (const x of small) { const l = want.get(nameKey(x[0])), ban = l.length && shopHolder(l, x[2].agency, x[2].date, ''); if (!ban) { if (l.length && x[1]) left.push(x); continue; } if (x[1]) (bossOf.get(ban) ?? bossOf.set(ban, new Set()).get(ban)).add(x[1]); give(ban, x); }
+  for (const x of left) if (!/^..[縣市]/.test(x[2].agency.replace(/臺/g, '台'))) { const ban = shopHolder(want.get(nameKey(x[0])), x[2].agency, x[2].date, x[1], bossOf); if (ban) give(ban, x); }
+  for (const o of shopPen.values()) { o.pen.sort((a, b) => b.date.localeCompare(a.date)); o.late.sort((a, b) => b[0].localeCompare(a[0])); }
+  console.log(`商號的勞動裁罰 ${n} 筆，${shopPen.size} 家`);
 }
 
 // ── 風險相關
@@ -221,6 +239,7 @@ for (const id of ['lien_A', 'lien_F', 'lien_D']) for (const [who, ...r] of await
 for (const b of biz.values()) b.lien?.sort((x, y) => (x[0] < y[0] ? 1 : -1));
 // 食品業者登錄的場所：[地址, 種類…]；連鎖店家數很多，明細最多存 60 處。
 // 負責人姓名不留。
+for (const [ban, o] of shopPen) for (const k of ['pen', 'late']) if (o[k].length) bz(ban)[k] = o[k];
 for (const [ban, l] of shopFac) bz(ban).fac = l.map(({ boss, ...x }) => ({ ...x, address: tidy(x.address) })).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 // 同一地址登錄好幾種用途只算一處；最多列 60 處。
 { const by = new Map(); for (const [ban, at, kind] of await readRaw('food')) { const m = by.get(ban) ?? by.set(ban, new Map()).get(ban); push(m, at, kind); }
@@ -433,7 +452,7 @@ const cov = await json('data/coverage.json', {});
 const days = [...new Set(Object.values(cov).flat())].sort();
 // 獨資與合夥商號：和公司分開存，查公司時不會被淹沒。
 await mkdir(join(out, 'shops'), { recursive: true }); await mkdir(join(out, 'shopn'), { recursive: true });
-let shopCount = 0; const shopBiz = new Map(), shopIds = new Set(), KEEP = ['lien', 'bad', 'osha', 'good', 'sub', 'trade', 'food', 'foodN', 'fac'], keepOf = (o, l) => Object.fromEntries(l.filter((k) => o[k]).map((k) => [k, o[k]]));
+let shopCount = 0; const shopBiz = new Map(), shopIds = new Set(), KEEP = ['lien', 'bad', 'osha', 'good', 'sub', 'trade', 'food', 'foodN', 'fac', 'pen', 'late'], keepOf = (o, l) => Object.fromEntries(l.filter((k) => o[k]).map((k) => [k, o[k]]));
 {
   const a = Array.from({ length: 1000 }, () => []), b = Array.from({ length: 1000 }, () => []), at = (addr) => { const x = areaOf(addr); if (!x) return -1; if (!areas.has(x)) areas.set(x, areas.size); return areas.get(x); };
   for await (const [ban, name, addr, ...r] of readTax('shops')) {

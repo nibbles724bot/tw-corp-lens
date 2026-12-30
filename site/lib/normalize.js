@@ -166,3 +166,22 @@ export const unitName = (name) => name.match(/^.{2,}?(?:農會|漁會|合作社)
 
 /** 外國公司在台分公司的本公司名稱：「香港商甲乙有限公司台灣分公司」→「香港商甲乙有限公司」；不是這種寫法就回傳空字串。 */
 export const motherName = (name) => name.match(/^(.+?(?:股份有限公司|有限公司|公司)).{0,12}分公司$/)?.[1] ?? '';
+
+/** 裁罰名單上的商號：「王小明即甲乙商行」「甲乙商行(王小明)」→ [名稱, 負責人]。負責人只用來比對，不顯示。 */
+export function shopParts(raw) {
+  const t = nfkc(raw).replace(/\s/g, '');
+  const boss = t.match(/^([\u3400-\u9fff]{2,4})即/)?.[1] ?? t.match(/\(([\u3400-\u9fff]{2,4})\)?$/)?.[1] ?? '';
+  return [t.replace(/^[^即()]{2,20}即(?=.{2})/, '').replace(/\([^()]*\)?$/, ''), boss];
+}
+
+/**
+ * 裁罰對到哪一家商號。商號名稱全國可以重複，但同一縣市內依法不得相同，所以要名稱與主管縣市都相同、處分時已經設立，而且只有一家。
+ * 中央機關開的沒有寫縣市，負責人要和已經這樣對到的商號相同才算（bossOf：統編 → 負責人集合）。
+ * shops：同名商號 [[統編, 縣市, 設立日]…]。對不到或不只一家回傳空字串。
+ */
+export function shopHolder(shops, agency, date, boss, bossOf) {
+  const a = nfkc(agency).replace(/臺/g, '台'), l = shops.filter((x) => !x[2] || x[2] <= date);
+  const m = /^[\u3400-\u9fff]{2}[縣市]/.test(a) ? shops.filter((x) => x[1] && a.startsWith(x[1])) : boss ? l.filter((x) => bossOf?.get(x[0])?.has(boss)) : [];
+  const ok = m.filter((x) => l.includes(x));
+  return m.length === 1 && ok.length === 1 ? m[0][0] : '';
+}
