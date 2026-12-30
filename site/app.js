@@ -1,5 +1,5 @@
 import { rank, middle } from './lib/peers.js';
-import { economy } from './lib/economy.js';
+import { economy, STRESS } from './lib/economy.js';
 import { motherName, isoDate, nameKey, validBan, twDate, twTime, looseKey, roomKey, roomBucket, areaOf, nfkc } from './lib/normalize.js';
 import { createResolver, nameBucket, matchNames, shardOf, banIn, formerOf, groupBy, parseList, monthsAgo, besides, agrees } from './lib/search.js';
 import { brandBan } from './lib/brands.js';
@@ -12,7 +12,7 @@ import { FIELDS, LINES, amount, analyse, conflicts } from './lib/calc.js';
 import { CHECKS, km, ownerMsg, plateText, readOwner, lostOf, lostUrls, readKm, readPlate, verdict as carVerdict } from './lib/plate.js';
 import { classText } from './lib/marks.js';
 import { CREDIT, LEVELS, NEED, STANDARD, rate } from './lib/rating.js';
-import { riskSignals, running, bigChanges, healthScore, isBranch, POINTS, COVER, coverOf, isLaw, EV, regInfo, regOk, taxInfo, taxText, ratios, ASK_FOR, askText, MANUAL_CHECKS, courtUrl, LIMITS } from './lib/risk.js';
+import { riskSignals, running, bigChanges, healthScore, isBranch, POINTS, CHECKED, COVER, coverOf, isLaw, EV, regInfo, regOk, taxInfo, taxText, ratios, ASK_FOR, askText, MANUAL_CHECKS, courtUrl, LIMITS } from './lib/risk.js';
 import { reconcile } from './lib/reconcile.js';
 import { lifeData, lifeSvg } from './lib/life.js';
 import { xlsx } from './lib/xlsx.js';
@@ -59,7 +59,7 @@ async function load() {
   // 直接寫出每個欄位，比逐欄指定快很多；十多萬家時手機感受得到。
   const obj = ({ cols, rows }) => {
     const i = Object.fromEntries(cols.map((c, n) => [c, n])), t = (r, n) => (n === undefined ? '' : r[n]);
-    return rows.map((r) => ({ id: r[i.id], ban: r[i.ban], name: r[i.name], short: t(r, i.short), code: t(r, i.code), market: t(r, i.market), industry: t(r, i.industry), factories: r[i.factories], penalties: r[i.penalties], fines: r[i.fines], alerts: r[i.alerts], watches: r[i.watches], late: r[i.late], sameName: r[i.sameName], tax: r[i.tax], score: r[i.score], cover: r[i.cover], en: t(r, i.en), web: t(r, i.web), since: t(r, i.since), nofine: r[i.nofine] ?? 0, area: meta.areas?.[r[i.area]] ?? '' }));
+    return rows.map((r) => ({ id: r[i.id], ban: r[i.ban], name: r[i.name], short: t(r, i.short), code: t(r, i.code), market: t(r, i.market), industry: t(r, i.industry), factories: r[i.factories], penalties: r[i.penalties], fines: r[i.fines], alerts: r[i.alerts], watches: r[i.watches], late: r[i.late], sameName: r[i.sameName], tax: r[i.tax], score: r[i.score], cover: r[i.cover], stress: r[i.stress] ?? 0, en: t(r, i.en), web: t(r, i.web), since: t(r, i.since), nofine: r[i.nofine] ?? 0, area: meta.areas?.[r[i.area]] ?? '' }));
   };
   const [meta, raw, ann] = await Promise.all([get('meta.json'), get('listed.json'), get('announcements.json')]);
   const listed = obj(raw);
@@ -106,8 +106,8 @@ const taxOf = async (ban) => taxInfo(await taxRow(ban));
 /** 登記狀態、變更紀錄、健保、採購、職災、進出口與補助。 */
 const bizOf = async (ban) => (isBan(ban) ? (await lazy(`biz/${+ban.slice(-3)}.json`))[ban] ?? {} : {});
 const recOf = async (id) => (await lazy(`shard/${shardOf(id)}.json`))[id] ?? {};
-/** sum：建置時算好的 [警示, 留意, 分數, 資料類別數]；沒有寫就是沒有任何訊號。 */
-const fromTax = (ban, name, status, sum) => { const [alerts, watches, score, cover] = sum ?? [0, 0, 100, 5]; return db.byId.get(ban) ?? { id: ban, ban: isBan(ban) ? ban : '', name, short: '', code: '', market: '', industry: '', factories: 0, penalties: 0, fines: 0, nofine: 0, alerts, watches, late: 0, sameName: 1, tax: status ?? null, score, cover }; };
+/** sum：建置時算好的 [警示, 留意, 分數, 資料類別數, 資金壓力 0–2]；沒有寫就是沒有任何訊號。 */
+const fromTax = (ban, name, status, sum) => { const [alerts, watches, score, cover, stress = 0] = sum ?? [0, 0, 100, 5, 0]; return db.byId.get(ban) ?? { id: ban, ban: isBan(ban) ? ban : '', name, short: '', code: '', market: '', industry: '', factories: 0, penalties: 0, fines: 0, nofine: 0, alerts, watches, late: 0, sameName: 1, tax: status ?? null, score, cover, stress }; };
 const nameRow = ([b, n, st, ar, ...sum]) => { const c = fromTax(b, n, st, sum.length ? sum : null); c.area ??= db.meta.areas?.[ar] ?? ''; return c; };
 /** 找不到時，從後面一個字一個字拿掉，列出名稱開頭最接近的公司。 */
 async function nearest(q, n = 5) {
@@ -423,15 +423,15 @@ const peerHtml = (t, [n, caps, dates]) => {
 };
 /** 未上市櫃公司的經濟狀況：資金壓力、營運跡象、同業行情。 */
 const ecoHtml = (e, t, sec, court) => {
-  const say = ['公開紀錄沒看到', '有跡象', '偏高'][e.level], row = (tag, cls, h, d) => `<li><div><span class="tag ${cls}">${tag}</span><b>${h}</b>${d ? `<p class="sub">${d}</p>` : ''}</div></li>`;
+  const say = `${e.level ? '' : '公開紀錄'}${STRESS[e.level]}`, row = (tag, cls, h, d) => `<li><div><span class="tag ${cls}">${tag}</span><b>${h}</b>${d ? `<p class="sub">${d}</p>` : ''}</div></li>`;
   const bad = e.bad.map(([k, lv, h, d]) => row(lv === 2 ? '嚴重' : '留意', lv === 2 ? 'alert' : 'warn', h, `${esc(d)}${/^owe/.test(k) ? '　<button class="link" data-to="h-court">看判決</button>' : k === 'late' ? '　<button class="link" data-to="h-late">看明細</button>' : ''}`)).join('');
   const good = e.good.map(([k, h, d]) => row('有', 'good', h, k === 'up' ? `${money(d[0])} → ${money(d[1])}` : k === 'fac' ? `${int(d)} 座` : k === 'sub' ? `${int(d)} 次` : k === 'food' ? `${int(d)} 處` : '')).join('');
   const yuan = (k) => money(k * 1000), city = areaOf(t?.address ?? '').slice(0, 3), up = (v) => (Math.abs(v) < 0.005 ? '差不多' : `${v > 0 ? '多' : '少'} ${Math.abs(v * 100).toFixed(1)}%`);
   const [name, avg, n, grow1, firms, cities] = sec?.row ?? [];
   const mkt = sec && `<h3>同業行情 <small>${esc(name)}</small></h3>${facts([['全國平均', `約 ${yuan(avg)}`, `${sec.y} 年每家的年營業額，${int(n)} 家平均，含商號`], [`${city}平均`, cities[city] && `約 ${yuan(cities[city])}`], ['今年景氣', grow1 != null && `<span class="${grow1 < -0.05 ? 'bad' : ''}">比去年同期${up(grow1)}</span>`, `${sec.now} 年 1 到 ${sec.m} 月的行業總營業額`], ['同業家數', firms != null && `比去年同期${up(firms)}`]])}<p class="sub">這是整個行業的數字，不是這家公司的。平均會被少數大公司拉高。對方說的營業額和行情差很多時，請他用 401 申報書說明。</p>${from('sector')}`;
   return `<h2 id="h-eco">經濟狀況</h2><p class="mute">看不到財報，所以從公開紀錄找線索，判斷有沒有付不出錢，以及生意有沒有在做。</p>
-    <h3>資金壓力：<span class="${e.level === 2 ? 'bad' : e.level ? 'mid' : ''}">${say}</span></h3>${bad ? `<ul class="rows eco">${bad}</ul>` : `<p class="mute">沒有查到被追討欠款、員工退休金遲繳、停業或減資。沒有查到不代表沒有欠錢，銀行借款和退票都不公開。</p>`}
-    ${e.bad.some((x) => x[0] === 'owe0') ? `<p class="sub">回頭驗證過：2024 年被追討借款或票據的公司，到現在約 2 到 3 成已解散或停業，全體公司約 1 成。被追討不代表一定欠錢，同一筆債也可能有好幾件。</p>` : ''}${court ? '' : '<p class="sub">這次沒有判決資料，看不出有沒有被追討欠款。</p>'}
+    <h3>資金壓力：<span class="${e.level === 2 ? 'bad' : e.level ? 'mid' : ''}">${say}</span></h3>${bad ? `<ul class="rows eco">${bad}</ul>` : `<p class="mute">沒有查到被追討欠款、員工退休金遲繳或停業。沒有查到不代表沒有欠錢，銀行借款和退票都不公開。</p>`}
+    ${e.bad.some((x) => x[0] === 'owe0') ? `<p class="sub">回頭驗證過：2024 年被追討借款或票據的公司，到現在有 ${CHECKED.debtOnce[0]}% 到 ${CHECKED.debtMany[0]}% 已解散或停業，全體公司是 ${CHECKED.all[0]}%。被追討不代表一定欠錢，同一筆債也可能有好幾件。</p>` : ''}${court ? '' : '<p class="sub">這次沒有判決資料，看不出有沒有被追討欠款。</p>'}
     <h3>營運跡象</h3>${good ? `<ul class="rows eco">${good}</ul>` : '<p class="mute">沒有查到增資、工廠、進出口、補助或食品場所。很多服務業本來就不會有這些紀錄。</p>'}${mkt || ''}`;
 };
 /** 增減幅度；十倍以上改寫成倍數，比百分比好懂。 */
@@ -755,12 +755,14 @@ function check() {
     twice();
     if (!box()) return; // 比對期間已經換頁
     const amount = (r) => (r.c.code ? (r.eq.length ? sumText(r.eq) : '未收到公告') : '未上市櫃');
-    const FILTERS = [['名單', () => true], ['有風險警示', (r) => r.c?.alerts], ['有擴產訊號', (r) => r.c && r.eq.length + r.exp.length], ['有裁罰紀錄', (r) => r.c?.penalties || r.pen], ['查無或需要你確認', (r) => !r.c && r.shops?.length !== 1]];
+    /** 上市櫃公司看財報，分公司看總公司，都不判斷資金壓力。 */
+    const stress = (r) => (!r.c || r.c.code || !r.c.ban || r.c.cover === 0 ? null : r.c.stress);
+    const FILTERS = [['名單', () => true], ['資金壓力偏高', (r) => stress(r) === 2], ['有風險警示', (r) => r.c?.alerts], ['有擴產訊號', (r) => r.c && r.eq.length + r.exp.length], ['有裁罰紀錄', (r) => r.c?.penalties || r.pen], ['查無或需要你確認', (r) => !r.c && r.shops?.length !== 1]];
     // [表頭, 手機標籤, 排序值, 內容]；沒有排序值的欄位不能排序。
     const COLS = [
       ['健檢分數', '健檢分數', (r) => (rated(r.c) ? -r.c.score : -101), (r) => (!rated(r.c) ? '<span class="nil">未評分</span>' : `<b class="${tone(r.c.score)}">${r.c.score}</b> <span class="nil">${r.c.cover}／${coverOf(r.c.code).length}</span>`)],
+      ['資金壓力', '資金壓力', (r) => stress(r) ?? -1, (r) => (stress(r) == null ? '<span class="nil">—</span>' : stress(r) ? `<b class="${stress(r) === 2 ? 'bad' : 'mid'}">${STRESS[stress(r)]}</b>` : `<span class="nil">${STRESS[0]}</span>`)],
       ['警示', '警示', (r) => r.c.alerts, (r) => (r.c.alerts ? `<b class="bad">${r.c.alerts}</b>` : zero(0))],
-      ['留意', '留意', (r) => r.c.watches, (r) => zero(r.c.watches)],
       [`設備採購（${span()}）`, '設備採購', (r) => totals(r.eq).TWD?.sum ?? 0, (r) => (r.eq.length ? amount(r) : `<span class="nil">${amount(r)}</span>`)],
       ['擴產公告', '擴產公告', (r) => r.exp.length, (r) => zero(r.exp.length)],
       ['工廠', '工廠', (r) => r.c.factories, (r) => zero(r.c.factories)],
@@ -801,10 +803,10 @@ function check() {
       box().querySelector(p ? `[data-undo="${k}"]` : `[data-pick^="${k}-"]`)?.focus({ preventScroll: true });
     };
     document.getElementById('xls').onclick = () => {
-      const head = ['輸入', '公司名稱', '統一編號', '股票代號', '稅籍狀態', '健檢分數', '分數用到的資料類別', `設備採購（${span()}）`, '設備採購新台幣合計(元)', '設備公告數', '擴產公告數', '工廠數', '裁罰數', '罰鍰合計(元)', '未列金額的裁罰數', '風險警示', '風險留意', '勞退滯納筆數', '備註'];
-      const out = rows.map((r) => (r.c ? [r.input, r.c.name, r.c.ban, r.c.code, ['營業中', '停業名單', '非營業中'][r.c.tax] ?? '查無', rated(r.c) ? r.c.score : '未評分', `${r.c.cover}/${coverOf(r.c.code).length}`, amount(r), totals(r.eq).TWD?.sum ?? '', r.eq.length, r.exp.length, r.c.factories, r.c.penalties, r.c.fines, r.c.nofine, r.c.alerts, r.c.watches, r.c.late, [r.was && '由你選定', r.renamed && '輸入的是舊名，已改名', r.ex && `這個名稱以前是${r.ex[0][1]}（${r.ex[0][0]}）在用，到 ${r.ex[0][2]}，請核對統編`, r.pre && `代表人同名、同門牌有 ${r.pre} 家已結束的公司`, r.dup && '和前面重複', r.eq.some((x) => x.status === 'review') && '金額含待核對公告'].filter(Boolean).join('；')]
-        : r.shops?.length === 1 ? [r.input, r.shops[0].name, r.shops[0].ban, '', r.shops[0].none ? '查無' : '營業中', '未評分', ...Array(6).fill(''), r.pen ?? 0, '', '', '', '', r.late ?? 0, [r.shops[0].kind === '公司' ? '稅籍名單查無這家公司，判決要另外查' : `${r.shops[0].kind}，判決要另外查`, ...r.had.map((x) => x[0])].join('；')]
-        : [r.input, ...Array(17).fill(''), r.shops ? `同名的商號有 ${r.shops.length} 家：${r.shops.slice(0, 5).map((x) => `${x.name}（${x.ban}）`).join('、')}${r.shops.length > 5 ? '等' : ''}` : r.hits.length ? `${r.far ? '查無此公司，名稱最接近的是' : r.clash ? '名稱和號碼對不上，未比對。這個號碼是' : r.old ? '未比對。以前用過這個名稱的是' : '未比對，可能是'}：${r.hits.slice(0, 5).map((c) => `${c.name}${c.ban ? `（${c.ban}）` : ''}`).join('、')}${r.hits.length > 5 ? '等' : ''}` : r.fail ? '資料沒有載入，請再比對一次' : '查無此公司']));
+      const head = ['輸入', '公司名稱', '統一編號', '股票代號', '稅籍狀態', '健檢分數', '分數用到的資料類別', '資金壓力', `設備採購（${span()}）`, '設備採購新台幣合計(元)', '設備公告數', '擴產公告數', '工廠數', '裁罰數', '罰鍰合計(元)', '未列金額的裁罰數', '風險警示', '風險留意', '勞退滯納筆數', '備註'];
+      const out = rows.map((r) => (r.c ? [r.input, r.c.name, r.c.ban, r.c.code, ['營業中', '停業名單', '非營業中'][r.c.tax] ?? '查無', rated(r.c) ? r.c.score : '未評分', `${r.c.cover}/${coverOf(r.c.code).length}`, STRESS[stress(r)] ?? '', amount(r), totals(r.eq).TWD?.sum ?? '', r.eq.length, r.exp.length, r.c.factories, r.c.penalties, r.c.fines, r.c.nofine, r.c.alerts, r.c.watches, r.c.late, [r.was && '由你選定', r.renamed && '輸入的是舊名，已改名', r.ex && `這個名稱以前是${r.ex[0][1]}（${r.ex[0][0]}）在用，到 ${r.ex[0][2]}，請核對統編`, r.pre && `代表人同名、同門牌有 ${r.pre} 家已結束的公司`, r.dup && '和前面重複', r.eq.some((x) => x.status === 'review') && '金額含待核對公告'].filter(Boolean).join('；')]
+        : r.shops?.length === 1 ? [r.input, r.shops[0].name, r.shops[0].ban, '', r.shops[0].kind === '商號' ? '營業中' : '查無', '未評分', ...Array(7).fill(''), r.pen ?? 0, '', '', '', '', r.late ?? 0, [r.shops[0].kind === '公司' ? '稅籍名單查無這家公司，判決要另外查' : `${r.shops[0].kind}，判決要另外查`, ...r.had.map((x) => x[0])].join('；')]
+        : [r.input, ...Array(18).fill(''), r.shops ? `同名的商號有 ${r.shops.length} 家：${r.shops.slice(0, 5).map((x) => `${x.name}（${x.ban}）`).join('、')}${r.shops.length > 5 ? '等' : ''}` : r.hits.length ? `${r.far ? '查無此公司，名稱最接近的是' : r.clash ? '名稱和號碼對不上，未比對。這個號碼是' : r.old ? '未比對。以前用過這個名稱的是' : '未比對，可能是'}：${r.hits.slice(0, 5).map((c) => `${c.name}${c.ban ? `（${c.ban}）` : ''}`).join('、')}${r.hits.length > 5 ? '等' : ''}` : r.fail ? '資料沒有載入，請再比對一次' : '查無此公司']));
       const url = URL.createObjectURL(new Blob([xlsx([head, ...out], '名單健檢')], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
       const a = Object.assign(document.createElement('a'), { href: url, download: `名單健檢-${today()}.xlsx` });
       document.body.append(a); a.click(); a.remove();
@@ -1206,8 +1208,8 @@ function sources() {
     <div><h2 id="score">健檢分數怎麼算</h2>
     <p>滿分 100，從公開紀錄裡找到下列情況就扣分，最低 0 分。同一類只扣最重的一項，避免同一件事重複扣。</p>
     <p>勞動、環保、證券裁罰與重大職災屬於守法紀錄，和財務沒有直接關係，會列出但不扣分。勞工退休金滯納是該付的錢晚付，被追討借款或票據可能是付不出錢，所以會扣分。</p>
-    <p>這些分數由本站設定，沒有用實際違約資料驗證過。唯一回頭驗證過的是「被追討借款或票據」：2024 年有這種案件的公司，到現在約 2 到 3 成已解散或停業，全體約 1 成。沒取得的資料不扣分，所以每個分數都會標明用了幾類資料：${COVER.join('、')}（判決只用在未上市櫃公司，最後一類只有上市櫃公司才有）。負債比提醒線 ${LIMITS.debtRatio * 100}%、流動比率 ${LIMITS.currentRatio * 100}%、董監設質 ${LIMITS.pledge}%。</p>
-    <div class="scroll"><table class="pts"><thead><tr><th scope="col">類別</th><th scope="col">情況</th><th scope="col" class="num">扣分</th></tr></thead><tbody>${Object.values(POINTS).filter((x) => x[1]).map(([g, n, t]) => `<tr><td>${g}</td><td>${t}</td><td class="num">${n}</td></tr>`).join('')}</tbody></table></div></div>
+    <p>這些分數由本站設定，沒有用實際違約資料驗證過，因為違約不公開。部分項目用解散、停業與被追討欠款回頭驗證過，結果列在表格右邊：和全體差不多的情況就不扣分，差越多扣越多。沒取得的資料不扣分，所以每個分數都會標明用了幾類資料：${COVER.join('、')}（判決只用在未上市櫃公司，最後一類只有上市櫃公司才有）。負債比提醒線 ${LIMITS.debtRatio * 100}%、流動比率 ${LIMITS.currentRatio * 100}%、董監設質 ${LIMITS.pledge}%。</p>
+    <div class="scroll"><table class="pts"><thead><tr><th scope="col">類別</th><th scope="col">情況</th><th scope="col" class="num">扣分</th><th scope="col" class="num">之後出事</th></tr></thead><tbody>${Object.entries(POINTS).filter(([k, x]) => x[1] || CHECKED[k]).map(([k, [g, n, t]]) => `<tr><td>${g}</td><td>${t}</td><td class="num">${n || '不扣'}</td><td class="num">${CHECKED[k] ? `${CHECKED[k][1]}%` : ''}</td></tr>`).join('')}</tbody></table></div><p class="sub">「之後出事」：2024 年有這種情況的公司，2025 年到 2026 年 12 月解散、停業，或又被追討借款或票據的比例。全體 75.9 萬家公司是 ${CHECKED.all[1]}%，和它差不多的就不扣分。空白的是沒辦法用過去的資料驗證，由本站訂。</p></div>
     <div><h2>金額怎麼避免重複計算</h2>
     <p>有些公司公告的是一年內累計金額，直接加總會重複。目前 ${int(eq.length)} 則設備公告中，${int(n('superseded'))} 則確認重複、未計入合計；${int(n('review'))} 則證據不足，標為「待核對」但仍計入。</p>
     <p>只有這五種情況會排除，排除的公告仍會列出，並附上原因與全文：</p>

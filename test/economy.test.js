@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { debtKind, economy } from '../site/lib/economy.js';
-import { riskSignals, healthScore } from '../site/lib/risk.js';
+import { riskSignals, healthScore, POINTS, CHECKED } from '../site/lib/risk.js';
 import { slimSector, slimTsic, sectorTable } from '../scripts/sector.mjs';
 
 const today = '2026-12-30';
@@ -10,7 +10,7 @@ test('案由分類：借款票據、貨款、薪資，和欠錢無關的不算',
   assert.deepEqual(['給付貨款', '給付工程款', '給付工資等', '給付資遣費等'].map(debtKind), [1, 1, 2, 2]);
   assert.deepEqual(['損害賠償', '確認本票債權不存在', '確定訴訟費用額', '返還擔保金', '撤銷支付命令', '給付保險金'].map(debtKind), [-1, -1, -1, -1, -1, -1]);
 });
-test('資金壓力：近一年兩件以上才算嚴重，三年前的不算', () => {
+test('資金壓力：近一年有借款票據才算嚴重，三年前的不算', () => {
   assert.equal(economy({ today }).level, 0);
   assert.equal(economy({ biz: { owe: [['2023-01-01', 0]] }, today }).level, 0);
   assert.equal(economy({ biz: { owe: [['2024-05-01', 0], ['2024-04-01', 0]] }, today }).level, 1, '舊的只算有跡象');
@@ -21,8 +21,8 @@ test('資金壓力：近一年兩件以上才算嚴重，三年前的不算', ()
 });
 test('被追討借款會扣分，上市櫃公司不看', () => {
   const sc = (owe, code) => healthScore(riskSignals({ biz: { reg: ['核准設立', 1, 1, '2000-01-01'], owe }, code, today }), { ban: '1', code, today }).score;
-  assert.equal(sc([['2026-05-01', 0]]), 85); assert.equal(sc([['2026-05-01', 0], ['2026-04-01', 0]]), 75);
-  assert.equal(sc([['2026-05-01', 1]]), 100, '貨款糾紛不扣分'); assert.equal(sc([['2024-05-01', 0]]), 100); assert.equal(sc([['2026-05-01', 0]], '1234'), 100);
+  assert.equal(sc([['2026-05-01', 0]]), 75); assert.equal(sc([['2026-05-01', 0], ['2026-04-01', 0]]), 65);
+  assert.equal(sc([['2026-05-01', 1]]), 95); assert.equal(sc([['2026-05-01', 2], ['2026-05-01', 0]]), 75, '同一類只扣最重的'); assert.equal(sc([['2024-05-01', 0]]), 100); assert.equal(sc([['2026-05-01', 0]], '1234'), 100);
 });
 test('同業行情：只用小業別，今年與去年同期比', () => {
   const S = (t, a, b) => ({ 項目及地區別: t, '總計/銷售額': a, '臺北市/銷售額': b }), N = (t, a, b) => ({ 項目及地區別: t, '總計/家數': a, '臺北市/家數': b });
@@ -33,4 +33,9 @@ test('同業行情：只用小業別，今年與去年同期比', () => {
   assert.deepEqual(tsic, [['蔬菜水果零售', '472']]);
   const t = sectorTable(rows, tsic, ['蔬菜,水果零售', '沒有的行業']);
   assert.deepEqual([t.y, t.now, t.m], [114, 115, 2]); assert.deepEqual(t.g['472'], ['食品零售業', 100, 100, 0.5, -0.1, {}]); assert.deepEqual(t.i, { '蔬菜,水果零售': '472' });
+});
+test('扣分和驗證結果同方向：比全體高越多扣越多，沒有比較高就不扣', () => {
+  const l = Object.entries(CHECKED).filter(([k]) => k !== 'all');
+  for (const [k, [, any]] of l) { assert.ok(POINTS[k], k); if (any <= CHECKED.all[1] + 1) assert.equal(POINTS[k][1], 0, k); else assert.ok(POINTS[k][1] > 0, k); }
+  for (const a of ['欠款', '勞退', '經營者']) { const g = l.filter(([k]) => POINTS[k][0] === a).sort((x, y) => x[1][1] - y[1][1]); for (let i = 1; i < g.length; i++) assert.ok(POINTS[g[i][0]][1] >= POINTS[g[i - 1][0]][1], g[i][0]); }
 });

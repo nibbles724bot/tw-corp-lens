@@ -20,19 +20,20 @@ export function economy({ biz = {}, tax, late = [], factories = 0, gone, today =
   const y1 = monthsAgo(today, 12), y3 = monthsAgo(today, 36), bad = [], good = [], owe = (biz.owe ?? []).filter((x) => x[0] >= y3);
   for (const k of [0, 1, 2]) {
     const l = owe.filter((x) => x[1] === k), n = l.filter((x) => x[0] >= y1).length;
-    if (l.length) bad.push([`owe${k}`, k === 0 && n > 1 ? 2 : 1, `被追討${DEBT[k]}`, n ? `近 12 個月 ${n} 件，近 3 年共 ${l.length} 件` : `近 3 年 ${l.length} 件，近 12 個月沒有`]);
+    if (l.length) bad.push([`owe${k}`, k === 0 && n ? 2 : 1, `被追討${DEBT[k]}`, n ? `近 12 個月 ${n} 件，近 3 年共 ${l.length} 件` : `近 3 年 ${l.length} 件，近 12 個月沒有`]);
   }
   const b = new Set(late.filter((x) => x[0] >= y1).map((x) => x[0])).size, b3 = new Set(late.filter((x) => x[0] >= y3).map((x) => x[0])).size;
   if (b3) bad.push(['late', b >= 4 ? 2 : 1, '員工退休金遲繳', b ? `近 12 個月 ${b} 批公布列名，近 3 年共 ${b3} 批` : `近 3 年 ${b3} 批公布列名，近 12 個月沒有`]);
   if (gone) bad.push(['gone', 2, '公司已經解散', '']); else if (tax?.status) bad.push(['stop', 2, tax.status === 1 ? '稅籍列在停業名單' : '稅籍非營業中', '']);
   if (biz.nhi && !gone && !tax?.status) bad.push(['nhi', 1, '健保投保單位已停歇業', '可能已經沒有員工，也可能併到其他投保單位']);
-  const ev = biz.ev ?? [], cut = ev.find((e) => e[0] >= y3 && e[1] & EV.down), up = ev.filter((e) => e[0] >= y3 && e[1] & EV.up);
-  if (cut) bad.push(['cut', 1, '近 3 年減過資', cut[0]]);
+  const ev = biz.ev ?? [], up = ev.filter((e) => e[0] >= y3 && e[1] & EV.up);
   if (up.length) good.push(['up', `近 3 年增資 ${up.length} 次`, [up.at(-1)[2], up[0][3]]]);
   if (factories) good.push(['fac', '生產中工廠', factories]);
   if (biz.trade?.[1] || biz.trade?.[2]) good.push(['trade', '有進出口資格', '']);
   if (biz.sub?.length) good.push(['sub', '拿過政府補助', biz.sub.length]);
   if (biz.food?.length) good.push(['food', '登錄的食品場所', biz.foodN ?? biz.food.length]);
-  // 近 12 個月的才算「現在」；減資與三年內的舊事只算有跡象。
+  // 近 12 個月的才算「現在」，更早的只算有跡象。減資驗證過和收掉沒有關係，不列在這裡。
   return { level: bad.some((x) => x[1] === 2) ? 2 : bad.length ? 1 : 0, bad: bad.sort((x, y) => y[1] - x[1]), good };
 }
+/** 資金壓力的說法，依 level。 */
+export const STRESS = ['沒看到', '有跡象', '偏高'];

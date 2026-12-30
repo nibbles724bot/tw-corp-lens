@@ -13,9 +13,9 @@ import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roo
 import { nameBucket, shardOf, groupBy, monthsAgo } from '../site/lib/search.js';
 import { parseAnnouncement, markDuplicates } from '../site/lib/announce.js';
 import { peerTable } from '../site/lib/peers.js';
-import { debtKind } from '../site/lib/economy.js';
+import { debtKind, economy } from '../site/lib/economy.js';
 import { sectorTable } from './sector.mjs';
-import { riskSignals, running, healthScore, taxInfo, regOk, ORGS, EV } from '../site/lib/risk.js';
+import { riskSignals, running, healthScore, isBranch, taxInfo, regOk, ORGS, EV } from '../site/lib/risk.js';
 
 const root = join(import.meta.dirname, '..'), out = join(root, 'site/data');
 const json = async (p, d) => (existsSync(join(root, p)) ? JSON.parse(await readFile(join(root, p))) : d);
@@ -420,7 +420,7 @@ if (deals) await put('deals.json', JSON.stringify(deals));
   }
 }
 const shards = Array.from({ length: 1000 }, () => ({}));
-const cols = ['id', 'ban', 'name', 'short', 'code', 'market', 'industry', 'factories', 'penalties', 'fines', 'alerts', 'watches', 'late', 'sameName', 'tax', 'score', 'cover', 'en', 'web', 'since', 'nofine', 'area'];
+const cols = ['id', 'ban', 'name', 'short', 'code', 'market', 'industry', 'factories', 'penalties', 'fines', 'alerts', 'watches', 'late', 'sameName', 'tax', 'score', 'cover', 'en', 'web', 'since', 'nofine', 'area', 'stress'];
 // 縣市鄉鎮市區只存編號，對照表放 meta.json。
 const areas = new Map(), area = (ban) => { const a = areaOf(tax.get(ban)?.[1]); if (!a) return -1; if (!areas.has(a)) areas.set(a, areas.size); return areas.get(a); };
 const L = [], O = [];
@@ -442,7 +442,7 @@ for (const c of cos.values()) {
   const same = c.code ? 1 : new Set(byName.get(nameKey(c.name))).size;
   const hs = h(sig);
   const cnt = (l) => sig.filter((s) => s.level === l).length;
-  (c.code ? L : O).push([c.id, c.ban, c.name, c.short, c.code, c.market, c.industry, running(c.factories).length, c.penalties.length, c.penalties.reduce((s, p) => s + (p.void ? 0 : p.fine ?? 0), 0), cnt('alert'), cnt('watch'), c.late?.length ?? 0, same, tax.get(c.ban)?.[6] ?? null, hs.score, hs.cover.length, c.en ?? '', c.web ?? '', c.since ?? '', c.penalties.filter((p) => !p.void && !p.fine).length, area(c.ban)]);
+  (c.code ? L : O).push([c.id, c.ban, c.name, c.short, c.code, c.market, c.industry, running(c.factories).length, c.penalties.length, c.penalties.reduce((s, p) => s + (p.void ? 0 : p.fine ?? 0), 0), cnt('alert'), cnt('watch'), c.late?.length ?? 0, same, tax.get(c.ban)?.[6] ?? null, hs.score, hs.cover.length, c.en ?? '', c.web ?? '', c.since ?? '', c.penalties.filter((p) => !p.void && !p.fine).length, area(c.ban), c.code || isBranch(tx) ? null : economy({ biz: biz.get(c.ban), tax: tx, late: c.late, gone: dissolvedAt(c.ban), today }).level]);
   // 未上市櫃公司把名稱也放進明細檔，打開公司頁就不必先下載整份清單。
   const rec = { ...(!c.code && { name: c.name, sameName: same }), ...x, ...(c.code && { tel: c.tel, on: c.on }), ...(c.factories.length && { factories: c.factories }), ...(c.penalties.length && { penalties: c.penalties }), ...(c.late && { late: c.late }) };
   if (Object.keys(rec).length) shards[n][c.id] = rec;
@@ -511,7 +511,7 @@ await mkdir(join(out, 'tax'), { recursive: true }); await mkdir(join(out, 'names
 const taxShard = Array.from({ length: 1000 }, () => []), names = Array.from({ length: 1000 }, () => []);
 let flagged = 0;
 // 主檔公司的分數也寫進名稱索引；少了它，搜尋清單會把有裁罰的公司顯示成 100 分。
-const done = new Map([...L, ...O].map((r) => [r[0], [r[10], r[11], r[15], r[16]]])), clean = (s) => (s && s.join() !== '0,0,100,5' ? s : null);
+const done = new Map([...L, ...O].map((r) => [r[0], [r[10], r[11], r[15], r[16], r[22] ?? 0]])), clean = (s) => (s && s.join() !== '0,0,100,5,0' ? s : null);
 for (const r of O) if (!tax.has(r[1])) names[nameBucket(r[2])].push([r[0], r[2], null, -1, ...(clean(done.get(r[0])) ?? [])]);
 for (const [ban, t] of tax) {
   // 主檔以外的公司：先算好分數，搜尋與名單健檢才不必逐家下載明細。沒有訊號的不寫，省空間。
@@ -519,8 +519,8 @@ for (const [ban, t] of tax) {
   let s = clean(done.get(ban));
   if (!cos.has(ban)) {
     const sig = riskSignals({ biz: b, tax: tx, dissolved: d, today }), h = healthScore(sig, { biz: b, history: hist.from, ban, tax: tx, today }), al = sig.filter((x) => x.level === 'alert').length;
-    s = [al, sig.length - al, h.score, h.cover.length];
-    if (s.join() === '0,0,100,5') s = null; else if (sig.length) flagged++;
+    s = [al, sig.length - al, h.score, h.cover.length, isBranch(tx) ? 0 : economy({ biz: b, tax: tx, gone: d, today }).level];
+    if (s.join() === '0,0,100,5,0') s = null; else if (sig.length) flagged++;
   }
   if (d) bz(ban).dis = d;
   taxShard[+ban.slice(-3)].push(`${JSON.stringify(ban)}:${JSON.stringify(s ? [...Array.from({ length: 10 }, (_, i) => t[i] ?? ''), s] : t)}`);
