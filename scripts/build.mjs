@@ -8,7 +8,7 @@ import { buildDeals } from './deals.mjs';
 import { FILES, GROUPS } from './sources.mjs';
 import { sideOf, unglue, caseOf, byCase } from './court.mjs';
 import { readRaw, listed, pick, codeOf, penaltyKey, readTax, isStale, partName, plainError } from './lib.mjs';
-import { readReg, readHistory, nameHolder } from './bulk.mjs';
+import { readReg, readHistory, nameHolder, endedKin } from './bulk.mjs';
 import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roomKey, roomBucket, penaltyRemark, areaOf, penalized, sameText, ownUnit, unitName, motherName, bossIn, seatOf } from '../site/lib/normalize.js';
 import { nameBucket, shardOf, groupBy, monthsAgo } from '../site/lib/search.js';
 import { parseAnnouncement, markDuplicates } from '../site/lib/announce.js';
@@ -254,7 +254,8 @@ const courtIdx = await json('data/court/index.json', { months: {} }), court = { 
   const by = new Map(), same = new Map(), hit = new Map(), past = new Map(); let glued = 0;
   // 裁判書的名稱在解析時去掉了括號，「星展(台灣)商業銀行」要用去掉括號的寫法對；只對得到一家才算。
   const open = new Map(); for (const [k, t] of taxName) if (k.includes('(') && !t.dup) { const x = k.replace(/\(.*?\)/g, ''); if (!taxName.has(x)) open.set(x, open.has(x) ? '' : t.ban); }
-  const firmOf = (name, day) => {
+  const firmOf = (raw, day) => {
+    const name = raw.replace(/股份有公司$|股份有限公$/, '股份有限公司'); // 裁判書漏字
     const k = nameKey(name), cs = byName.get(k)?.filter((c) => c.ban && !lateName(c.ban, name, day)), one = cs?.filter((c) => c.code);
     const ban = one?.length === 1 ? one[0].ban : cs?.length === 1 ? cs[0].ban : cs?.length ? mainOf(cs, name, day)?.[0].ban ?? '' : fromTax(name, day) || open.get(k) || '';
     return { ban, known: !!(ban || cs?.length || taxName.has(k)) };
@@ -314,6 +315,19 @@ for (const c of cos.values()) {
   const d = c.ban && dissolvedAt(c.ban); if (d) ex(c.id).dissolved = d;
 }
 
+// 代表人同名、門牌也相同，但已經解散或廢止的公司。
+{
+  const ended = new Map(); for (const [ban, d] of hist.dissolved) if (dissolvedAt(ban)) ended.set(ban, d);
+  for (const [ban, r] of reg) if (!ended.has(ban) && /^(?:解散|撤銷|廢止)/.test(r[0])) ended.set(ban, r[0]);
+  const kin = endedKin(hist.rep, ended, (ban) => tax.has(ban) && !tax.get(ban)[6]);
+  for (const [ban, l] of kin) {
+    const r = l.map((b) => [b, tax.get(b)?.[0] ?? hist.names.get(b)?.at(-1)[0] ?? '', ended.get(b), tax.has(b) || cos.has(b) ? 1 : 0]).filter((x) => x[1]).sort((a, b) => (a[2] < b[2] ? 1 : -1));
+    if (!r.length) continue;
+    bz(ban).pre = r.slice(0, 10); if (r.length > 10) bz(ban).preN = r.length;
+  }
+  console.log(`代表人同名、同一門牌有已結束公司的 ${kin.size} 家`);
+}
+
 // ── 重大訊息
 const dir = join(root, 'data/announcements'), rows = [];
 for (const f of existsSync(dir) ? (await readdir(dir)).sort() : []) rows.push(...JSON.parse(await readFile(join(dir, f))));
@@ -331,17 +345,18 @@ await mkdir(join(out, 'deal'), { recursive: true });
 const deals = await buildDeals(join(root, '.cache/raw'), put);
 // 用過的名稱：給公司頁顯示，也讓人用舊名搜尋。以經濟部清冊為準，健保名單補 2013 年以前的。
 {
+  const sameRep = (a, b) => (hist.rep.has(a) && hist.rep.get(a)[0] === hist.rep.get(b)?.[0] ? 1 : 0);
   const olds = Array.from({ length: 1000 }, () => []), had = new Set(), put1 = (n, ban) => { const k = nameKey(n) + ban; if (/分公司$/.test(n) || had.has(k)) return; had.add(k); olds[nameBucket(n)].push([n, ban]); };
   for (const [ban, l] of hist.names) {
     const cur = tax.get(ban)?.[0] ?? l.at(-1)[0], k = nameKey(cur), r = l.map(([n, from, born], i) => [n, i || born ? from : '', l[i + 1]?.[1] ?? '']).filter((x) => nameKey(x[0]) !== k && nameKey(x[0]) !== nameKey(motherName(cur)));
     // 原公司已解散、名稱由另一家接用。
     const gone = hist.dissolved.get(ban), heir = gone && taxName.get(k);
-    if (heir && !heir.dup && heir.ban !== ban && hist.names.get(heir.ban)?.some((x, i) => nameKey(x[0]) === k && (i || x[2]) && x[1] >= gone)) (bz(heir.ban).ex ??= []).push([ban, cur, gone, tax.has(ban) || cos.has(ban) ? 1 : 0]);
+    if (heir && !heir.dup && heir.ban !== ban && hist.names.get(heir.ban)?.some((x, i) => nameKey(x[0]) === k && (i || x[2]) && x[1] >= gone)) { (bz(heir.ban).ex ??= []).push([ban, cur, gone, tax.has(ban) || cos.has(ban) ? 1 : 0, sameRep(ban, heir.ban)]); }
     if (!r.length) continue;
     if (tax.has(ban) || cos.has(ban)) bz(ban).nm = r.reverse();
     if (tax.has(ban) || cos.has(ban)) for (const x of r) put1(x[0], ban);
     // 現在用這個名稱的是另一家：在那一家的頁面註明，才不會把兩家當成同一家。
-    for (const [n, , to] of r) { const t = taxName.get(nameKey(n)); if (to && t && !t.dup && t.ban !== ban) (bz(t.ban).ex ??= []).push([ban, cur, to, tax.has(ban) || cos.has(ban) ? 1 : 0]); }
+    for (const [n, , to] of r) { const t = taxName.get(nameKey(n)); if (to && t && !t.dup && t.ban !== ban) { (bz(t.ban).ex ??= []).push([ban, cur, to, tax.has(ban) || cos.has(ban) ? 1 : 0, sameRep(ban, t.ban)]); (bz(ban).nx ??= []).push([t.ban, n, sameRep(ban, t.ban)]); } }
   }
   for (const [n, b] of prior.values()) if (b.size === 1) put1(n, ...b);
   await mkdir(join(out, 'old'), { recursive: true });

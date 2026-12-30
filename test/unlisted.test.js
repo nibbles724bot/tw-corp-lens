@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { addrKey } from '../scripts/lib.mjs';
-import { diff, nameHolder, slimReg, slimMonth } from '../scripts/bulk.mjs';
+import { diff, nameHolder, endedKin, slimReg, slimMonth } from '../scripts/bulk.mjs';
 import { odsRows, slimNhi, slimBad } from '../scripts/slim.mjs';
 import { riskSignals, healthScore, regOk, EV, POINTS } from '../site/lib/risk.js';
 import { tidy } from '../site/lib/normalize.js';
@@ -97,4 +97,10 @@ test('依當時的名稱找統編', () => {
   assert.equal(h('庚辛有限公司', '2018-01-01').known, false);
   const d = nameHolder(new Map([['E', [['壬癸有限公司', '2014-01-01', false]]], ['F', [['壬癸有限公司', '2014-06-01', false]]]]), new Map([['E', '2015-03-31']]));
   assert.equal(d('壬癸有限公司', '2018-01-01').ban, 'F', '另一家已經解散');
+});
+
+test('代表人同名、同一門牌的已結束公司', () => {
+  const at = '台北市中山區|甲路1號', reps = new Map([['A', ['王小明', '2020-01-01', at]], ['B', ['王小明', '2019-01-01', at]], ['C', ['王小明', '2019-01-01', '台北市中山區|乙路2號']], ['D', ['王小明', '2019-01-01', '']], ['E', ['王小明', '2021-01-01', at]]]);
+  const r = endedKin(reps, new Map([['B', '2019-12-01'], ['C', '2019-12-01'], ['D', '2019-12-01']]), (b) => b !== 'E');
+  assert.deepEqual([...r], [['A', ['B']]]);
 });

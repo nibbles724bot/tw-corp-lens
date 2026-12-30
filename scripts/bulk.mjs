@@ -121,6 +121,17 @@ export function nameHolder(names, dissolved = new Map()) {
   };
 }
 
+/**
+ * 代表人同名、門牌相同的已結束公司。reps：統編 → [代表人, 日期, 地址鍵]；ended：統編 → 結束日期或狀態；alive(ban) 是不是還在的公司。
+ * 回傳 統編 → [統編…]。只比門牌，不比樓層；沒有地址或代表人的不比。
+ */
+export function endedKin(reps, ended, alive) {
+  const by = new Map(), out = new Map(), key = (r) => (r?.[0] && r[2] ? `${r[0]}|${r[2]}` : '');
+  for (const ban of ended.keys()) { const k = key(reps.get(ban)); if (k) (by.get(k) ?? by.set(k, []).get(k)).push(ban); }
+  for (const [ban, r] of reps) { const l = !ended.has(ban) && alive(ban) && by.get(key(r)); if (l) out.set(ban, l); }
+  return out;
+}
+
 /** 統編 → [[日期, 事件位元, 原資本額, 新資本額]]，新到舊；from 是連續取得的最早月份。 */
 export async function readHistory(raw) {
   const dir = join(raw, 'bulk'), sf = join(raw, 'bulk.json');
@@ -136,6 +147,6 @@ export async function readHistory(raw) {
   }
   for (const m of months) if (has('dis', m)) for await (const r of lines(join(dir, `dis-${m}.ndjson`))) if (!dissolved.has(r[0])) { dissolved.set(r[0], r[1]); named(r, false); }
   // 目前代表人：最近一次設立或變更登記上的姓名。有缺字的不列。
-  const rep = new Map(); for (const [ban, r] of last) if (r[3] && !odd.test(r[3])) rep.set(ban, [r[3], r[1]]);
+  const rep = new Map(); for (const [ban, r] of last) if (r[3] && !odd.test(r[3])) rep.set(ban, [r[3], r[1], r[4]]);
   return { ev, dissolved, rep, names, from: use.length ? `${use[0].slice(0, 4)}-${use[0].slice(4)}` : null };
 }
