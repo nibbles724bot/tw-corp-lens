@@ -63,3 +63,13 @@ export function outlook(x, trade, cap) {
   const [how, [n, pct]] = both ? ['both', both] : t ? ['trade', t] : ['cap', x.cap[b]];
   return { how, n, pct, band: BANDS[b][1], all: x.all };
 }
+
+/**
+ * 健檢分數準不準：用 2024 年底當時看得到的資料替 75.6 萬家未上市櫃公司重算分數，再看到 2026 年 12 月有多少 % 出事
+ * （解散、停業，或又被追討借款票據）；before 是沒有拿來訂扣分標準的 2023 年底分數，看到 2025 年底。不會自動更新。
+ * 兩個年度的比例不能直接相比：越早收掉的公司，現在的名單留下越少。
+ */
+export const PROVEN = [[100, '100 分', 727246, 14.5, 7], [90, '90～99 分', 20069, 19.6, 13], [80, '80～89 分', 4311, 28.5, 21.2], [70, '70～79 分', 2384, 44.5, 26.8], [60, '60～69 分', 1576, 66.1, 47.1], [0, '低於 60 分', 688, 81, 65.9]];
+/** 100 分的公司再依資本額分，順序同 BANDS。 */
+export const PERFECT = [19.2, 13.9, 10, 5.6];
+export const provenOf = (score, cap) => { const x = PROVEN.find(([min]) => score >= min); return score >= 100 && cap ? { say: `100 分、資本額在${BANDS[bandOf(cap)][1]}`, pct: PERFECT[bandOf(cap)] } : { say: x[1], pct: x[3] }; };

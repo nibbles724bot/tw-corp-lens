@@ -1,5 +1,5 @@
 import { rank, middle } from './lib/peers.js';
-import { economy, outlook, STRESS } from './lib/economy.js';
+import { economy, outlook, provenOf, PROVEN, STRESS } from './lib/economy.js';
 import { motherName, isoDate, nameKey, validBan, twDate, twTime, looseKey, roomKey, roomBucket, areaOf, nfkc } from './lib/normalize.js';
 import { createResolver, nameBucket, matchNames, shardOf, banIn, formerOf, groupBy, parseList, monthsAgo, besides, agrees } from './lib/search.js';
 import { brandBan } from './lib/brands.js';
@@ -559,9 +559,10 @@ async function company(id, alive) {
   const alertN = sig.filter((x) => x.level === 'alert').length;
   const found = money1.length, cut = 100 - hs.score, noFin = hs.missing.includes('財務報表'), lack = hs.missing.filter((x) => x !== '財務報表');
   const mix = c.code ? [] : bigChanges(ev, today());
+  const proven = scored && !c.code && !branch && !gone && !tax?.status ? provenOf(hs.score, tax?.capital) : null;
   const risk = `<h2 id="h-risk">要注意的事</h2><div class="score">
       <p class="say">${found ? `${!alertN ? `查到 ${found} 件` : alertN === found ? `查到 ${found} 件，${found > 1 ? '都' : ''}比較嚴重` : `查到 ${found} 件，其中 ${alertN} 件比較嚴重`}。${branch ? '' : cut ? `健檢分數扣 ${cut} 分。` : '不一定是壞事，所以沒有扣分。'}` : mix.length ? '沒有要扣分的事，但有幾個變動值得一起看。' : lawN ? '沒有查到要扣分的事，只有下面的守法紀錄。' : branch ? '這個分公司的統編底下沒有查到要注意的事。' : scored ? '公開紀錄裡沒有查到。' : '能查的資料太少，所以沒有評分。沒有查到不代表沒有問題。'}</p>${scored ? `<svg class="meter" aria-hidden="true"><rect class="full" width="100%" height="6"/><rect class="got ${tone(hs.score)}" width="${hs.score}%" height="6" rx="3"/></svg>` : ''}
-      <p class="sub">${branch ? '分公司不單獨評分，因為裁罰、判決、財報和登記狀態都在總公司。' : ''}${cut || !scored ? '' : '100 分只代表公開紀錄沒有扣分的項目，不代表公司安全。'}${noFin ? `<b class="mid">看不到財報，所以不知道賺不賺錢、欠多少債</b>，分數也沒有算進去。${!c.code && c.ban ? `<a href="#/calc/${c.ban}">拿到財報可以自己試算</a>。` : ''}` : cut ? '分數只看公開紀錄，不代表全部的狀況。' : ''}${lack.length ? `這次也沒有${esc(lack.join('、'))}的資料。` : ''}<a href="#/sources/score">分數怎麼算</a></p></div>
+      <p class="sub">${branch ? '分公司不單獨評分，因為裁罰、判決、財報和登記狀態都在總公司。' : ''}${cut || !scored ? '' : '100 分只代表公開紀錄沒有扣分的項目，不代表公司安全。'}${proven ? `<b>2024 年底同樣是${proven.say}的公司，約 ${Math.round(proven.pct)}% 在兩年內出事</b>（解散、停業，或又被追討借款或票據），全部未上市櫃公司約 15%。` : ''}${noFin ? `<b class="mid">看不到財報，所以不知道賺不賺錢、欠多少債</b>，分數也沒有算進去。${!c.code && c.ban ? `<a href="#/calc/${c.ban}">拿到財報可以自己試算</a>。` : ''}` : cut ? '分數只看公開紀錄，不代表全部的狀況。' : ''}${lack.length ? `這次也沒有${esc(lack.join('、'))}的資料。` : ''}<a href="#/sources/score">分數怎麼算</a></p></div>
     ${mix.length ? `<div class="mix"><b>近兩年的變動，放在一起看</b><ol>${mix.map(([d, t]) => `<li><time>${esc(d)}</time><span>${esc(t)}</span></li>`).join('')}</ol><p>每一件單獨看都很常見。一起出現時，經營的人或做的生意可能已經不同，建議問清楚現在由誰經營、主要做什麼。</p></div>` : ''}
     ${money1.length ? `<ul class="rows sig">${money1.map(sigRow).join('')}</ul>` : ''}
     ${lawN ? `<h3 class="law">守法紀錄 <small>和財務沒有直接關係，不扣分</small></h3><ul class="rows sig">${law.map(sigRow).join('')}${fines ? `<li><time></time><div><b>${esc(finesText)}</b><p class="sub">明細見下方裁罰紀錄</p></div><span class="num"></span></li>` : ''}</ul>` : ''}
@@ -1228,6 +1229,11 @@ function sources() {
     <p>勞動、環保、證券裁罰與重大職災屬於守法紀錄，和財務沒有直接關係，會列出但不扣分。勞工退休金滯納是該付的錢晚付，被追討借款或票據可能是付不出錢，所以會扣分。</p>
     <p>這些分數由本站設定，沒有用實際違約資料驗證過，因為違約不公開。部分項目用解散、停業與被追討欠款回頭驗證過，結果列在表格右邊：和全體差不多的情況就不扣分，差越多扣越多。沒取得的資料不扣分，所以每個分數都會標明用了幾類資料：${COVER.join('、')}（判決只用在未上市櫃公司，最後一類只有上市櫃公司才有）。負債比提醒線 ${LIMITS.debtRatio * 100}%、流動比率 ${LIMITS.currentRatio * 100}%、董監設質 ${LIMITS.pledge}%。</p>
     <div class="scroll"><table class="pts"><thead><tr><th scope="col">類別</th><th scope="col">情況</th><th scope="col" class="num">扣分</th><th scope="col" class="num">之後出事</th></tr></thead><tbody>${Object.entries(POINTS).filter(([k, x]) => x[1] || CHECKED[k]).map(([k, [g, n, t]]) => `<tr><td>${g}</td><td>${t}</td><td class="num">${n || '不扣'}</td><td class="num">${CHECKED[k] ? `${CHECKED[k][1]}%` : ''}</td></tr>`).join('')}</tbody></table></div><p class="sub">「之後出事」：2024 年有這種情況的公司，2025 年到 2026 年 12 月解散、停業，或又被追討借款或票據的比例。全體 75.9 萬家公司是 ${CHECKED.all[1]}%，和它差不多的就不扣分。空白的是沒辦法用過去的資料驗證，由本站訂。</p></div>
+    <div><h2>分數準不準</h2>
+    <p>用 2024 年底當時看得到的資料，替未上市櫃公司重算分數，再看到 2026 年 12 月有多少公司出事（解散、停業，或又被追討借款或票據）。分數越低，出事的越多。</p>
+    <div class="scroll"><table class="pts"><thead><tr><th scope="col">當時的分數</th><th scope="col" class="num">家數</th><th scope="col" class="num">之後出事</th><th scope="col" class="num">換 2023 年再驗</th></tr></thead><tbody>${PROVEN.map(([, t, k, a, b]) => `<tr><td>${t}</td><td class="num">${int(k)}</td><td class="num">${a}%</td><td class="num">${b}%</td></tr>`).join('')}</tbody></table></div>
+    <p class="sub">扣分標準是看 2024 年的資料訂的，所以另外用 2023 年驗一次，順序相同。兩年的比例不能直接相比，因為越早收掉的公司，現在的名單留下越少。「又被追討」可能是同一筆債的後續程序，低分公司的比例會因此偏高。</p>
+    <p class="sub"><b>100 分不代表安全。</b>大部分公司都是 100 分，因為公開紀錄查不到事情。其中資本額 100 萬元以下的仍有約 19% 出事，超過 3,000 萬元的約 6%。</p></div>
     <div><h2>金額怎麼避免重複計算</h2>
     <p>有些公司公告的是一年內累計金額，直接加總會重複。目前 ${int(eq.length)} 則設備公告中，${int(n('superseded'))} 則確認重複、未計入合計；${int(n('review'))} 則證據不足，標為「待核對」但仍計入。</p>
     <p>只有這五種情況會排除，排除的公告仍會列出，並附上原因與全文：</p>

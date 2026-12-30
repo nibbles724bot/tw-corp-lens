@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { debtKind, economy, troubledKin, bandOf, outlook } from '../site/lib/economy.js';
+import { debtKind, economy, troubledKin, bandOf, outlook, PROVEN, provenOf } from '../site/lib/economy.js';
 import { riskSignals, healthScore, POINTS, CHECKED } from '../site/lib/risk.js';
 import { slimSector, slimTsic, sectorTable } from '../scripts/sector.mjs';
 
@@ -52,4 +52,8 @@ test('條件相近的公司：先同業同規模，家數不夠才放寬', () =>
   assert.deepEqual([outlook(x, '餐廳', 1e6).pct, outlook(x, '餐廳', 1e7).pct, outlook(x, '沒有的', 1e7).pct], [29, 25, 9]);
   assert.deepEqual([outlook(x, '餐廳', 1e6).how, outlook(x, '餐廳', 1e7).how, outlook(x, '沒有的', 1e7).how], ['both', 'trade', 'cap']);
   assert.equal(outlook(undefined, '餐廳', 1), null);
+});
+test('分數越低，之後出事的比例越高，兩個年度都一樣', () => {
+  for (let i = 1; i < PROVEN.length; i++) for (const k of [3, 4]) assert.ok(PROVEN[i][k] > PROVEN[i - 1][k]);
+  assert.deepEqual([provenOf(100, 1e6).pct, provenOf(100, 1e8).pct, provenOf(100, 0).pct, provenOf(97, 1e6).pct, provenOf(50).pct], [19.2, 5.6, 14.5, 19.6, 81]);
 });
