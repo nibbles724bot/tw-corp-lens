@@ -219,6 +219,8 @@ for (const r of await readRaw('alter_O')) {
 /** 公司名稱 → 統編；同名的有兩家以上就不猜。 */
 const banOf = (name) => { const cs = byName.get(nameKey(name))?.filter((c) => c.ban), one = cs?.filter((c) => c.code); return one?.length === 1 ? one[0].ban : cs?.length === 1 ? cs[0].ban : cs?.length ? mainOf(cs, name)?.[0].ban ?? '' : fromTax(name); };
 // ── 每個統編的公開事實：登記狀態、變更、健保、採購、職災、進出口、補助
+// 稅籍名單沒有、但經濟部有登記過的公司，也有自己的頁面。
+const regOnly = (ban) => !tax.has(ban) && !cos.has(ban) && hist.names.has(ban) && validBan(ban), paged = (ban) => (tax.has(ban) || cos.has(ban) || regOnly(ban) ? 1 : 0);
 for (const [ban, r] of reg) bz(ban).reg = r;
 for (const [ban, e] of hist.ev) {
   const known = e.filter((x) => x[1]), blank = e.length - known.length;
@@ -343,7 +345,7 @@ for (const c of cos.values()) {
   for (const [ban, r] of reg) if (!ended.has(ban) && /^(?:解散|撤銷|廢止)/.test(r[0])) ended.set(ban, r[0]);
   const kin = endedKin(hist.rep, ended, (ban) => tax.has(ban) && !tax.get(ban)[6]);
   for (const [ban, l] of kin) {
-    const r = l.map((b) => [b, tax.get(b)?.[0] ?? hist.names.get(b)?.at(-1)[0] ?? '', ended.get(b), tax.has(b) || cos.has(b) ? 1 : 0, cos.get(b)?.penalties.filter((p) => !p.void).length ?? 0, biz.get(b)?.jud?.side?.reduce((x, y) => x + y, 0) ?? 0, cos.get(b)?.late?.length ?? 0, biz.get(b)?.bad?.length ?? 0]).filter((x) => x[1]).sort((a, b) => (a[2] < b[2] ? 1 : -1));
+    const r = l.map((b) => [b, tax.get(b)?.[0] ?? hist.names.get(b)?.at(-1)[0] ?? '', ended.get(b), paged(b), cos.get(b)?.penalties.filter((p) => !p.void).length ?? 0, biz.get(b)?.jud?.side?.reduce((x, y) => x + y, 0) ?? 0, cos.get(b)?.late?.length ?? 0, biz.get(b)?.bad?.length ?? 0]).filter((x) => x[1]).sort((a, b) => (a[2] < b[2] ? 1 : -1));
     if (!r.length) continue;
     bz(ban).pre = r.slice(0, 10); if (r.length > 10) bz(ban).preN = r.length;
   }
@@ -373,12 +375,12 @@ const deals = await buildDeals(join(root, '.cache/raw'), put);
     const cur = tax.get(ban)?.[0] ?? l.at(-1)[0], k = nameKey(cur), r = l.map(([n, from, born], i) => [n, i || born ? from : '', l[i + 1]?.[1] ?? '']).filter((x) => nameKey(x[0]) !== k && nameKey(x[0]) !== nameKey(motherName(cur)));
     // 原公司已解散、名稱由另一家接用。
     const gone = hist.dissolved.get(ban), heir = gone && taxName.get(k);
-    if (heir && !heir.dup && heir.ban !== ban && hist.names.get(heir.ban)?.some((x, i) => nameKey(x[0]) === k && (i || x[2]) && x[1] >= gone)) { (bz(heir.ban).ex ??= []).push([ban, cur, gone, tax.has(ban) || cos.has(ban) ? 1 : 0, sameRep(ban, heir.ban)]); }
+    if (heir && !heir.dup && heir.ban !== ban && hist.names.get(heir.ban)?.some((x, i) => nameKey(x[0]) === k && (i || x[2]) && x[1] >= gone)) { (bz(heir.ban).ex ??= []).push([ban, cur, gone, paged(ban), sameRep(ban, heir.ban)]); }
     if (!r.length) continue;
-    if (tax.has(ban) || cos.has(ban)) bz(ban).nm = r.reverse();
+    if (paged(ban)) bz(ban).nm = r.reverse();
     if (tax.has(ban) || cos.has(ban)) for (const x of r) put1(x[0], ban);
     // 現在用這個名稱的是另一家：在那一家的頁面註明，才不會把兩家當成同一家。
-    for (const [n, , to] of r) { const t = taxName.get(nameKey(n)); if (to && t && !t.dup && t.ban !== ban) { (bz(t.ban).ex ??= []).push([ban, cur, to, tax.has(ban) || cos.has(ban) ? 1 : 0, sameRep(ban, t.ban)]); (bz(ban).nx ??= []).push([t.ban, n, sameRep(ban, t.ban)]); } }
+    for (const [n, , to] of r) { const t = taxName.get(nameKey(n)); if (to && t && !t.dup && t.ban !== ban) { (bz(t.ban).ex ??= []).push([ban, cur, to, paged(ban), sameRep(ban, t.ban)]); (bz(ban).nx ??= []).push([t.ban, n, sameRep(ban, t.ban)]); } }
   }
   for (const [n, b] of prior.values()) if (b.size === 1) put1(n, ...b);
   await mkdir(join(out, 'old'), { recursive: true });
@@ -467,14 +469,17 @@ let shopCount = 0; const shopBiz = new Map(), shopIds = new Set(), KEEP = ['lien
   // 官方紀錄裡有、但公司與商號名單都沒有的統編（歇業的商號、農會、學校、醫院等）：紀錄照樣列出，不能說找不到。
   for (const id of ['nhi_close', 'nhi_open']) for (const [ban, , name] of await readRaw(id)) if (!others.has(ban) && name && !name.includes('?')) others.set(ban, [name, '']);
   let extraN = 0;
+  for (const ban of hist.names.keys()) if (regOnly(ban)) bz(ban);
+  let regN = 0;
   for (const [ban, own] of biz) {
     if (tax.has(ban) || cos.has(ban) || shopIds.has(ban) || !validBan(ban)) continue;
-    const kept = keepOf(own, KEEP); if (!Object.keys(kept).length) continue;
-    const [name = '', org = ''] = others.get(ban) ?? [hist.names.get(ban)?.at(-1)[0]], d = hist.dissolved.get(ban);
+    const co = regOnly(ban), kept = keepOf(own, co ? [...KEEP, 'ev', 'evx', 'nm', 'nx', 'ex'] : KEEP); if (!co && !Object.keys(kept).length) continue;
+    if (co) regN++;
+    const [name = '', org = ''] = co ? [hist.names.get(ban).at(-1)[0], '公司'] : others.get(ban) ?? [], d = hist.dissolved.get(ban);
     shopBiz.set(ban, { un: [name, org], ...kept, ...keepOf(own, ['reg']), ...(d && { dis: d }) }); extraN++;
     if (name) b[nameBucket(name)].push([ban, name, 0, -1, org || '其他']);
   }
-  console.log(`不在公司與商號名單、但有官方紀錄的統編 ${extraN} 個`);
+  console.log(`不在公司與商號名單、但有官方紀錄的統編 ${extraN} 個，其中經濟部登記過的公司 ${regN} 家`);
   await Promise.all(a.map((x, i) => put(`shops/${i}.json`, `{${x.join(',')}}`)));
   await Promise.all(b.map((x, i) => put(`shopn/${i}.json`, JSON.stringify(x))));
   console.log(`獨資與合夥商號 ${shopCount} 家`);
