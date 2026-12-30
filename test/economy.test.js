@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { debtKind, economy } from '../site/lib/economy.js';
+import { debtKind, economy, troubledKin } from '../site/lib/economy.js';
 import { riskSignals, healthScore, POINTS, CHECKED } from '../site/lib/risk.js';
 import { slimSector, slimTsic, sectorTable } from '../scripts/sector.mjs';
 
@@ -38,4 +38,11 @@ test('扣分和驗證結果同方向：比全體高越多扣越多，沒有比�
   const l = Object.entries(CHECKED).filter(([k]) => k !== 'all');
   for (const [k, [, any]] of l) { assert.ok(POINTS[k], k); if (any <= CHECKED.all[1] + 1) assert.equal(POINTS[k][1], 0, k); else assert.ok(POINTS[k][1] > 0, k); }
   for (const a of ['欠款', '勞退', '經營者']) { const g = l.filter(([k]) => POINTS[k][0] === a).sort((x, y) => x[1][1] - y[1][1]); for (let i = 1; i < g.length; i++) assert.ok(POINTS[g[i][0]][1] >= POINTS[g[i - 1][0]][1], g[i][0]); }
+});
+test('同代表人、同門牌的公司付款有問題才牽連，只同名或只同址不算', () => {
+  const reps = new Map([['1', ['王小明', '', 'A']], ['2', ['王小明', '', 'A']], ['3', ['王小明', '', 'B']], ['4', ['李大華', '', 'A']], ['5', ['', '', '']], ['6', ['', '', '']]]);
+  assert.deepEqual([...troubledKin(reps, new Map([['1', [1, 0]], ['5', [1, 0]]]))], [['2', ['1']]]);
+  assert.equal(debtKind('遷讓房屋等'), 3);
+  const biz = { reg: ['核准設立', 1, 1, '2000-01-01'], kin: [['1', '甲公司', 2, 0]] };
+  assert.equal(healthScore(riskSignals({ biz, today }), { ban: '1', today }).score, 90); assert.equal(economy({ biz, today }).level, 1);
 });

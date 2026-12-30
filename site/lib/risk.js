@@ -93,10 +93,11 @@ export function riskSignals({ factories = [], biz = {}, code, tax, finance: f, r
   // 被追討借款或票據。上市櫃公司看財報與重大訊息。
   const owe = code ? [] : (biz.owe ?? []).filter((x) => x[1] === 0 && x[0] >= y1);
   if (owe.length) add(owe.length > 1 ? 'debtMany' : 'debtOnce', 'alert', `近 12 個月有 ${owe.length} 件被追討借款或票據的案件`, '包含支付命令、本票裁定、清償借款與假扣押。可能只是有爭議，也可能是付不出錢，請對方說明是否已經還清', 'court', owe[0][0]);
-  for (const [k, key, t] of [[1, 'debtTrade', '貨款、工程款或租金'], [2, 'debtWage', '員工薪資或資遣費']]) {
+  for (const [k, key, t] of [[1, 'debtTrade', '貨款、工程款或租金'], [2, 'debtWage', '員工薪資或資遣費'], [3, 'debtRoom', '']]) {
     const l = code ? [] : (biz.owe ?? []).filter((x) => x[1] === k && x[0] >= y1);
-    if (l.length) add(key, 'watch', `近 12 個月有 ${l.length} 件被追討${t}的案件`, '可能是付款糾紛，也可能是付不出錢，可以問對方原因', 'court', l[0][0]);
+    if (l.length) add(key, 'watch', k === 3 ? `近 12 個月有 ${l.length} 件被要求搬遷還房子的案件` : `近 12 個月有 ${l.length} 件被追討${t}的案件`, k === 3 ? '常見原因是欠房租或租約到期不搬，可以問對方原因' : '可能是付款糾紛，也可能是付不出錢，可以問對方原因', 'court', l[0][0]);
   }
+  if (!code && biz.kin) add('kinPay', 'watch', '同一位代表人的其他公司付款有問題', `${biz.kin.slice(0, 3).map((x) => x[1]).join('、')}${biz.kin.length > 3 ? '等' : ''}，代表人同名、登記在同一個門牌，近 12 個月被追討借款票據或多次遲繳員工退休金`, 'court');
   // late: [日期, 滯納金額]，新到舊。
   const recent = late.filter(([d]) => d >= monthsAgo(today, 12));
   // 勞保局約每兩個月公布一批，一批可能有好幾筆，所以數批次而不是筆數。
@@ -135,7 +136,8 @@ export const POINTS = {
   trading: ['交易', 30, '變更交易、管理股票或停止買賣'], pledge: ['設質', 10, '董監設質達 50%'], control: ['經營權', 5, '經營權曾異動'],
   'mops-bounced': ['信用', 50, '公告退票或拒絕往來'], 'mops-insolvency': ['信用', 50, '公告重整、破產或解散'], 'mops-default': ['信用', 40, '公告違約或債務協商'], 'mops-seizure': ['信用', 30, '公告假扣押或強制執行'], 'mops-accounts': ['信用', 30, '公告財報或繼續經營疑慮'],
   'mops-halt': ['營運', 15, '公告停工、停產或停止買賣'], 'mops-loss': ['營運', 15, '公告減資彌補虧損或虧損達股本一半'], 'mops-support': ['營運', 0, '公告背書保證或資金貸與'], 'mops-auditor': ['營運', 5, '公告更換會計師'],
-  debtMany: ['欠款', 35, '近 12 個月 2 件以上被追討借款或票據（未上市櫃）'], debtOnce: ['欠款', 25, '近 12 個月 1 件被追討借款或票據（未上市櫃）'], debtTrade: ['欠款', 5, '近 12 個月被追討貨款、工程款或租金（未上市櫃）'], debtWage: ['欠款', 3, '近 12 個月被追討員工薪資或資遣費（未上市櫃）'],
+  debtMany: ['欠款', 35, '近 12 個月 2 件以上被追討借款或票據（未上市櫃）'], debtOnce: ['欠款', 25, '近 12 個月 1 件被追討借款或票據（未上市櫃）'], debtRoom: ['欠款', 10, '近 12 個月被要求搬遷還房子（未上市櫃）'], debtTrade: ['欠款', 5, '近 12 個月被追討貨款、工程款或租金（未上市櫃）'], debtWage: ['欠款', 3, '近 12 個月被追討員工薪資或資遣費（未上市櫃）'],
+  kinPay: ['關係企業', 10, '同代表人、同門牌的公司近 12 個月被追討借款票據，或勞退滯納 2 批以上（未上市櫃）'],
   lateMany: ['勞退', 15, '近 12 個月 4 批以上勞退滯納'], lateFew: ['勞退', 10, '近 12 個月 2 到 3 批勞退滯納'], lateSome: ['勞退', 5, '近 12 個月 1 批勞退滯納'],
   young: ['年資', 0, '設立未滿 1 年'], newish: ['年資', 0, '設立未滿 3 年'],
   repMove: ['經營者', 3, '近 12 個月換代表人又搬遷'], repMany: ['經營者', 5, '近 12 個月換代表人 2 次以上'], repOnce: ['經營者', 0, '近 12 個月換過代表人'],
@@ -147,7 +149,7 @@ export const POINTS = {
  * 回頭驗證：2024 年底前就設立的 75.9 萬家公司，2024 年有這種情況的，2025 年到 2026 年 12 月有多少 %「解散或停業」與「解散、停業或又被追討借款票據」。
  * 用 2026-12-30 的資料算的，不會自動更新。和全體差不多的情況不扣分。
  */
-export const CHECKED = { all: [14, 15], debtMany: [43, 75], debtOnce: [30, 49], lateMany: [19, 35], lateFew: [18, 29], repMany: [16, 22], debtTrade: [12, 21], lateSome: [14, 19], repMove: [15, 18], debtWage: [12, 18], newish: [15, 16], young: [15, 15], capDown: [12, 13], repOnce: [11, 13], capUp: [5, 7] };
+export const CHECKED = { all: [14, 15], debtMany: [43, 75], debtOnce: [30, 49], lateMany: [19, 35], lateFew: [18, 29], debtRoom: [23, 32], kinPay: [22, 31], repMany: [16, 22], debtTrade: [12, 21], lateSome: [14, 19], repMove: [15, 18], debtWage: [12, 18], newish: [15, 16], young: [15, 15], capDown: [12, 13], repOnce: [11, 13], capUp: [5, 7] };
 /** 守法類訊號，畫面上另外列。 */
 export const isLaw = (key) => POINTS[key]?.[0] === '守法';
 /** 分數會用到的資料類別。上市櫃公司不看判決，重大訊息只有上市櫃公司才有，未上市櫃公司不算缺。 */

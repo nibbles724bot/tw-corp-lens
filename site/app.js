@@ -424,13 +424,13 @@ const peerHtml = (t, [n, caps, dates]) => {
 /** 未上市櫃公司的經濟狀況：資金壓力、營運跡象、同業行情。 */
 const ecoHtml = (e, t, sec, court) => {
   const say = `${e.level ? '' : '公開紀錄'}${STRESS[e.level]}`, row = (tag, cls, h, d) => `<li><div><span class="tag ${cls}">${tag}</span><b>${h}</b>${d ? `<p class="sub">${d}</p>` : ''}</div></li>`;
-  const bad = e.bad.map(([k, lv, h, d]) => row(lv === 2 ? '嚴重' : '留意', lv === 2 ? 'alert' : 'warn', h, `${esc(d)}${/^owe/.test(k) ? '　<button class="link" data-to="h-court">看判決</button>' : k === 'late' ? '　<button class="link" data-to="h-late">看明細</button>' : ''}`)).join('');
+  const bad = e.bad.map(([k, lv, h, d]) => row(lv === 2 ? '嚴重' : '留意', lv === 2 ? 'alert' : 'warn', h, `${k === 'kin' ? `${d.slice(0, 5).map(([b, t, a, l]) => `<a href="#/c/${esc(b)}">${esc(t)}</a>（${[a && `被追討借款或票據 ${int(a)} 件`, l && `退休金遲繳 ${int(l)} 批`].filter(Boolean).join('、')}）`).join('、')}${d.length > 5 ? '等' : ''}。代表人同名，登記在同一個門牌，很可能是同一位，請向對方確認。` : esc(d)}${/^owe/.test(k) ? '　<button class="link" data-to="h-court">看判決</button>' : k === 'late' ? '　<button class="link" data-to="h-late">看明細</button>' : ''}`)).join('');
   const good = e.good.map(([k, h, d]) => row('有', 'good', h, k === 'up' ? `${money(d[0])} → ${money(d[1])}` : k === 'fac' ? `${int(d)} 座` : k === 'sub' ? `${int(d)} 次` : k === 'food' ? `${int(d)} 處` : '')).join('');
   const yuan = (k) => money(k * 1000), city = areaOf(t?.address ?? '').slice(0, 3), up = (v) => (Math.abs(v) < 0.005 ? '差不多' : `${v > 0 ? '多' : '少'} ${Math.abs(v * 100).toFixed(1)}%`);
   const [name, avg, n, grow1, firms, cities] = sec?.row ?? [];
-  const mkt = sec && `<h3>同業行情 <small>${esc(name)}</small></h3>${facts([['全國平均', `約 ${yuan(avg)}`, `${sec.y} 年每家的年營業額，${int(n)} 家平均，含商號`], [`${city}平均`, cities[city] && `約 ${yuan(cities[city])}`], ['今年景氣', grow1 != null && `<span class="${grow1 < -0.05 ? 'bad' : ''}">比去年同期${up(grow1)}</span>`, `${sec.now} 年 1 到 ${sec.m} 月的行業總營業額`], ['同業家數', firms != null && `比去年同期${up(firms)}`]])}<p class="sub">這是整個行業的數字，不是這家公司的。平均會被少數大公司拉高。對方說的營業額和行情差很多時，請他用 401 申報書說明。</p>${from('sector')}`;
+  const mkt = sec && `<h3>同業行情 <small>${esc(name)}</small></h3>${facts([['全國平均', `約 ${yuan(avg)}`, `${sec.y} 年每家的年營業額，${int(n)} 家平均，含商號`], [`${city}平均`, cities[city] && `約 ${yuan(cities[city])}`], ['今年景氣', grow1 != null && `<span class="${grow1 < -0.05 ? 'bad' : ''}">比去年同期${up(grow1)}</span>`, `${sec.now} 年 1 到 ${sec.m} 月的行業總營業額`], ['同業家數', firms != null && `比去年同期${up(firms)}`], ['同業兩年內收掉', sec.exit && `<span class="${sec.exit[1] >= sec.x.all * 1.4 ? 'bad' : ''}">${sec.exit[1]}%</span>`, sec.exit && `解散或停業。只算營業項目同為「${esc(t.industry)}」的 ${int(sec.exit[0])} 家公司；各行業合計 ${sec.x.all}%`]])}<p class="sub">這是整個行業的數字，不是這家公司的。平均會被少數大公司拉高。對方說的營業額和行情差很多時，請他用 401 申報書說明。</p>${from('sector')}`;
   return `<h2 id="h-eco">經濟狀況</h2><p class="mute">看不到財報，所以從公開紀錄找線索，判斷有沒有付不出錢，以及生意有沒有在做。</p>
-    <h3>資金壓力：<span class="${e.level === 2 ? 'bad' : e.level ? 'mid' : ''}">${say}</span></h3>${bad ? `<ul class="rows eco">${bad}</ul>` : `<p class="mute">沒有查到被追討欠款、員工退休金遲繳或停業。沒有查到不代表沒有欠錢，銀行借款和退票都不公開。</p>`}
+    <h3>資金壓力：<span class="${e.level === 2 ? 'bad' : e.level ? 'mid' : ''}">${say}</span></h3>${bad ? `<ul class="rows eco">${bad}</ul>` : `<p class="mute">沒有查到被追討欠款、員工退休金遲繳或停業，同一位代表人、同一個門牌的其他公司也沒有。沒有查到不代表沒有欠錢，銀行借款和退票都不公開。</p>`}
     ${e.bad.some((x) => x[0] === 'owe0') ? `<p class="sub">回頭驗證過：2024 年被追討借款或票據的公司，到現在有 ${CHECKED.debtOnce[0]}% 到 ${CHECKED.debtMany[0]}% 已解散或停業，全體公司是 ${CHECKED.all[0]}%。被追討不代表一定欠錢，同一筆債也可能有好幾件。</p>` : ''}${court ? '' : '<p class="sub">這次沒有判決資料，看不出有沒有被追討欠款。</p>'}
     <h3>營運跡象</h3>${good ? `<ul class="rows eco">${good}</ul>` : '<p class="mute">沒有查到增資、工廠、進出口、補助或食品場所。很多服務業本來就不會有這些紀錄。</p>'}${mkt || ''}`;
 };
@@ -529,7 +529,7 @@ async function company(id, alive) {
   let near = null;
   const peersOf = async () => { const t = await taxOf(c.ban); return t && !t.status && t.capital > 0 && t.since && !/分公司|辦事處/.test(t.org) ? (await lazy('peers.json'))[t.industry] ?? null : null; };
   let mkt = null; // 同業行情，載不到不影響其他段落
-  const sectorOf = async () => { const t = !c.code && await taxOf(c.ban); if (!t || t.status) return; const s = await lazy('sector.json'), k = s.i[t.industry]; if (k) mkt = { ...s, row: s.g[k] }; };
+  const sectorOf = async () => { const t = !c.code && await taxOf(c.ban); if (!t || t.status) return; const s = await lazy('sector.json'), k = s.i[t.industry]; if (k) mkt = { ...s, row: s.g[k], exit: s.x?.by[t.industry] }; };
   const [rec, peer] = await Promise.all([recOf(c.id), peersOf().catch(() => { if (!lost.includes('稅籍')) lost.push('同業比較'); return null; }), room && lazy(`room/${roomBucket(room)}.json`).then((x) => { near = x[room] ?? [0, []]; }, () => { lost.push('同一地址的公司'); }), bizOf(c.ban).then((b) => { biz = b; }, () => { bizOk = false; lost.push('公司登記與變更、判決、擔保、職災、停權、商標、食品場所、進出口與補助'); }), sectorOf().catch(() => { if (src('sector')) lost.push('同業行情'); })]);
   const branch = isBranch(tax), head = branch ? await byId(tax.parent).catch(() => null) : null;
   if (!alive()) return;
