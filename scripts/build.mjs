@@ -321,7 +321,7 @@ for (const c of cos.values()) {
   for (const [ban, r] of reg) if (!ended.has(ban) && /^(?:解散|撤銷|廢止)/.test(r[0])) ended.set(ban, r[0]);
   const kin = endedKin(hist.rep, ended, (ban) => tax.has(ban) && !tax.get(ban)[6]);
   for (const [ban, l] of kin) {
-    const r = l.map((b) => [b, tax.get(b)?.[0] ?? hist.names.get(b)?.at(-1)[0] ?? '', ended.get(b), tax.has(b) || cos.has(b) ? 1 : 0]).filter((x) => x[1]).sort((a, b) => (a[2] < b[2] ? 1 : -1));
+    const r = l.map((b) => [b, tax.get(b)?.[0] ?? hist.names.get(b)?.at(-1)[0] ?? '', ended.get(b), tax.has(b) || cos.has(b) ? 1 : 0, cos.get(b)?.penalties.filter((p) => !p.void).length ?? 0, biz.get(b)?.jud?.side?.reduce((x, y) => x + y, 0) ?? 0, cos.get(b)?.late?.length ?? 0, biz.get(b)?.bad?.length ?? 0]).filter((x) => x[1]).sort((a, b) => (a[2] < b[2] ? 1 : -1));
     if (!r.length) continue;
     bz(ban).pre = r.slice(0, 10); if (r.length > 10) bz(ban).preN = r.length;
   }
@@ -360,6 +360,9 @@ const deals = await buildDeals(join(root, '.cache/raw'), put);
   }
   for (const [n, b] of prior.values()) if (b.size === 1) put1(n, ...b);
   await mkdir(join(out, 'old'), { recursive: true });
+  // 名單健檢用：名稱以前是別家在用的 [統編, 名稱, 用到哪天, 頁面, 代表人同名]，與前公司家數。
+  const x = {}, p = {}; for (const [ban, b] of biz) { if (b.ex) x[ban] = b.ex; if (b.pre) p[ban] = b.preN ?? b.pre.length; }
+  await put('old/notes.json', JSON.stringify({ x, p }));
   await each((i) => put(`old/${i}.json`, JSON.stringify(olds[i])));
   console.log(`用過的名稱 ${had.size} 個；依當時名稱對到的 ${renamed} 筆，改歸原公司或不歸現在公司的 ${moved} 筆`);
 }
