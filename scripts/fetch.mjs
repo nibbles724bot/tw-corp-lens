@@ -124,7 +124,7 @@ const queueStatus = () => (chain = chain.then(saveStatus)); // 多條線同時�
 async function run(s) {
   const t = Date.now(), last = status[s.id];
   // 每天只需要抓一次的來源，近期成功過就略過；指定來源時一律重抓。
-  if (!only.length && last?.ok && (!s.slim || last.slim === slimVer) && (!s.shops || existsSync(join(raw, 'shops.ndjson'))) && !['mops', 'trading'].includes(s.group) && t - Date.parse(last.fetchedAt) < (s.maxAgeH ?? 20) * 3600e3) { console.log(`skip ${s.id} 近期已更新`); return false; }
+  if (!only.length && last?.ok && (!s.slim || last.slim === slimVer) && last.v === s.v && (!s.shops || existsSync(join(raw, 'shops.ndjson'))) && !['mops', 'trading'].includes(s.group) && t - Date.parse(last.fetchedAt) < (s.maxAgeH ?? 20) * 3600e3) { console.log(`skip ${s.id} 近期已更新`); return false; }
   let err;
   for (let i = 0; i < 4; i++) {
     try {
@@ -139,7 +139,7 @@ async function run(s) {
       if (!['mops', 'pccbad', 'award'].includes(s.group) && prev > 200 && rows.length < prev / 2) throw new Error(`筆數從 ${prev} 掉到 ${rows.length}`);
       await writeFile(join(raw, `${s.id}.tmp`), JSON.stringify(rows));
       await rename(join(raw, `${s.id}.tmp`), join(raw, `${s.id}.json`));
-      status[s.id] = { ok: true, rows: rows.length, fetchedAt: new Date().toISOString(), ...(s.slim ? { slim: slimVer } : {}) };
+      status[s.id] = { ok: true, rows: rows.length, fetchedAt: new Date().toISOString(), ...(s.slim ? { slim: slimVer } : {}), ...(s.v && { v: s.v }) };
       console.log(`ok   ${s.id} ${rows.length} 筆 ${((Date.now() - t) / 1000).toFixed(1)}s`);
       return;
     } catch (e) { err = e; if (Date.now() - t > ({ dirs: 300e3, food: 600e3 })[s.group]) break; // 一次要好幾分鐘，重試會拖過整次更新的時限

@@ -1,4 +1,5 @@
-import { slimBad, slimGood, slimOsha, slimTrade, slimCitd, slimMkt, slimOversea, slimNhi, slimLienTpe, slimLienNtp, slimLienTnn, slimBoard, slimRev, slimPub, slimCar, slimMoto, slimTruck, slimCarBrand, slimCarSeries, slimPlateWaste, slimPlateToxic, slimPlateKid, slimFood } from './slim.mjs';
+import { slimBad, slimGood, slimOsha, slimTrade, slimCitd, slimMkt, slimOversea, slimNhi, slimLienTpe, slimLienNtp, slimBoard, slimRev, slimPub, slimCar, slimMoto, slimTruck, slimCarBrand, slimCarSeries, slimPlateWaste, slimPlateToxic, slimPlateKid, slimFood } from './slim.mjs';
+import { slimTnn } from './lien-tnn.mjs';
 import { twDate } from '../site/lib/normalize.js';
 
 // 所有來源。url 為函式時，執行期向 data.gov.tw 查目前的官方下載網址。
@@ -105,7 +106,7 @@ export const FILES = [
   f('nhi_close', 'nhi', () => allFiles(26767, 'ODS', nhiYears()), 'ods', ds(26767), { slim: slimNhi, maxAgeH: 24 * 3 }),
   f('lien_A', 'lien', () => fromCatalog(121574, 'CSV'), 'csv', ds(121574), { slim: slimLienTpe }),
   f('lien_F', 'lien', 'https://data.ntpc.gov.tw/api/datasets/5a6fda8d-c383-42de-a309-67df68d85495/csv/file', 'csv', ds(124012), { slim: slimLienNtp }),
-  f('lien_D', 'lien', async () => (await Promise.all([139900, 150785, 163922, 168956, 172978, 176747].map((i) => allFiles(i, 'CSV')))).flat(), 'csv', ds(176747), { slim: slimLienTnn, maxAgeH: 24 * 6 }),
+  f('lien_D', 'lien', async () => (await Promise.all([139900, 150785, 163922, 168956, 172978, 176747].map((i) => allFiles(i, 'CSV')))).flat(), 'csv', ds(176747), { slim: slimTnn, v: 2, maxAgeH: 24 * 6 }),
   f('board_L', 'board', TWSE + 't187ap11_L', 'json', ds(22811), { slim: slimBoard }),
   f('board_O', 'board', TPEX + 'mopsfin_t187ap11_O', 'json', ds(22812), { slim: slimBoard }),
   f('board_R', 'board', TPEX + 'mopsfin_t187ap11_R', 'json', ds(107015), { slim: slimBoard }),

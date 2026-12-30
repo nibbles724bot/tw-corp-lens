@@ -446,7 +446,7 @@ const LIEN_TNN = { 2021: 139900, 2022: 150785, 2023: 163922, 2024: 168956, 2025:
 const lienFrom = (rows, c) => {
   const url = new Map(); for (const [d, , , , , , city] of rows) { const y = d.slice(0, 4), t = city === '台南市' ? `${city} ${+y - 1911} 年` : city, f = src('lien')?.files?.find((x) => x[0] === city)?.[2]; url.set(t, city === '台南市' && LIEN_TNN[y] ? `https://data.gov.tw/dataset/${LIEN_TNN[y]}` : f); }
   const cities = new Set(rows.map((r) => r[6])), ntp = cities.has('台北市') || cities.has('新北市'), tn = cities.has('台南市');
-  const key = [ntp && `統編 <b>${esc(c.ban)}</b>`, tn && `${ntp ? '台南市搜尋' : ''}公司名稱`].filter(Boolean).join('，');
+  const key = [ntp && `統編 <b>${esc(c.ban)}</b>`, tn && `${ntp ? '台南市搜尋' : ''}${c.shop ? '商號' : '公司'}名稱`].filter(Boolean).join('，');
   return `<p class="sub">來源：${[...url].map(([t, u]) => ext(u, `${t}動產擔保登記清冊`)).join('、')}</p><p class="sub">核對方法：下載檔案，搜尋${key}${cities.has('台北市') ? '。台北市的日期是民國年，2025-12-05 會寫成 1141205' : ''}。</p>`;
 };
 
@@ -470,7 +470,7 @@ async function shopFor(input) {
   const ban = banIn(input), l = ban ? [await shopOf(ban)].filter(Boolean) : (await shopsBy(input)).filter((x) => nameKey(x.name) === nameKey(input));
   if (!l.length) return null;
   const b = l.length === 1 ? await bizOf(l[0].ban) : {}, live = (b.bad ?? []).some((x) => x[1] >= today());
-  return { shops: l, had: [live && ['停權中', 1], b.pen && [`勞動裁罰 ${int(b.pen.length)} 筆`, 1], b.osha && [`重大職災 ${int(b.osha.length)} 件`, 1], b.lien && [`動產擔保 ${int(b.lien.length)} 筆`], b.fac && [`工廠 ${int(b.fac.length)} 座`], b.food && [`食品場所 ${int(b.foodN ?? b.food.length)} 處`]].filter(Boolean) };
+  return { shops: l, pen: b.pen?.length, late: b.late?.length, had: [live && ['停權中', 1], b.pen && [`勞動裁罰 ${int(b.pen.length)} 筆`, 1], b.osha && [`重大職災 ${int(b.osha.length)} 件`, 1], b.lien && [`動產擔保 ${int(b.lien.length)} 筆`], b.fac && [`工廠 ${int(b.fac.length)} 座`], b.food && [`食品場所 ${int(b.foodN ?? b.food.length)} 處`]].filter(Boolean) };
 }
 /** 代表人同名、門牌相同的已結束公司。只列事實，不扣分。 */
 const preHtml = (l, all, since) => `<p>代表人和這家公司<b>同名</b>，登記在<b>同一個門牌</b>，但已經解散或廢止。很可能是同一位代表人，請向對方確認。</p><ul class="rows found">${l.map(([b, t, end, page, pen, jud, late, bad]) => {
@@ -488,7 +488,7 @@ function shopPage(s, biz, fail) {
   title(s.name); seen.add(s);
   view.innerHTML = `<section class="hero mini wrap">${searchForm()}</section><section class="wrap">${paperHead(s.none ? '公開紀錄報告' : '商號公開紀錄報告')}<div class="who"><div><h1>${esc(s.name)}</h1><p class="mute">${s.none ? `${esc(s.org ? `${s.org}　` : '')}${s.noName ? '名稱不詳' : `統編 ${esc(s.ban)}`}` : `${esc(s.org)}商號　統編 ${esc(s.ban)}`}</p></div><div class="acts"><button id="copy">複製統編</button><button id="share">分享</button><button data-print>匯出 PDF</button></div></div></section>
     <section class="body sheet">${lostNote(fail ? ['動產擔保、停權、職災、補助、進出口、工廠與食品登錄'] : [])}${s.none ? `<div><h2>只有部分紀錄</h2><p>這個統編不在財政部的公司稅籍與營業中商號名單裡，但其他官方資料有它的紀錄，列在下面。常見原因是已經歇業的商號，或農會、學校、醫院這類不是公司的單位。</p>${facts([['公司登記', reg && esc(reg.status)], ['核准解散', esc(biz.dis ?? '')], ['進出口', esc(tradeOf(biz) || '')]])}</div>` : `<div><h2>稅籍資料</h2>${facts([['稅籍', '營業中'], ['設立', esc(s.since)], ['資本額', s.capital ? money(s.capital) : ''], ['統一發票', s.noInvoice ? '免用' : '使用'], ['營業項目', esc(s.industry)], ['進出口', esc(tradeOf(biz) || '')], ['地址', s.address && `${esc(s.address)} ${map(s.address)}${nearDeal(s.address)}`]])}${from('shops')}</div>`}${had.map(([h, x]) => `<div><h2>${h}</h2>${x}</div>`).join('')}
-    ${s.none ? '' : `<div><h2>和公司不一樣的地方</h2><ul><li>${s.org === '有限合夥' ? '有限合夥有法人資格，由普通合夥人負無限責任。' : s.org === '合夥' ? '商號不是法人，合夥財產不夠還債時，由全體合夥人連帶負責。' : '商號不是法人，債務由負責人自己負責。'}</li><li>商號名稱全國可以重複，所以勞動裁罰只列名稱和縣市都對得上、而且只有一家的；判決分不出是哪一家的，不列。也不給健檢分數。</li><li>有寫統編的紀錄（動產擔保、政府採購停權、重大職災、補助、工廠、食品登錄）才會列出。沒有列出不代表沒有紀錄；動產擔保只收台北、新北，台南的清冊沒有寫統編。</li></ul></div>`}
+    ${s.none ? '' : `<div><h2>和公司不一樣的地方</h2><ul><li>${s.org === '有限合夥' ? '有限合夥有法人資格，由普通合夥人負無限責任。' : s.org === '合夥' ? '商號不是法人，合夥財產不夠還債時，由全體合夥人連帶負責。' : '商號不是法人，債務由負責人自己負責。'}</li><li>商號名稱全國可以重複，所以勞動裁罰只列名稱和縣市都對得上、而且只有一家的；判決分不出是哪一家的，不列。也不給健檢分數。</li><li>有寫統編的紀錄（動產擔保、政府採購停權、重大職災、補助、工廠、食品登錄）才會列出。沒有列出不代表沒有紀錄；動產擔保只收台北、新北、台南，其中台南的清冊沒有寫統編，是用商號名稱比對。</li></ul></div>`}
     <div><h2>自己查</h2><ul class="outs">${s.noName ? '' : `<li><a href="${esc(courtUrl(s.name))}" target="_blank" rel="noopener"><b>到司法院查判決</b><span>同名的也會出現，請核對地址或負責人</span></a></li>`}<li><a href="${findbiz}" target="_blank" rel="noopener"><b>到商工登記公示資料查${s.noName ? '名稱與' : ''}負責人</b><span>用統編 ${esc(s.ban)} 查，${s.none ? '「公司」和「商業」都勾選，並包含已歇業的' : '勾選「商業」'}</span></a></li></ul></div></section>`;
   bindSearch(); bindActs(s, () => [`${s.name}（統編 ${s.ban}）`, s.none ? '只有部分官方紀錄' : `${s.org}商號，不評分`, ...sum].join('\n')); bindPen(biz.pen ?? [], s.name);
 }
@@ -736,7 +736,7 @@ function check() {
     twice();
     if (!box()) return; // 比對期間已經換頁
     const amount = (r) => (r.c.code ? (r.eq.length ? sumText(r.eq) : '未收到公告') : '未上市櫃');
-    const FILTERS = [['名單', () => true], ['有風險警示', (r) => r.c?.alerts], ['有擴產訊號', (r) => r.c && r.eq.length + r.exp.length], ['有裁罰紀錄', (r) => r.c?.penalties], ['查無或需要你確認', (r) => !r.c && r.shops?.length !== 1]];
+    const FILTERS = [['名單', () => true], ['有風險警示', (r) => r.c?.alerts], ['有擴產訊號', (r) => r.c && r.eq.length + r.exp.length], ['有裁罰紀錄', (r) => r.c?.penalties || r.pen], ['查無或需要你確認', (r) => !r.c && r.shops?.length !== 1]];
     // [表頭, 手機標籤, 排序值, 內容]；沒有排序值的欄位不能排序。
     const COLS = [
       ['健檢分數', '健檢分數', (r) => (rated(r.c) ? -r.c.score : -101), (r) => (!rated(r.c) ? '<span class="nil">未評分</span>' : `<b class="${tone(r.c.score)}">${r.c.score}</b> <span class="nil">${r.c.cover}／${coverOf(r.c.code).length}</span>`)],
@@ -784,7 +784,7 @@ function check() {
     document.getElementById('xls').onclick = () => {
       const head = ['輸入', '公司名稱', '統一編號', '股票代號', '稅籍狀態', '健檢分數', '分數用到的資料類別', `設備採購（${span()}）`, '設備採購新台幣合計(元)', '設備公告數', '擴產公告數', '工廠數', '裁罰數', '罰鍰合計(元)', '未列金額的裁罰數', '風險警示', '風險留意', '勞退滯納筆數', '備註'];
       const out = rows.map((r) => (r.c ? [r.input, r.c.name, r.c.ban, r.c.code, ['營業中', '停業名單', '非營業中'][r.c.tax] ?? '查無', rated(r.c) ? r.c.score : '未評分', `${r.c.cover}/${coverOf(r.c.code).length}`, amount(r), totals(r.eq).TWD?.sum ?? '', r.eq.length, r.exp.length, r.c.factories, r.c.penalties, r.c.fines, r.c.nofine, r.c.alerts, r.c.watches, r.c.late, [r.was && '由你選定', r.renamed && '輸入的是舊名，已改名', r.ex && `這個名稱以前是${r.ex[0][1]}（${r.ex[0][0]}）在用，到 ${r.ex[0][2]}，請核對統編`, r.pre && `代表人同名、同門牌有 ${r.pre} 家已結束的公司`, r.dup && '和前面重複', r.eq.some((x) => x.status === 'review') && '金額含待核對公告'].filter(Boolean).join('；')]
-        : r.shops?.length === 1 ? [r.input, r.shops[0].name, r.shops[0].ban, '', r.shops[0].none ? '查無' : '營業中', '未評分', ...Array(12).fill(''), [`${r.shops[0].kind}，判決要另外查`, ...r.had.map((x) => x[0])].join('；')]
+        : r.shops?.length === 1 ? [r.input, r.shops[0].name, r.shops[0].ban, '', r.shops[0].none ? '查無' : '營業中', '未評分', ...Array(6).fill(''), r.pen ?? 0, '', '', '', '', r.late ?? 0, [`${r.shops[0].kind}，判決要另外查`, ...r.had.map((x) => x[0])].join('；')]
         : [r.input, ...Array(17).fill(''), r.shops ? `同名的商號有 ${r.shops.length} 家：${r.shops.slice(0, 5).map((x) => `${x.name}（${x.ban}）`).join('、')}${r.shops.length > 5 ? '等' : ''}` : r.hits.length ? `${r.far ? '查無此公司，名稱最接近的是' : r.clash ? '名稱和號碼對不上，未比對。這個號碼是' : r.old ? '未比對。以前用過這個名稱的是' : '未比對，可能是'}：${r.hits.slice(0, 5).map((c) => `${c.name}${c.ban ? `（${c.ban}）` : ''}`).join('、')}${r.hits.length > 5 ? '等' : ''}` : r.fail ? '資料沒有載入，請再比對一次' : '查無此公司']));
       const url = URL.createObjectURL(new Blob([xlsx([head, ...out], '名單健檢')], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
       const a = Object.assign(document.createElement('a'), { href: url, download: `名單健檢-${today()}.xlsx` });

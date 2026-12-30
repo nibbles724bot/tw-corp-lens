@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { slimLienTpe, slimLienNtp, slimLienTnn, slimBoard } from '../scripts/slim.mjs';
+import { slimTnn, shopDebtor } from '../scripts/lien-tnn.mjs';
 import { partName } from '../scripts/lib.mjs';
 
 const nt = (o) => ({ casetype: '動產抵押登記', caseno: '1', comaid: '82872427', comaname: '甲有限公司', combid: '05072925', combname: '中租迪和股份有限公司', casesyyyymmddroc: '20250101', caseeyyyymmddroc: '20350101', casetatol: '1000000', caseayyyymmddroc: '20250105', casecyyyymmddroc: ' ', casecanyyyymmddroc: ' ', ...o });
@@ -55,4 +56,15 @@ test('索取訊息：有公司名、統編與每一項文件；沒有統編時�
   const t = askText('甲有限公司', '82872427');
   assert.ok(t.includes('甲有限公司（統編 82872427）') && ASK_FOR.every((a) => t.includes(a.name)));
   assert.ok(!askText('甲有限公司', '').includes('統編'));
+});
+
+test('台南動產擔保：商號寫成「○○企業社負責人某某」，只留商號名稱', () => {
+  assert.equal(shopDebtor('甲乙企業社負責人王小明'), '甲乙企業社');
+  assert.equal(shopDebtor('甲乙工程行負責人:王小明'), '甲乙工程行');
+  assert.equal(shopDebtor('甲乙商行'), '甲乙商行');
+  assert.equal(shopDebtor('王小明'), '');
+  assert.equal(shopDebtor('甲乙有限公司負責人王小明'), '');
+  const r = slimTnn([{ 核准日期: '20231002', 證明書編號: '7', 債務人: '甲乙企業社負責人王小明', 抵押權人: '和潤企業股份有限公司' }, { 核准日期: '20231002', 證明書編號: '8', 債務人: '王小明', 抵押權人: '和潤企業股份有限公司' }]);
+  assert.equal(r.length, 1); assert.equal(r[0][0], 's:甲乙企業社'); assert.equal(r[0][8], '7');
+  assert.ok(!JSON.stringify(r).includes('王小明'));
 });

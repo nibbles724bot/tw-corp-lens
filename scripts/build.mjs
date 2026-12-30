@@ -151,9 +151,11 @@ for (const id of ['sfb_L', 'sfb_O', 'disc_L', 'disc_O']) for (const r of await r
 }
 
 // 商號的勞動裁罰：只留對得到唯一一家的。
-const shopPen = new Map();
+const shopPen = new Map(); let shopInTnn;
 {
   const want = new Map(); for (const [n] of small) want.set(nameKey(n), []);
+  for (const [who] of await readRaw('lien_D')) if (who.startsWith('s:')) want.set(nameKey(who.slice(2)), []);
+  shopInTnn = (name, date) => shopHolder(want.get(nameKey(name)), '台南市', date, '');
   for await (const [ban, n, addr, , since] of readTax('shops')) want.get(nameKey(n))?.push([ban, areaOf(addr).slice(0, 3), since]);
   const bossOf = new Map(), had = new Set(), left = []; let n = 0;
   const give = (ban, [name, , p, remark]) => {
@@ -229,13 +231,14 @@ const list = async (id, key, latest = 0) => { for (const [ban, ...r] of await re
 for (const [id, key] of [['pcc_bad', 'bad'], ['osha', 'osha'], ['pcc_good', 'good'], ['sub_citd', 'sub'], ['sub_mkt', 'sub'], ['sub_oversea', 'sub']]) await list(id, key);
 for (const b of biz.values()) for (const k of ['osha', 'sub', 'good']) if (b[k]?.length > 1) b[k].sort((x, y) => (x[0] < y[0] ? 1 : -1));
 for (const [ban, ...r] of await readRaw('trade')) bz(ban).trade = r;
-// 動產擔保：到期的不列；台南只有名稱，對到唯一一家公司才算。
-const now = twDate(), lienSeen = new Set();
+// 動產擔保：到期的不列；台南只有名稱，對到唯一一家公司或台南唯一一家商號才算。
+const now = twDate(), lienSeen = new Set(); let tnnShop = 0;
 for (const id of ['lien_A', 'lien_F', 'lien_D']) for (const [who, ...r] of await readRaw(id)) {
-  const ban = who.startsWith('n:') ? fromTax(who.slice(2)) : who, k = `${ban}|${r.join('|')}`;
+  const ban = who.startsWith('n:') ? fromTax(who.slice(2)) : who.startsWith('s:') ? shopInTnn(who.slice(2), r[0]) : who, k = `${ban}|${r.join('|')}`;
   if (!/^\d{8}$/.test(ban) || (r[5] && r[5] < now) || lienSeen.has(k)) continue; // 不是公司的，輸出時只留商號
-  lienSeen.add(k); (bz(ban).lien ??= []).push(r);
+  lienSeen.add(k); (bz(ban).lien ??= []).push(r); if (who.startsWith('s:')) tnnShop++;
 }
+console.log(`台南動產擔保對到商號 ${tnnShop} 筆`);
 for (const b of biz.values()) b.lien?.sort((x, y) => (x[0] < y[0] ? 1 : -1));
 // 食品業者登錄的場所：[地址, 種類…]；連鎖店家數很多，明細最多存 60 處。
 // 負責人姓名不留。
