@@ -400,3 +400,4 @@ ul.carq{margin-top:6px}ul.carq>li{display:block;padding:14px 0}.carq .hd{display
 .hits h2{overflow-wrap:anywhere}.deep button{white-space:normal;overflow-wrap:anywhere;max-width:100%;height:auto}
 ul.rows.eco>li{grid-template-columns:minmax(0,1fr)}ul.rows.eco .tag{margin:0 8px 0 0}ul.rows.eco>li>div{grid-column:1;grid-row:1}
 #h-eco~h3{margin:22px 0 6px}#h-eco~h3 small{font-size:14px;color:var(--mute);font-weight:400}ul.rows.eco>li{padding:10px 0}ul.rows.eco .sub{margin:4px 0 0}
+@media(min-width:761px){.by{display:none}}

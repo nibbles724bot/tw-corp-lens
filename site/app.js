@@ -746,6 +746,8 @@ function check() {
     await full();
     let n = 0;
     const dataOf = (c) => { const a = annOf(c).filter((x) => x.date >= year() && x.status !== 'superseded'); return { c, eq: a.filter((x) => x.kind === 'equip'), exp: a.filter((x) => x.kind === 'plant' || x.kind === 'capex') }; };
+    /** 同營業項目、同資本額規模的公司兩年內收掉的比例；上市櫃、分公司與非營業中的不列。 */
+    const peerOf = async (c) => { if (c.code || !c.ban || c.cover === 0) return null; const t = await taxOf(c.ban).catch(() => null), s = await sectorFor(t).catch(() => null); return s && outlook(s.x, t.industry, t.capital); };
     const rows = await pool(list.slice(0, MAX_LIST), 8, async (input) => {
       const r = await find(input);
       tick(++n, Math.min(list.length, MAX_LIST));
@@ -761,7 +763,7 @@ function check() {
       if (!c) return r.hits.length ? { input, clash: r.clash, old: r.how === 'old', hits: r.hits.every((x) => x.tax) ? [...open.slice(0, 3), ...r.hits] : [...r.hits, ...open.slice(0, 4)] } : { input, hits: await nearest(input, 3), far: true };
       // 用名稱對到、而這個名稱以前是別家在用：提醒核對統編。輸入統編的不必提醒。
       const notes = await lazy('old/notes.json').catch(() => null), ex = !renamed && r.how !== 'ban' && r.how !== 'code' && !banIn(input) ? notes?.x[c.ban] : null;
-      return { input, ...dataOf(c), renamed, ex, pre: notes?.p[c.ban] };
+      return { input, ...dataOf(c), renamed, ex, pre: notes?.p[c.ban], peer: await peerOf(c) };
     });
     const twice = () => { const had = new Set(); for (const r of rows) { r.dup = !!r.c && had.has(r.c.id); if (r.c) had.add(r.c.id); } };
     twice();
@@ -774,6 +776,7 @@ function check() {
     const COLS = [
       ['健檢分數', '健檢分數', (r) => (rated(r.c) ? -r.c.score : -101), (r) => (!rated(r.c) ? '<span class="nil">未評分</span>' : `<b class="${tone(r.c.score)}">${r.c.score}</b> <span class="nil">${r.c.cover}／${coverOf(r.c.code).length}</span>`)],
       ['資金壓力', '資金壓力', (r) => stress(r) ?? -1, (r) => (stress(r) == null ? '<span class="nil">—</span>' : stress(r) ? `<b class="${stress(r) === 2 ? 'bad' : 'mid'}">${STRESS[stress(r)]}</b>` : `<span class="nil">${STRESS[0]}</span>`)],
+      ['同類收掉', '同類收掉', (r) => r.peer?.pct ?? -1, (r) => (r.peer ? `<span class="${r.peer.pct >= r.peer.all * 1.4 ? 'bad' : ''}">${r.peer.pct}%</span>` : '<span class="nil">—</span>')],
       ['警示', '警示', (r) => r.c.alerts, (r) => (r.c.alerts ? `<b class="bad">${r.c.alerts}</b>` : zero(0))],
       [`設備採購（${span()}）`, '設備採購', (r) => totals(r.eq).TWD?.sum ?? 0, (r) => (r.eq.length ? amount(r) : `<span class="nil">${amount(r)}</span>`)],
       ['擴產公告', '擴產公告', (r) => r.exp.length, (r) => zero(r.exp.length)],
@@ -784,14 +787,14 @@ function check() {
     let filter = 0, sort = -1, turn = 0;
     box().innerHTML = `${cut > 0 ? `<p class="note">一次最多比對 ${int(MAX_LIST)} 家，後面 ${int(cut)} 家沒有比對，請分批貼上。</p>` : ''}
       <div class="bare figures pick" role="group" aria-label="篩選結果">${FILTERS.map(([t, f], i) => `<button data-f="${i}"><span>${t}</span><b>${int(rows.filter(f).length)}</b></button>`).join('')}</div>
-      <div><div class="bar"><p class="mute" id="shown"></p><button class="plain" id="xls">下載 Excel</button></div>
-      <p class="mute">健檢分數滿分 100，後面是用到幾類資料；未上市櫃公司沒有財報，分數高不代表財務健全。${rows.some((r) => r.c?.nofine) ? '罰鍰後面有「＋」的，表示還有裁罰沒寫金額。' : ''}<a href="#/sources/score">扣分標準</a></p>
+      <div><div class="bar"><p class="mute" id="shown"></p><label class="sort by">排序 <select id="by"><option value="-1">貼上的順序</option>${COLS.map(([, t], i) => `<option value="${i}">${t}</option>`).join('')}</select></label><button class="plain" id="xls">下載 Excel</button></div>
+      <p class="mute">健檢分數滿分 100，後面是用到幾類資料；未上市櫃公司沒有財報，分數高不代表財務健全。${rows.some((r) => r.peer) ? `「同類收掉」是營業項目和資本額相近的公司，兩年內解散或停業的比例，全體是 ${rows.find((r) => r.peer).peer.all}%；不是這家公司的預測，也不影響分數。排序的數字相同時，比例高的排前面。` : ''}${rows.some((r) => r.c?.nofine) ? '罰鍰後面有「＋」的，表示還有裁罰沒寫金額。' : ''}<a href="#/sources/score">扣分標準</a></p>
       <div class="scroll"><table class="stack brief"><thead><tr><th scope="col">輸入</th><th scope="col">對到的公司</th>${COLS.map(([t], i) => `<th scope="col" class="num"><button data-s="${i}">${t}</button></th>`).join('')}</tr></thead><tbody></tbody></table></div>
       ${gap('mops', 'tax', 'reg', 'history', 'factory', 'labor', 'moenv', 'sfb')}${shortSpan()}</div>`;
     const paint = () => {
       let list = rows.filter(FILTERS[filter][1]);
       // 沒對到的公司沒有數字可比，排序時一律放最後。
-      if (sort >= 0) list = list.filter((r) => r.c).sort((a, b) => COLS[sort][2](b) - COLS[sort][2](a)).concat(list.filter((r) => !r.c));
+      if (sort >= 0) list = list.filter((r) => r.c).sort((a, b) => COLS[sort][2](b) - COLS[sort][2](a) || (b.peer?.pct ?? -1) - (a.peer?.pct ?? -1)).concat(list.filter((r) => !r.c));
       const tr = (r) => `<tr>${td('輸入', esc(r.input), `in${r.c && nameKey(r.input) === nameKey(r.c.name) ? ' same' : ''}`)}${r.c ? td('公司', `<a href="${link(r.c)}">${coName(r.c.name)}</a>${statusTag(r.c.tax)}${r.renamed ? ' <span class="tag warn">已改名</span>' : ''}${r.dup ? ' <span class="tag">重複</span>' : ''}${r.was ? ` <button type="button" class="link redo" data-undo="${rows.indexOf(r)}">重選</button>` : ''}${r.ex ? `<p class="sub">這個名稱以前是<a href="#/c/${esc(r.ex[0][0])}">${esc(r.ex[0][1])}</a>在用（到 ${esc(r.ex[0][2])}），請核對統編 ${esc(r.c.ban)}</p>` : ''}${r.pre ? `<p class="sub">代表人同名、同門牌有 ${int(r.pre)} 家已結束的公司</p>` : ''}`) + COLS.map(([, l, v, f], i) => td(l, f(r), `num${i ? (v(r) ? '' : ' zero') : ' pt'}`)).join('')
         : `<td data-l="公司" colspan="${COLS.length + 1}"><div>${r.shops?.length === 1 ? `<a href="${link(r.shops[0])}">${esc(r.shops[0].name)}</a> <span class="tag">${esc(r.shops[0].kind)}</span><p class="sub">${['統編 ' + esc(r.shops[0].ban), ...r.had.map(([t, bad]) => (bad ? `<b class="bad">${t}</b>` : t))].join('、')}。${r.shops[0].kind === '公司' ? '<b class="bad">稅籍名單查無這家公司</b>，請打開看登記狀態' : '不是登記中的公司，所以不評分'}；判決要另外查。</p>` : r.shops ? `同名的商號有 ${int(r.shops.length)} 家，請核對統編：<ul class="maybe">${r.shops.slice(0, 5).map((x) => `<li><a href="${link(x)}">${esc(x.name)}</a><span class="sub">${esc([x.area, x.ban].filter(Boolean).join(' '))}</span></li>`).join('')}</ul>` : r.hits.length ? `${r.far ? '<span class="bad">查無此公司</span>。名稱最接近的是：' : r.clash ? '<span class="bad">名稱和號碼對不上</span>。這個號碼是：' : r.old ? '以前用過這個名稱的是：' : '可能是：'}<ul class="maybe">${r.hits.slice(0, 5).map((c, i) => `<li><a href="${link(c)}">${esc(c.name)}</a>${statusTag(c.tax)}<span class="sub">${esc(c.code || [c.area, c.ban].filter(Boolean).join(' ') || '未附統編')}</span><button type="button" class="plain" data-pick="${rows.indexOf(r)}-${i}" aria-label="選${esc(c.name)}">選這家</button></li>`).join('')}</ul>` : r.fail ? '資料這次沒有載入，還不知道有沒有。請再比對一次。' : '<span class="bad">查無此公司</span>'}</div></td>`}</tr>`;
       // 一次畫幾百列會讓手機停住；先畫看得到的，其餘分批補上。
@@ -801,24 +804,28 @@ function check() {
       box().querySelectorAll('[data-f] b').forEach((b, i) => { b.textContent = int(rows.filter(FILTERS[i][1]).length); });
       document.getElementById('shown').textContent = `顯示 ${int(list.length)} 家${dups ? `，其中 ${int(dups)} 家和前面重複` : ''}${sort >= 0 ? `，依${COLS[sort][1]}由${sort ? '多到少' : '低到高'}` : '，依貼上的順序'}`;
       box().querySelectorAll('[data-f]').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.f === filter)));
+      document.getElementById('by').value = String(sort);
       box().querySelectorAll('[data-s]').forEach((b) => { const th = b.closest('th'); if (+b.dataset.s === sort) th.setAttribute('aria-sort', sort ? 'descending' : 'ascending'); else th.removeAttribute('aria-sort'); });
     };
     box().querySelectorAll('[data-f]').forEach((b) => { b.onclick = () => { filter = +b.dataset.f; paint(); }; });
     box().querySelectorAll('[data-s]').forEach((b) => { b.onclick = () => { sort = sort === +b.dataset.s ? -1 : +b.dataset.s; paint(); }; });
+    document.getElementById('by').onchange = (e) => { sort = +e.target.value; paint(); };
     paint();
     // 選定候選公司後留在名單上；列是分批畫的，所以在整張表上接收點擊。
-    box().querySelector('tbody').onclick = (e) => {
+    const tb0 = box().querySelector('tbody');
+    tb0.onclick = (e) => {
       const p = e.target.closest('[data-pick]'), u = e.target.closest('[data-undo]'); if (!p && !u) return;
       const [k, i] = p ? p.dataset.pick.split('-').map(Number) : [+u.dataset.undo], r = rows[k], y = scrollY;
-      if (p) Object.assign(r, dataOf(r.hits[i]), { was: true }); else for (const x of ['c', 'eq', 'exp', 'was', 'renamed', 'ex', 'pre']) delete r[x];
+      if (p) Object.assign(r, dataOf(r.hits[i]), { was: true }); else for (const x of ['c', 'eq', 'exp', 'was', 'renamed', 'ex', 'pre', 'peer']) delete r[x];
       twice(); paint(); scrollTo(0, y);
+      if (p) { const c = r.c; peerOf(c).then((x) => { if (x && r.c === c && tb0.isConnected) { r.peer = x; const at = scrollY; paint(); scrollTo(0, at); } }); }
       box().querySelector(p ? `[data-undo="${k}"]` : `[data-pick^="${k}-"]`)?.focus({ preventScroll: true });
     };
     document.getElementById('xls').onclick = () => {
-      const head = ['輸入', '公司名稱', '統一編號', '股票代號', '稅籍狀態', '健檢分數', '分數用到的資料類別', '資金壓力', `設備採購（${span()}）`, '設備採購新台幣合計(元)', '設備公告數', '擴產公告數', '工廠數', '裁罰數', '罰鍰合計(元)', '未列金額的裁罰數', '風險警示', '風險留意', '勞退滯納筆數', '備註'];
-      const out = rows.map((r) => (r.c ? [r.input, r.c.name, r.c.ban, r.c.code, ['營業中', '停業名單', '非營業中'][r.c.tax] ?? '查無', rated(r.c) ? r.c.score : '未評分', `${r.c.cover}/${coverOf(r.c.code).length}`, STRESS[stress(r)] ?? '', amount(r), totals(r.eq).TWD?.sum ?? '', r.eq.length, r.exp.length, r.c.factories, r.c.penalties, r.c.fines, r.c.nofine, r.c.alerts, r.c.watches, r.c.late, [r.was && '由你選定', r.renamed && '輸入的是舊名，已改名', r.ex && `這個名稱以前是${r.ex[0][1]}（${r.ex[0][0]}）在用，到 ${r.ex[0][2]}，請核對統編`, r.pre && `代表人同名、同門牌有 ${r.pre} 家已結束的公司`, r.dup && '和前面重複', r.eq.some((x) => x.status === 'review') && '金額含待核對公告'].filter(Boolean).join('；')]
-        : r.shops?.length === 1 ? [r.input, r.shops[0].name, r.shops[0].ban, '', r.shops[0].kind === '商號' ? '營業中' : '查無', '未評分', ...Array(7).fill(''), r.pen ?? 0, '', '', '', '', r.late ?? 0, [r.shops[0].kind === '公司' ? '稅籍名單查無這家公司，判決要另外查' : `${r.shops[0].kind}，判決要另外查`, ...r.had.map((x) => x[0])].join('；')]
-        : [r.input, ...Array(18).fill(''), r.shops ? `同名的商號有 ${r.shops.length} 家：${r.shops.slice(0, 5).map((x) => `${x.name}（${x.ban}）`).join('、')}${r.shops.length > 5 ? '等' : ''}` : r.hits.length ? `${r.far ? '查無此公司，名稱最接近的是' : r.clash ? '名稱和號碼對不上，未比對。這個號碼是' : r.old ? '未比對。以前用過這個名稱的是' : '未比對，可能是'}：${r.hits.slice(0, 5).map((c) => `${c.name}${c.ban ? `（${c.ban}）` : ''}`).join('、')}${r.hits.length > 5 ? '等' : ''}` : r.fail ? '資料沒有載入，請再比對一次' : '查無此公司']));
+      const head = ['輸入', '公司名稱', '統一編號', '股票代號', '稅籍狀態', '健檢分數', '分數用到的資料類別', '資金壓力', '同類公司兩年內收掉(%)', '同類公司家數', `設備採購（${span()}）`, '設備採購新台幣合計(元)', '設備公告數', '擴產公告數', '工廠數', '裁罰數', '罰鍰合計(元)', '未列金額的裁罰數', '風險警示', '風險留意', '勞退滯納筆數', '備註'];
+      const out = rows.map((r) => (r.c ? [r.input, r.c.name, r.c.ban, r.c.code, ['營業中', '停業名單', '非營業中'][r.c.tax] ?? '查無', rated(r.c) ? r.c.score : '未評分', `${r.c.cover}/${coverOf(r.c.code).length}`, STRESS[stress(r)] ?? '', r.peer?.pct ?? '', r.peer?.n ?? '', amount(r), totals(r.eq).TWD?.sum ?? '', r.eq.length, r.exp.length, r.c.factories, r.c.penalties, r.c.fines, r.c.nofine, r.c.alerts, r.c.watches, r.c.late, [r.was && '由你選定', r.renamed && '輸入的是舊名，已改名', r.ex && `這個名稱以前是${r.ex[0][1]}（${r.ex[0][0]}）在用，到 ${r.ex[0][2]}，請核對統編`, r.pre && `代表人同名、同門牌有 ${r.pre} 家已結束的公司`, r.dup && '和前面重複', r.eq.some((x) => x.status === 'review') && '金額含待核對公告'].filter(Boolean).join('；')]
+        : r.shops?.length === 1 ? [r.input, r.shops[0].name, r.shops[0].ban, '', r.shops[0].kind === '商號' ? '營業中' : '查無', '未評分', ...Array(9).fill(''), r.pen ?? 0, '', '', '', '', r.late ?? 0, [r.shops[0].kind === '公司' ? '稅籍名單查無這家公司，判決要另外查' : `${r.shops[0].kind}，判決要另外查`, ...r.had.map((x) => x[0])].join('；')]
+        : [r.input, ...Array(20).fill(''), r.shops ? `同名的商號有 ${r.shops.length} 家：${r.shops.slice(0, 5).map((x) => `${x.name}（${x.ban}）`).join('、')}${r.shops.length > 5 ? '等' : ''}` : r.hits.length ? `${r.far ? '查無此公司，名稱最接近的是' : r.clash ? '名稱和號碼對不上，未比對。這個號碼是' : r.old ? '未比對。以前用過這個名稱的是' : '未比對，可能是'}：${r.hits.slice(0, 5).map((c) => `${c.name}${c.ban ? `（${c.ban}）` : ''}`).join('、')}${r.hits.length > 5 ? '等' : ''}` : r.fail ? '資料沒有載入，請再比對一次' : '查無此公司']));
       const url = URL.createObjectURL(new Blob([xlsx([head, ...out], '名單健檢')], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
       const a = Object.assign(document.createElement('a'), { href: url, download: `名單健檢-${today()}.xlsx` });
       document.body.append(a); a.click(); a.remove();
