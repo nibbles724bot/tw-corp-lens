@@ -455,6 +455,19 @@ for (const [k, v] of rooms) if (v.length > 1) {
 await mkdir(join(out, 'room'), { recursive: true });
 await each((i) => write(`room/${i}.json`, roomShard[i]));
 console.log(`和別家公司同一門牌樓層的公司 ${shared}，其中代表人也同名 ${kin}，30 天內先後搬到別區 ${together}`);
+// 分公司：稅籍寫明總機構統編的，列在總公司頁。有停權、職災、擔保等紀錄的排前面，再來是營業中、最近設立的；最多存 40 家。
+{
+  const by = new Map(); let n = 0, marked = 0;
+  for (const [ban, t] of tax) if (t[8] && t[8] !== ban && tax.has(t[8]) && /分公司|辦事處/.test(ORGS[t[4]] ?? t[4])) push(by, t[8], [ban, t]);
+  for (const [head, l] of by) {
+    const rows = l.map(([ban, t]) => { const b = biz.get(ban) ?? {}; return [ban, t[0], areaOf(t[1]), t[3] ?? '', t[6] ?? 0, [b.bad?.some((x) => x[1] >= today) ? 1 : 0, b.osha?.length ?? 0, b.lien?.length ?? 0, cos.get(ban)?.factories.length ?? 0]]; });
+    const w = (r) => (r[5][0] ? 8 : 0) + (r[5][1] ? 4 : 0) + (r[5][2] ? 2 : 0) + (r[5][3] ? 1 : 0);
+    rows.sort((x, y) => w(y) - w(x) || (x[4] ? 1 : 0) - (y[4] ? 1 : 0) || (x[3] < y[3] ? 1 : -1));
+    n += rows.length; marked += rows.filter(w).length;
+    bz(head).br = [rows.filter((r) => !r[4]).length, rows.filter((r) => r[4]).length, rows.slice(0, 40).map((r) => (w(r) ? r : r.slice(0, 5)))];
+  }
+  console.log(`列在總公司頁的分公司 ${n} 家（總公司 ${by.size} 家），其中有停權、職災、擔保或工廠 ${marked} 家`);
+}
 const bizShard = Array.from({ length: 1000 }, () => []);
 for (const [ban, b] of biz) if (tax.has(ban) || cos.has(ban)) bizShard[+ban.slice(-3)].push(`${JSON.stringify(ban)}:${JSON.stringify(b)}`);
 for (const [ban, b] of shopBiz) if (!cos.has(ban)) bizShard[+ban.slice(-3)].push(`${JSON.stringify(ban)}:${JSON.stringify(b)}`);
