@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { penaltyRemark as r, ownUnit, nameKey, bossIn, seatOf } from '../site/lib/normalize.js';
 import { unglue, byCase, sideOf } from '../scripts/court.mjs';
+import { decode } from '../scripts/lib.mjs';
 import { formerOf } from '../site/lib/search.js';
 import { reconcile } from '../site/lib/reconcile.js';
 import { ratios, healthScore, riskSignals, bigChanges, EV } from '../site/lib/risk.js';
@@ -130,4 +131,9 @@ test('董監事欄的缺額不是人名；停止職權的註記和姓名分開',
   assert.deepEqual(seatOf('方瑞傳之董事關係不存在'), ['方瑞傳', '董事關係不存在']);
   assert.deepEqual(seatOf('林瑞田  解任'), ['林瑞田', '解任']);
   for (const x of ['王小明', '???', '葉吳缺', '台灣高雄地方法院111年度字第26號裁定選任陳韋樵律師為臨時管理人', '高橋 弘樹', 'Jason N Block', '張日鳳(Jang I1 Bong)', '解大同', '田偉\uf5da', '甲乙投資有限公司', '元大']) assert.deepEqual(seatOf(x), [x, '']);
+});
+
+test('Big5 的官方檔案能讀；UTF-8 檔案內文偶有壞字時不誤判', () => {
+  assert.equal(decode(Buffer.from([0xa5, 0x44, 0xba, 0xde, 0x2c, 0x41, 0x0a, 0xa5, 0x44])), '主管,A\n主');
+  assert.equal(decode(Buffer.concat([Buffer.from('\ufeff機關,名稱\n甲'), Buffer.from([0xff])])), '機關,名稱\n甲\ufffd');
 });

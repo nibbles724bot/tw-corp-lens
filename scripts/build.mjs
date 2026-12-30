@@ -53,6 +53,14 @@ for (const [id, st] of [['tax_A', 0], ['tax_X', 1], ['tax_Y', 2]]) for await (co
 }
 const fromTax = (name) => { const t = taxName.get(nameKey(name)); return t && !t.dup ? t.ban : ''; };
 
+// 有工廠登記的商號不是公司：工廠改列在商號頁，不建公司頁，否則會變成「稅籍查無、判決 0 件」的假公司。
+const shopFac = new Map();
+{
+  const want = new Set([...cos.values()].filter((c) => !c.code && !tax.has(c.ban)).map((c) => c.ban));
+  for await (const [ban] of readTax('shops')) if (want.has(ban)) { const c = cos.get(ban), k = nameKey(c.name), l = byName.get(k).filter((x) => x !== c); shopFac.set(ban, c.factories); cos.delete(ban); if (l.length) byName.set(k, l); else byName.delete(k); }
+  console.log(`有工廠登記的商號 ${shopFac.size} 家`);
+}
+
 // 只有工廠登記的公司，名稱是從廠名推來的；稅籍有正式名稱就改用稅籍的，舊名仍可比對到。
 for (const c of cos.values()) {
   const t = !c.code && tax.get(c.ban);
@@ -181,6 +189,8 @@ for (const id of ['lien_A', 'lien_F', 'lien_D']) for (const [who, ...r] of await
 }
 for (const b of biz.values()) b.lien?.sort((x, y) => (x[0] < y[0] ? 1 : -1));
 // 食品業者登錄的場所：[地址, 種類…]；連鎖店家數很多，明細最多存 60 處。
+// 負責人姓名不留。
+for (const [ban, l] of shopFac) bz(ban).fac = l.map(({ boss, ...x }) => ({ ...x, address: tidy(x.address) })).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 // 同一地址登錄好幾種用途只算一處；最多列 60 處。
 { const by = new Map(); for (const [ban, at, kind] of await readRaw('food')) { const m = by.get(ban) ?? by.set(ban, new Map()).get(ban); push(m, at, kind); }
   for (const [ban, m] of by) { const b = bz(ban); b.food = [...m].slice(0, 60).map(([at, k]) => [at, ...k]); if (m.size > 60) b.foodN = m.size; } }
@@ -362,7 +372,7 @@ let shopCount = 0; const shopBiz = new Map();
   for await (const [ban, name, addr, ...r] of readTax('shops')) {
     if (tax.has(ban)) continue;
     // 商號只收官方有寫統編的紀錄，不用名稱比對。
-    const own = biz.get(ban), kept = own && Object.fromEntries(['lien', 'bad', 'osha', 'good', 'sub', 'trade', 'food', 'foodN'].filter((k) => own[k]).map((k) => [k, own[k]])); if (kept && Object.keys(kept).length) shopBiz.set(ban, kept);
+    const own = biz.get(ban), kept = own && Object.fromEntries(['lien', 'bad', 'osha', 'good', 'sub', 'trade', 'food', 'foodN', 'fac'].filter((k) => own[k]).map((k) => [k, own[k]])); if (kept && Object.keys(kept).length) shopBiz.set(ban, kept);
     shopCount++; a[+ban.slice(-3)].push(`${JSON.stringify(ban)}:${JSON.stringify([name, tidy(addr), ...r])}`); b[nameBucket(name)].push([ban, name, 0, at(addr)]);
   }
   await Promise.all(a.map((x, i) => put(`shops/${i}.json`, `{${x.join(',')}}`)));

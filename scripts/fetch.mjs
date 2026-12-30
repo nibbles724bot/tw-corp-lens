@@ -15,7 +15,7 @@ import { odsRows } from './slim.mjs';
 import { syncBulk } from './bulk.mjs';
 import { syncDeals } from './deals.mjs';
 import { syncTmark } from './tmark.mjs';
-import { parseCsv, normalizeAnn, listedBans, readRaw, parseTax, parseDirs } from './lib.mjs';
+import { decode, parseCsv, normalizeAnn, listedBans, readRaw, parseTax, parseDirs } from './lib.mjs';
 import { parseAnnouncement } from '../site/lib/announce.js';
 import { twDate } from '../site/lib/normalize.js';
 import { groupBy } from '../site/lib/search.js';
@@ -105,7 +105,7 @@ async function load(s) {
     const dir = await mkdtemp(join(tmpdir(), 'ods-'));
     try { await writeFile(join(dir, 'a.ods'), buf); buf = (await promisify(execFile)('unzip', ['-p', join(dir, 'a.ods'), 'content.xml'], { encoding: 'buffer', maxBuffer: 500e6 })).stdout; } finally { await rm(dir, { recursive: true, force: true }); }
   }
-  const text = buf.toString('utf8').replace(/^\ufeff/, '');
+  const text = decode(buf);
   let rows;
   if (s.type === 'json') {
     let j; try { j = JSON.parse(text); } catch { if (/每日呼叫API的次數/.test(text)) throw new Error('政府 API 今天的次數已用完，額度重置後會自動重抓'); throw new Error(`不是 JSON：${text.slice(0, 80)}`); }

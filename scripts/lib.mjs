@@ -127,3 +127,6 @@ export async function* readTax(id) {
   const f = join(raw, `${id}.ndjson`);
   if (existsSync(f)) for await (const l of createInterface({ input: createReadStream(f) })) yield JSON.parse(l);
 }
+
+/** 官方 CSV 多半是 UTF-8，少數是 Big5。欄名那一行讀出亂碼時改用 Big5；內文偶有壞字不算。 */
+export const decode = (buf) => { const t = buf.toString('utf8'); return (t.split('\n', 1)[0].includes('\ufffd') ? new TextDecoder('big5').decode(buf) : t).replace(/^\ufeff/, ''); };
