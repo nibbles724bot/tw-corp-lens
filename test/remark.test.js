@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { penaltyRemark as r, ownUnit, nameKey, bossIn, seatOf, unitName } from '../site/lib/normalize.js';
+import { penaltyRemark as r, ownUnit, nameKey, bossIn, seatOf, unitName, motherName } from '../site/lib/normalize.js';
 import { unglue, byCase, sideOf } from '../scripts/court.mjs';
 import { decode } from '../scripts/lib.mjs';
-import { formerOf } from '../site/lib/search.js';
+import { matchNames, formerOf } from '../site/lib/search.js';
 import { reconcile } from '../site/lib/reconcile.js';
-import { ratios, healthScore, riskSignals, bigChanges, EV } from '../site/lib/risk.js';
+import { ratios, healthScore, isBranch, riskSignals, bigChanges, EV } from '../site/lib/risk.js';
 
 test('備註的更正金額', () => {
   assert.equal(r('正確處分金額為300000元。').fixed, 300000);
@@ -142,4 +142,30 @@ test('農會與合作社去掉分處，其他名稱不動', () => {
   assert.equal(unitName('五結鄉農會二結辦事處'), '五結鄉農會');
   assert.equal(unitName('有限責任台灣省青果運銷合作社台中分社'), '有限責任台灣省青果運銷合作社');
   assert.equal(unitName('新和春醬油漬物工廠'), '新和春醬油漬物工廠');
+});
+
+test('外國公司在台分公司的本公司名稱', () => {
+  assert.equal(motherName('香港商甲乙事業有限公司台灣分公司'), '香港商甲乙事業有限公司');
+  assert.equal(motherName('美商丙丁股份有限公司台灣分公司'), '美商丙丁股份有限公司');
+  assert.equal(motherName('甲乙有限公司'), '');
+});
+
+test('有總公司的分公司不評分；外國公司的在台分公司照常評分', () => {
+  const sig = [{ key: 'pccBad', level: 'alert' }], h = (tax) => healthScore(sig, { ban: '12345678', history: '2013-02', tax });
+  assert.equal(isBranch({ org: '本國公司設立之分公司', parent: '22555003' }), true);
+  assert.deepEqual([h({ org: '本國公司設立之分公司', parent: '22555003' }).score, h({ org: '本國公司設立之分公司', parent: '22555003' }).cover.length], [100, 0]);
+  assert.equal(h({ org: '外國公司在台之分公司', parent: '' }).score, 80);
+});
+
+test('搜尋外國公司全名，直接找到它的在台分公司', () => {
+  const rows = [['1', '香港商甲乙有限公司台北分公司', 0], ['2', '香港商甲乙有限公司台灣分公司', 0], ['3', '香港商甲乙有限公司台中分公司', 0]];
+  assert.deepEqual(matchNames(rows, '香港商甲乙有限公司'), { how: 'name', rows: [rows[1]] });
+  assert.equal(matchNames(rows, '香港商甲乙').rows.length, 3);
+});
+
+test('分公司可以只打前半段，或省略「股份有限公司」', () => {
+  const rows = [['1', '甲乙股份有限公司', 0], ['2', '甲乙股份有限公司羅東分公司', 0], ['3', '甲乙股份有限公司台北市第一分公司', 0]];
+  assert.deepEqual(matchNames(rows, '甲乙股份有限公司台北市第一').rows.map((x) => x[0]), ['3']);
+  assert.deepEqual(matchNames(rows, '甲乙羅東分公司').rows.map((x) => x[0]), ['2']);
+  assert.equal(matchNames(rows, '甲乙花蓮分公司').how, 'none');
 });

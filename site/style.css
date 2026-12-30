@@ -397,3 +397,4 @@ ul.carq{margin-top:6px}ul.carq>li{display:block;padding:14px 0}.carq .hd{display
 @media print{.maybe button,.redo{display:none}}
 @media(max-width:760px){.brief td:has(.maybe){flex:1 1 100%!important;width:100%}.brief td:has(.maybe)>div{width:100%}.redo{margin-left:0;padding:0}}
 @media print{.card:has(>#cf){display:none}}
+.hits h2{overflow-wrap:anywhere}.deep button{white-space:normal;overflow-wrap:anywhere;max-width:100%;height:auto}

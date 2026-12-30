@@ -85,8 +85,13 @@ export function matchNames(rows, q) {
   if (!keys) keyCache.set(rows, keys = rows.map((r) => nameKey(r[1])));
   const a = rows.filter((_, i) => keys[i] === full);
   if (a.length) return { how: 'name', rows: order(a) };
+  // 外國公司在台灣只有分公司有統編，搜尋本公司全名就是找那一家。
+  const tw = `${full}台灣分公司`, own = /公司$/.test(full) ? rows.filter((_, i) => keys[i] === tw) : [];
+  if (own.length === 1) return { how: 'name', rows: own };
   const b = rows.filter((_, i) => keys[i].startsWith(loose) && looseOf(keys[i]) === loose);
-  const c = rows.filter((_, i) => keys[i].startsWith(loose));
+  let c = rows.filter((_, i) => keys[i].startsWith(loose));
+  // 分公司的「股份有限公司」在名稱中間：「統一超商股份有限公司台北市第一」「東南旅行社羅東分公司」都要能對到。
+  if (!c.length) c = rows.filter((_, i) => keys[i].startsWith(full) || looseOf(keys[i]).startsWith(loose));
   // 簡稱相同的算「對到」，其餘開頭相同的放 more，讓使用者看得到還有哪些可能。
   if (b.length) return { how: 'short', rows: order(b), more: order(c.filter((r) => !b.includes(r))) };
   return { how: c.length ? 'partial' : 'none', rows: order(c) };

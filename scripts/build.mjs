@@ -9,7 +9,7 @@ import { FILES, GROUPS } from './sources.mjs';
 import { sideOf, unglue, caseOf, byCase } from './court.mjs';
 import { readRaw, listed, pick, codeOf, penaltyKey, readTax, isStale, partName, plainError } from './lib.mjs';
 import { readReg, readHistory } from './bulk.mjs';
-import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roomKey, roomBucket, penaltyRemark, areaOf, penalized, sameText, ownUnit, unitName, bossIn, seatOf } from '../site/lib/normalize.js';
+import { nfkc, nameKey, legalEntity, isoDate, validBan, toInt, twDate, tidy, roomKey, roomBucket, penaltyRemark, areaOf, penalized, sameText, ownUnit, unitName, motherName, bossIn, seatOf } from '../site/lib/normalize.js';
 import { nameBucket, shardOf, groupBy, monthsAgo } from '../site/lib/search.js';
 import { parseAnnouncement, markDuplicates } from '../site/lib/announce.js';
 import { peerTable } from '../site/lib/peers.js';
@@ -51,6 +51,13 @@ for (const [id, st] of [['tax_A', 0], ['tax_X', 1], ['tax_Y', 2]]) for await (co
   const k = nameKey(name), old = taxName.get(k);
   // 同名時只認唯一一家營業中的；兩家以上營業中就不猜。
   if (!old) taxName.set(k, { ban, st, dup: false }); else if (old.st === st) old.dup = true;
+}
+// 外國公司在台灣只有分公司有統編；裁罰、判決寫的是外國本公司的名稱，兩者是同一個法人，所以接到那一家分公司。有寫總機構的不算。
+{
+  const alias = new Map();
+  for (const [ban, t] of tax) if (/^外國公司在台之分公司$/.test(ORGS[t[4]] ?? t[4]) && !t[8]) { const m = motherName(t[0]), k = m && nameKey(m); if (!k || taxName.has(k)) continue; const x = alias.get(k), st = t[6] ?? 0; if (!x || st < x.st) alias.set(k, { ban, st, dup: false }); else if (st === x.st) x.dup = true; }
+  for (const [k, v] of alias) taxName.set(k, v);
+  console.log(`外國公司名稱接到在台分公司 ${alias.size} 家`);
 }
 const fromTax = (name) => { const t = taxName.get(nameKey(name)); return t && !t.dup ? t.ban : ''; };
 

@@ -142,8 +142,11 @@ export const COVER = ['稅籍', '勞工退休金滯納', '公司登記狀態', '
 export const coverOf = (code) => (code ? COVER : COVER.slice(0, -1));
 
 /** 健檢分數。cover 是這個分數實際用到的資料類別；沒有財報的公司分數高，不代表財務健全。 */
+/** 有總公司的分公司：裁罰、判決、登記狀態都在總公司，單獨評分沒有意義。外國公司的在台分公司沒有總公司頁，照常評分。 */
+export const isBranch = (tax) => !!tax?.parent && /分公司|辦事處/.test(tax.org);
 export function healthScore(signals, { biz, history, ban, tax, registry, finance, code, penalties = [], today = twDate() }) {
   const fines = penalties.filter((p) => !p.void && p.group !== 'sfb' && p.date >= monthsAgo(today, 12)).length; // 只回報筆數，不扣分
+  if (isBranch(tax)) return { score: 100, items: [], fines, total: 0, cover: [], missing: [], branch: true };
   const worst = new Map();
   for (const { key: k } of signals) { const [g, pts] = POINTS[k]; if (pts && !(worst.get(g)?.points >= pts)) worst.set(g, { key: k, points: pts, title: POINTS[k][2] }); }
   const items = [...worst.values()].sort((a, b) => b.points - a.points);
